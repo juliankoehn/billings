@@ -5,6 +5,7 @@
   import { toast } from "./lib/toast"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
+  import CustomerForm from "./routes/CustomerForm.svelte"
   import Customers from "./routes/Customers.svelte"
   import Invoices from "./routes/Invoices.svelte"
   import Settings from "./routes/Settings.svelte"
@@ -27,6 +28,10 @@
       <Invoices />
     {:else if router.route.name === "customers"}
       <Customers />
+    {:else if router.route.name === "customerNew"}
+      <CustomerForm />
+    {:else if router.route.name === "customer"}
+      {#key router.route.id}<CustomerForm id={router.route.id} />{/key}
     {:else if router.route.name === "settings"}
       <Settings />
     {/if}

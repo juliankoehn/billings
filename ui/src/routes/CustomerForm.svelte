@@ -1,0 +1,137 @@
+<script lang="ts">
+  import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogClose,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+  } from "@ui-sdk/svelte/alert-dialog"
+  import { Button } from "@ui-sdk/svelte/button"
+  import { Field, FieldDescription, FieldLabel } from "@ui-sdk/svelte/field"
+  import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
+  import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/svelte/radio"
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
+  import { onMount } from "svelte"
+  import TextField from "../components/TextField.svelte"
+  import { useApi } from "../lib/api/client"
+  import type { CustomerInput } from "../lib/api/generated/CustomerInput"
+  import type { TaxMode } from "../lib/api/generated/TaxMode"
+  import { countries, taxModeLabels } from "../lib/countries"
+  import { createErrors } from "../lib/errors.svelte"
+  import { useRouter } from "../lib/router.svelte"
+  import { toast } from "../lib/toast"
+
+  interface Props {
+    id?: string
+  }
+
+  const { id }: Props = $props()
+  const api = useApi()
+  const router = useRouter()
+  const errors = createErrors()
+
+  let input = $state<CustomerInput>({
+    customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
+    email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null,
+  })
+  let loaded = $state(false)
+  let saving = $state(false)
+
+  onMount(async () => {
+    if (id) {
+      const { id: _, createdAt, updatedAt, ...rest } = await api.customersGet(id)
+      input = rest
+    }
+    loaded = true
+  })
+
+  async function save(event: SubmitEvent) {
+    event.preventDefault()
+    saving = true
+    errors.clear()
+    try {
+      const data = $state.snapshot(input)
+      if (id) await api.customersUpdate(id, data)
+      else await api.customersCreate(data)
+      toast(id ? "Kunde gespeichert" : "Kunde angelegt")
+      router.navigate("#/customers")
+    } catch (e) {
+      errors.take(e)
+    } finally {
+      saving = false
+    }
+  }
+
+  async function remove(value: unknown) {
+    if (value !== "confirm" || !id) return
+    await api.customersDelete(id)
+    toast("Kunde gelöscht")
+    router.navigate("#/customers")
+  }
+</script>
+
+<header class="page-header">
+  <h1>{id ? "Kunde bearbeiten" : "Neuer Kunde"}</h1>
+  <a href="#/customers">Zurück zur Liste</a>
+</header>
+
+{#if loaded}
+  <form onsubmit={save} class="grid">
+    <TextField label="Firmenname" bind:value={input.companyName} error={errors.for("companyName")} />
+    <TextField label="Ansprechpartner" bind:value={input.contactName} />
+    <TextField label="Straße und Hausnummer" bind:value={input.street} error={errors.for("street")} class="wide" />
+    <TextField label="PLZ" bind:value={input.postalCode} error={errors.for("postalCode")} />
+    <TextField label="Ort" bind:value={input.city} error={errors.for("city")} />
+    <Field>
+      <FieldLabel>Land</FieldLabel>
+      <Select bind:value={input.country} items={countries}>
+        <SelectTrigger><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {#each countries as c (c.value)}
+            <SelectItem value={c.value}>{c.label}</SelectItem>
+          {/each}
+        </SelectContent>
+      </Select>
+    </Field>
+    <TextField label="E-Mail" bind:value={input.email} inputmode="email" />
+    <Field class="wide">
+      <FieldLabel>Umsatzsteuer</FieldLabel>
+      <RadioGroup value={input.taxMode} onValueChange={(v) => { if (v) input.taxMode = v as TaxMode }} class="radio-row">
+        {#each Object.entries(taxModeLabels) as [value, label] (value)}
+          <label><Radio {value}><RadioIndicator /></Radio>{label}</label>
+        {/each}
+      </RadioGroup>
+      <FieldDescription>Bestimmt Steuersatz und Hinweistext auf der Rechnung.</FieldDescription>
+    </Field>
+    <TextField label="USt-IdNr." bind:value={input.vatId} error={errors.for("vatId")} />
+    <TextField label="Kundennummer" bind:value={input.customerNumber} />
+    <Field>
+      <FieldLabel>Zahlungsziel in Tagen</FieldLabel>
+      <NumberInput bind:value={input.paymentDays} min={0} step={1}>
+        <NumberInputGroup><NumberInputControl placeholder="Standard" /></NumberInputGroup>
+      </NumberInput>
+      <FieldDescription>Leer lassen für den Standard aus den Einstellungen.</FieldDescription>
+    </Field>
+    <TextField label="Leitweg-ID" bind:value={input.leitwegId} description="Nur für Rechnungen an Behörden (XRechnung)." />
+    <TextField label="Notiz" bind:value={input.note} multiline class="wide" />
+    <div class="actions wide">
+      <Button type="submit" disabled={saving}>{id ? "Speichern" : "Kunde anlegen"}</Button>
+      {#if id}
+        <AlertDialog onOpenChange={(open, details) => { if (!open) remove(details.returnValue) }}>
+          <AlertDialogTrigger>Kunde löschen</AlertDialogTrigger>
+          <AlertDialogBackdrop />
+          <AlertDialogContent>
+            <AlertDialogTitle>Kunde löschen?</AlertDialogTitle>
+            <AlertDialogDescription>Bestehende Rechnungen bleiben unverändert.</AlertDialogDescription>
+            <div class="dialog-actions">
+              <AlertDialogClose>Abbrechen</AlertDialogClose>
+              <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Kunden aus der Liste">Löschen</AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+      {/if}
+    </div>
+  </form>
+{/if}

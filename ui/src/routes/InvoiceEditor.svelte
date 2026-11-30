@@ -668,7 +668,7 @@
   }
   .strong {
     font-weight: 700;
-    border-top: 1px solid var(--ui-border);
+    font-size: 1.1rem;
     padding-top: 0.35rem;
   }
   .warning {

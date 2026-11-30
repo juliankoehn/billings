@@ -1,3 +1,5 @@
+import { flushSync, getContext, setContext } from "svelte"
+
 export type Route =
   | { name: "invoices" }
   | { name: "invoice"; id: string }
@@ -24,9 +26,23 @@ export function parseHash(hash: string): Route {
   }
 }
 
+function withTransition(update: () => void) {
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  if (!doc.startViewTransition || reduced) {
+    update()
+    return
+  }
+  doc.startViewTransition(() => flushSync(update))
+}
+
 export function createRouter() {
   let route = $state<Route>(parseHash(window.location.hash))
-  const onHash = () => (route = parseHash(window.location.hash))
+  const set = (next: Route) => {
+    if (JSON.stringify(next) === JSON.stringify(route)) return
+    withTransition(() => (route = next))
+  }
+  const onHash = () => set(parseHash(window.location.hash))
   window.addEventListener("hashchange", onHash)
   return {
     get route() {
@@ -34,7 +50,7 @@ export function createRouter() {
     },
     navigate(path: string) {
       window.location.hash = path
-      route = parseHash(path)
+      set(parseHash(path))
     },
     destroy() {
       window.removeEventListener("hashchange", onHash)
@@ -44,7 +60,6 @@ export function createRouter() {
 
 export type Router = ReturnType<typeof createRouter>
 
-import { getContext, setContext } from "svelte"
 
 const routerKey = Symbol("router")
 

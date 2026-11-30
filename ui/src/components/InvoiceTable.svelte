@@ -23,10 +23,11 @@
     loaded: boolean
     label?: string
     empty?: string
+    hideCustomer?: boolean
     onchanged: () => void
   }
 
-  const { invoices, loaded, label = "Rechnungen", empty = "Noch keine Rechnungen.", onchanged }: Props = $props()
+  const { invoices, loaded, label = "Rechnungen", empty = "Noch keine Rechnungen.", hideCustomer = false, onchanged }: Props = $props()
   const api = useApi()
   const router = useRouter()
   const today = todayIso()
@@ -88,7 +89,7 @@
   <thead>
     <tr>
       <th>Nummer</th>
-      <th>Kunde</th>
+      {#if !hideCustomer}<th>Kunde</th>{/if}
       <th>Datum</th>
       <th>Fällig</th>
       <th class="num">Betrag</th>
@@ -104,7 +105,7 @@
             <RLabel number={inv.number} overdue={isOverdue(inv, today)} cancelled={inv.status === "cancelled"} />
           </a>
         </td>
-        <td>{inv.customerName}{#if inv.kind === "cancellation"}<span class="muted"> · Storno</span>{/if}</td>
+        {#if !hideCustomer}<td>{inv.customerName}{#if inv.kind === "cancellation"}<span class="muted">{" · Storno"}</span>{/if}</td>{/if}
         <td>{formatDate(inv.invoiceDate)}</td>
         <td>{inv.status === "paid" && inv.paidOn ? `bez. ${formatDate(inv.paidOn)}` : inv.status === "draft" ? "—" : formatDate(inv.dueDate)}</td>
         <td class="num amount-cell">{formatMoney(inv.grossTotal)}</td>
@@ -125,7 +126,7 @@
     {:else}
       {#if loaded}
         <tr>
-          <td colspan="7" class="empty">
+          <td colspan={hideCustomer ? 6 : 7} class="empty">
             {empty}
           </td>
         </tr>

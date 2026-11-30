@@ -65,7 +65,7 @@
     <div>
       <h1>{name}</h1>
       <p class="address">
-        {#if customer.companyName && customer.contactName}{customer.contactName} · {/if}{customer.street}, {customer.postalCode} {customer.city}{#if customer.country !== "DE"}, {country}{/if}
+        {#if customer.companyName && customer.contactName}{customer.contactName}{" · "}{/if}{customer.street}, {customer.postalCode} {customer.city}{#if customer.country !== "DE"}, {country}{/if}
       </p>
       <dl class="facts">
         <div><dt>Umsatzsteuer</dt><dd>{taxModeLabels[customer.taxMode]}</dd></div>
@@ -100,7 +100,7 @@
   {#if customer.note}<p class="note"><span class="label-caps">Notiz</span> {customer.note}</p>{/if}
 
   <h2 class="section">Rechnungen</h2>
-  <InvoiceTable {invoices} {loaded} label={`Rechnungen von ${name}`} empty="Für diesen Kunden gibt es noch keine Rechnungen." onchanged={reload} />
+  <InvoiceTable {invoices} {loaded} hideCustomer label={`Rechnungen von ${name}`} empty="Für diesen Kunden gibt es noch keine Rechnungen." onchanged={reload} />
 
   <CustomerDialog bind:open={editOpen} {id} onsaved={reload} />
 {/if}

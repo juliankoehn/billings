@@ -1,0 +1,33 @@
+import { defaultSettings, createFakeApi } from "./fake"
+
+// Synthetic sample data for the browser dev preview only.
+export async function createSampleApi() {
+  const settings = defaultSettings()
+  settings.company = { ...settings.company, name: "Beispiel Software", street: "Musterweg 5", postalCode: "50667", city: "Köln", taxNumber: "215/5555/1234" }
+  const api = createFakeApi({
+    nextNumber: 40,
+    settings,
+    customers: [
+      { companyName: "ACME GmbH", contactName: "Jana Berg", customerNumber: "K-1001" },
+      { contactName: "Wladimir Petrov", city: "Köln", postalCode: "50667" },
+      { companyName: "Nordlicht Digital GmbH", city: "Hamburg", postalCode: "20095" },
+    ],
+  })
+  const dev = await api.articlesCreate({ title: "Beratung / Softwareentwicklung", description: "", unitCode: "HUR", unitPrice: "180", taxRate: "19" })
+  const board = await api.articlesCreate({ title: "Beirat", description: "Monatliche Beiratstätigkeit", unitCode: "LS", unitPrice: "1500", taxRate: "19" })
+  const [acme, nord, wlad] = await api.customersList()
+  const line = (a: typeof dev, quantity: string) => ({ articleId: a.id, title: a.title, description: a.description, quantity, unitCode: a.unitCode, unitPrice: a.unitPrice, taxRate: a.taxRate })
+  const make = async (customerId: string, date: string, lines: ReturnType<typeof line>[], issue: boolean, paidOn?: string) => {
+    const d = await api.invoicesCreateDraft(customerId)
+    await api.invoicesUpdateDraft(d.id, { ...d, invoiceDate: date, lines })
+    if (!issue) return
+    await api.invoicesIssue(d.id)
+    if (paidOn) await api.invoicesMarkPaid(d.id, paidOn)
+  }
+  await make(acme.id, "2026-10-01", [line(dev, "11.9")], true, "2026-12-01")
+  await make(nord.id, "2026-11-03", [line(dev, "13.9")], true)
+  await make(wlad.id, "2026-11-01", [line(board, "1")], true, "2026-11-10")
+  await make(acme.id, "2026-11-28", [line(dev, "16.5")], true)
+  await make(wlad.id, "2026-12-01", [line(board, "1")], false)
+  return api
+}

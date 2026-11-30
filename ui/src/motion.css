@@ -1,0 +1,129 @@
+:root {
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --t-fast: 140ms;
+  --t-base: 200ms;
+}
+
+[data-slot="dialog-backdrop"],
+[data-slot="alert-dialog-backdrop"] {
+  background: rgb(20 20 20 / 0.32);
+  transition: opacity var(--t-base) var(--ease-out);
+}
+
+[data-slot="dialog-content"],
+[data-slot="alert-dialog-content"] {
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
+}
+
+:is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"])[data-starting-style],
+:is([data-slot="dialog-backdrop"], [data-slot="alert-dialog-backdrop"])[data-ending-style] {
+  opacity: 0;
+}
+
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-starting-style] {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+}
+
+:is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-ending-style] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.99);
+  transition-duration: var(--t-fast);
+  transition-timing-function: var(--ease-in);
+}
+
+:is(
+    [data-slot="menu-content"],
+    [data-slot="select-content"],
+    [data-slot="combobox-content"],
+    [data-slot="popover-content"]
+  ) {
+  transform-origin: var(--transform-origin, top);
+  transition:
+    opacity var(--t-fast) var(--ease-out),
+    transform var(--t-fast) var(--ease-out);
+}
+
+:is(
+    [data-slot="menu-content"],
+    [data-slot="select-content"],
+    [data-slot="combobox-content"],
+    [data-slot="popover-content"]
+  ):is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.98);
+}
+
+[data-slot="toast"] {
+  transition:
+    opacity var(--t-base) var(--ease-out),
+    transform var(--t-base) var(--ease-out);
+}
+
+[data-slot="toast"]:is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  transform: translateY(12px);
+}
+
+[data-slot="button"],
+[data-slot="menu-trigger"],
+[data-slot="select-trigger"],
+[data-slot="input"],
+[data-slot="textarea"],
+table.data td {
+  transition:
+    background-color var(--t-fast) var(--ease-out),
+    border-color var(--t-fast) var(--ease-out),
+    color var(--t-fast) var(--ease-out);
+}
+
+[data-slot="segmented-control-indicator"] {
+  transition:
+    translate var(--t-base) var(--ease-out),
+    width var(--t-base) var(--ease-out);
+}
+
+main {
+  view-transition-name: page;
+}
+
+::view-transition-old(page) {
+  animation: page-out var(--t-fast) var(--ease-in) both;
+}
+
+::view-transition-new(page) {
+  animation: page-in 240ms var(--ease-out) both;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+@keyframes page-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

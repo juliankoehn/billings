@@ -60,3 +60,15 @@ test("customer number format is configurable", async () => {
   const saved = api.calls.settingsSave.at(-1)![0] as { customerNumberFormat: string }
   expect(saved.customerNumberFormat).toBe("KD-{NNN}")
 })
+
+test("tax rates are edited one by one and accept decimals", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Steuer" }))
+  await user.click(screen.getByRole("button", { name: "Steuersatz hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Steuersatz 4" }), "7,5")
+  await user.click(screen.getByRole("button", { name: "Steuersatz 3 entfernen" }))
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const saved = api.calls.settingsSave.at(-1)![0] as { taxRates: string[] }
+  expect(saved.taxRates).toEqual(["19", "7", "7.5"])
+})

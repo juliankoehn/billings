@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from "@ui-sdk/svelte/button"
   import { Field, FieldDescription, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
+  import { Input } from "@ui-sdk/svelte/input"
   import { NumberInput, NumberInputControl, NumberInputDecrement, NumberInputGroup, NumberInputIncrement } from "@ui-sdk/svelte/number-input"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs"
@@ -9,6 +10,7 @@
   import { useApi } from "../lib/api/client"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
+  import { parseDecimalDe } from "../lib/format"
   import { formatNumberPreview } from "../lib/numbering"
   import { toast } from "../lib/toast"
 
@@ -17,12 +19,14 @@
   let settings = $state<Settings | null>(null)
   let nextNumber = $state<number | null>(1)
   let savedNext = 1
-  let taxRates = $state("")
+  let taxRates = $state<{ key: number; value: string }[]>([])
+  let rateKey = 0
+  let rateError = $state<string | undefined>()
   let saving = $state(false)
 
   onMount(async () => {
     settings = await api.settingsGet()
-    taxRates = settings.taxRates.join(", ")
+    taxRates = settings.taxRates.map((r) => ({ key: rateKey++, value: r.replace(".", ",") }))
     nextNumber = savedNext = (await api.sequenceGet()).nextNumber
   })
 
@@ -34,7 +38,13 @@
     saving = true
     errors.clear()
     try {
-      settings.taxRates = taxRates.split(/[;,\s]+/).filter(Boolean).map((r) => r.replace(",", "."))
+      const parsed = taxRates.map((r) => parseDecimalDe(r.value))
+      if (parsed.some((r) => r === null) || parsed.length === 0) {
+        rateError = "Jeder Steuersatz braucht eine gültige Zahl, z. B. 19 oder 7,5"
+        return
+      }
+      rateError = undefined
+      settings.taxRates = parsed as string[]
       settings = await api.settingsSave($state.snapshot(settings))
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
       toast("Einstellungen gespeichert")
@@ -102,12 +112,18 @@
         <div class="grid">
           <TextField label="Steuernummer" bind:value={settings.company.taxNumber} error={errors.for("company.taxNumber")} />
           <TextField label="USt-IdNr." bind:value={settings.company.vatId} error={errors.for("company.vatId")} />
-          <TextField
-            label="Steuersätze in %"
-            bind:value={taxRates}
-            description="Durch Komma getrennt, z. B. 19, 7, 0"
-            error={errors.for("taxRates")}
-          />
+          <fieldset class="rates">
+            <legend>Steuersätze in %</legend>
+            {#each taxRates as rate, i (rate.key)}
+              <div class="rate">
+                <Input aria-label={`Steuersatz ${i + 1}`} inputmode="decimal" bind:value={rate.value} />
+                <span class="muted">%</span>
+                <Button type="button" class="quiet-button" aria-label={`Steuersatz ${i + 1} entfernen`} onclick={() => taxRates.splice(i, 1)}>Entfernen</Button>
+              </div>
+            {/each}
+            <Button type="button" onclick={() => taxRates.push({ key: rateKey++, value: "" })}>Steuersatz hinzufügen</Button>
+            {#if rateError ?? errors.for("taxRates")}<p class="error">{rateError ?? errors.for("taxRates")}</p>{/if}
+          </fieldset>
           <Field class="wide">
             <label class="switch-row">
               <Switch bind:checked={settings.smallBusiness}><SwitchThumb /></Switch>
@@ -215,6 +231,33 @@
   }
   .grid :global(.wide) {
     grid-column: 1 / -1;
+  }
+  .rates {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+  }
+  .rates legend {
+    font-weight: 500;
+    font-size: var(--ui-font-size);
+    margin-bottom: 0.4rem;
+  }
+  .rate {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .rate :global(input) {
+    width: 6rem;
+    text-align: end;
+  }
+  .error {
+    color: var(--alert);
+    margin: 0;
   }
   .switch-row {
     display: flex;

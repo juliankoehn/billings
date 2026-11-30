@@ -15,7 +15,18 @@ fn setup() -> TestCore {
     s.company.postal_code = "50667".into();
     s.company.city = "Köln".into();
     s.company.tax_number = "215/5555/1234".into();
-    s.bank.iban = "DE02120300000000202051".into();
+    s.payment_methods = vec![billings_core::model::settings::PaymentMethod {
+        id: Uuid::now_v7(),
+        kind: billings_core::model::settings::PaymentKind::Bank,
+        label: "Hauptkonto".into(),
+        account_holder: "Julian Köhn".into(),
+        iban: "DE02120300000000202051".into(),
+        bic: String::new(),
+        bank_name: "Testbank".into(),
+        paypal_me: String::new(),
+        show_qr: true,
+        default_on: true,
+    }];
     t.core.settings().save(s).unwrap();
     t.core.settings().set_next_number(43).unwrap();
     t

@@ -35,7 +35,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at";
+    issued_at, paid_on, created_at, updated_at, payment_methods";
 
 struct Header {
     inv: Invoice,
@@ -68,6 +68,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             closing_text: r.get(13)?,
             lines: Vec::new(),
             totals: Default::default(),
+            payment_method_ids: serde_json::from_str(&r.get::<_, String>(21)?).map_err(conv)?,
             customer_name: String::new(),
             snapshot: None,
             pdf_file: r.get(15)?,
@@ -190,8 +191,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
     let t = ts(now());
     conn.execute(
         "INSERT INTO invoices (id, status, kind, cancels_id, customer_id, invoice_date, service_time, payment_days,
-         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)",
         params![
             n.id.to_string(),
             n.status.as_str(),
@@ -205,7 +206,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
             n.input.order_reference,
             n.input.intro_text,
             n.input.closing_text,
-            t
+            t,
+            serde_json::to_string(&n.input.payment_method_ids)?
         ],
     )?;
     insert_lines(conn, n.id, &n.input.lines)
@@ -317,6 +319,10 @@ impl InvoiceService<'_> {
             intro_text: settings.intro_text.clone(),
             closing_text: settings.closing_text.clone(),
             lines: Vec::new(),
+            payment_method_ids: customer
+                .payment_method_ids
+                .clone()
+                .unwrap_or_else(|| settings.payment_methods.iter().filter(|m| m.default_on).map(|m| m.id).collect()),
         };
         let id = Uuid::now_v7();
         insert_invoice(&conn, NewInvoice { id, status: InvoiceStatus::Draft, kind: InvoiceKind::Invoice, cancels_id: None, input: &input })?;
@@ -336,7 +342,7 @@ impl InvoiceService<'_> {
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
-             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10 WHERE id=?1",
+             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -347,7 +353,8 @@ impl InvoiceService<'_> {
                 input.order_reference,
                 input.intro_text,
                 input.closing_text,
-                ts(now())
+                ts(now()),
+                serde_json::to_string(&input.payment_method_ids)?
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
@@ -388,6 +395,7 @@ impl InvoiceService<'_> {
             intro_text: src.intro_text,
             closing_text: src.closing_text,
             lines: to_line_inputs(&src.lines),
+            payment_method_ids: src.payment_method_ids,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(&conn, NewInvoice { id: new_id, status: InvoiceStatus::Draft, kind: InvoiceKind::Invoice, cancels_id: None, input: &input })?;

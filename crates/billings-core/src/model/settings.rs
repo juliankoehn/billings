@@ -56,6 +56,35 @@ pub struct BankAccount {
     pub bank_name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PaymentKind {
+    Bank,
+    Paypal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PaymentMethod {
+    pub id: uuid::Uuid,
+    pub kind: PaymentKind,
+    pub label: String,
+    #[serde(default)]
+    pub account_holder: String,
+    #[serde(default)]
+    pub iban: String,
+    #[serde(default)]
+    pub bic: String,
+    #[serde(default)]
+    pub bank_name: String,
+    #[serde(default)]
+    pub paypal_me: String,
+    pub show_qr: bool,
+    pub default_on: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -104,6 +133,7 @@ pub struct Settings {
     pub logo_file: Option<String>,
     pub customer_number_format: String,
     pub next_customer_number: u32,
+    pub payment_methods: Vec<PaymentMethod>,
 }
 
 impl Default for Settings {
@@ -130,6 +160,7 @@ impl Default for Settings {
             logo_file: None,
             customer_number_format: "K-{NNNN}".into(),
             next_customer_number: 1,
+            payment_methods: Vec::new(),
         }
     }
 }

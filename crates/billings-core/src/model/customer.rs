@@ -23,6 +23,7 @@ pub struct Customer {
     pub note: String,
     pub tax_mode: TaxMode,
     pub payment_days: Option<u32>,
+    pub payment_method_ids: Option<Vec<Uuid>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -50,6 +51,7 @@ pub struct CustomerInput {
     pub note: String,
     pub tax_mode: TaxMode,
     pub payment_days: Option<u32>,
+    pub payment_method_ids: Option<Vec<Uuid>>,
 }
 
 impl CustomerInput {

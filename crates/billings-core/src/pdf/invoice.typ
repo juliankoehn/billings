@@ -125,4 +125,35 @@
 #v(5mm)
 #if d.tax_note != none [#d.tax_note #v(2mm)]
 #d.payment_text
+
+#if d.payments.len() > 0 {
+  v(3mm)
+  let qrs = sys.inputs.at("qrs", default: ())
+  block(breakable: false, grid(
+    columns: (1fr,) * calc.min(d.payments.len(), 2),
+    column-gutter: 6mm,
+    row-gutter: 4mm,
+    ..d.payments.map(p => block(
+      width: 100%,
+      stroke: 0.6pt + muted,
+      inset: 3mm,
+      grid(
+        columns: if p.qr != none { (1fr, 24mm) } else { (1fr,) },
+        column-gutter: 3mm,
+        [
+          #text(weight: "semibold", p.label) \
+          #set text(size: 8.5pt)
+          #p.lines.join(linebreak())
+        ],
+        ..if p.qr != none {
+          (align(center, [
+            #image(qrs.at(p.qr), format: "svg", width: 22mm)
+            #v(-1mm)
+            #text(size: 6.5pt, fill: muted, p.qr_caption)
+          ]),)
+        } else { () },
+      ),
+    )),
+  ))
+}
 #if d.closing != "" [#v(4mm) #d.closing]

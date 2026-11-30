@@ -42,6 +42,7 @@ fn customer_input(c: &Customer) -> CustomerInput {
         note: c.note.clone(),
         tax_mode: c.tax_mode,
         payment_days: c.payment_days,
+        payment_method_ids: c.payment_method_ids.clone(),
     }
 }
 
@@ -53,7 +54,6 @@ fn mandatory_issues(inv: &Invoice, customer: &Customer, settings: &Settings) -> 
         ("company.street", &co.street, "Straße (Firma)"),
         ("company.postalCode", &co.postal_code, "PLZ (Firma)"),
         ("company.city", &co.city, "Ort (Firma)"),
-        ("bank.iban", &settings.bank.iban, "IBAN"),
     ] {
         if value.trim().is_empty() {
             issues.push(ValidationIssue::new(field, format!("{label} fehlt in den Einstellungen")));
@@ -74,6 +74,10 @@ fn mandatory_issues(inv: &Invoice, customer: &Customer, settings: &Settings) -> 
     }
     if let Err(CoreError::Validation(v)) = customer_input(customer).validate() {
         issues.extend(v.into_iter().map(|i| ValidationIssue::new(format!("customer.{}", i.field), i.message)));
+    }
+    let chosen = settings.payment_methods.iter().filter(|m| inv.payment_method_ids.contains(&m.id)).count();
+    if chosen == 0 {
+        issues.push(ValidationIssue::new("paymentMethods", "Kein Zahlungsweg ausgewählt (Einstellungen → Zahlung)"));
     }
     if inv.lines.is_empty() {
         issues.push(ValidationIssue::new("lines", "Die Rechnung hat keine Positionen"));
@@ -250,6 +254,7 @@ impl InvoiceService<'_> {
                     tax_rate: l.tax_rate,
                 })
                 .collect(),
+            payment_method_ids: Vec::new(),
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

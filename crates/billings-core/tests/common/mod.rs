@@ -58,5 +58,6 @@ pub fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
         intro_text: inv.intro_text.clone(),
         closing_text: inv.closing_text.clone(),
         lines,
+        payment_method_ids: inv.payment_method_ids.clone(),
     }
 }

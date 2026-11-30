@@ -1,5 +1,7 @@
 use super::Core;
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::settings::{PaymentKind, PaymentMethod};
+use crate::payment::validate_iban;
 use crate::model::settings::{NumberSequence, Settings};
 use crate::model::{now, ts};
 use crate::numbering::validate_pattern;
@@ -12,10 +14,59 @@ pub struct SettingsService<'a> {
 
 pub(crate) fn load_settings(conn: &Connection) -> Result<Settings> {
     let data: Option<String> = conn.query_row("SELECT data FROM settings WHERE id = 1", [], |r| r.get(0)).optional()?;
-    Ok(match data {
+    let mut settings: Settings = match data {
         Some(json) => serde_json::from_str(&json)?,
         None => Settings::default(),
-    })
+    };
+    if settings.payment_methods.is_empty() && !settings.bank.iban.trim().is_empty() {
+        settings.payment_methods.push(PaymentMethod {
+            id: uuid::Uuid::now_v7(),
+            kind: PaymentKind::Bank,
+            label: if settings.bank.bank_name.is_empty() { "Bankkonto".into() } else { settings.bank.bank_name.clone() },
+            account_holder: if settings.bank.account_holder.is_empty() {
+                settings.company.name.clone()
+            } else {
+                settings.bank.account_holder.clone()
+            },
+            iban: settings.bank.iban.clone(),
+            bic: settings.bank.bic.clone(),
+            bank_name: settings.bank.bank_name.clone(),
+            paypal_me: String::new(),
+            show_qr: true,
+            default_on: true,
+        });
+        settings.bank = Default::default();
+        let json = serde_json::to_string(&settings)?;
+        conn.execute("UPDATE settings SET data = ?1, updated_at = ?2 WHERE id = 1", params![json, ts(now())])?;
+    }
+    Ok(settings)
+}
+
+fn validate_payment_methods(methods: &[PaymentMethod]) -> Result<()> {
+    let mut issues = Vec::new();
+    for (i, m) in methods.iter().enumerate() {
+        let f = |name: &str| format!("paymentMethods.{i}.{name}");
+        if m.label.trim().is_empty() {
+            issues.push(ValidationIssue::new(f("label"), "Bezeichnung fehlt"));
+        }
+        match m.kind {
+            PaymentKind::Bank => {
+                if !validate_iban(&m.iban) {
+                    issues.push(ValidationIssue::new(f("iban"), "IBAN ist ungültig"));
+                }
+                if m.account_holder.trim().is_empty() {
+                    issues.push(ValidationIssue::new(f("accountHolder"), "Kontoinhaber fehlt"));
+                }
+            }
+            PaymentKind::Paypal => {
+                let name = m.paypal_me.trim();
+                if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                    issues.push(ValidationIssue::new(f("paypalMe"), "PayPal.me-Name fehlt oder enthält ungültige Zeichen"));
+                }
+            }
+        }
+    }
+    if issues.is_empty() { Ok(()) } else { Err(CoreError::Validation(issues)) }
 }
 
 pub(crate) fn load_sequence(conn: &Connection) -> Result<NumberSequence> {
@@ -38,6 +89,7 @@ impl SettingsService<'_> {
 pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Settings> {
     {
         validate_pattern(&settings.number_format)?;
+        validate_payment_methods(&settings.payment_methods)?;
         validate_pattern(&settings.customer_number_format).map_err(|_| {
             CoreError::invalid("customerNumberFormat", "Laufnummer {NNNN} fehlt oder Format ungültig")
         })?;

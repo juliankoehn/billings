@@ -101,6 +101,8 @@ pub struct DraftInput {
     #[serde(default)]
     pub closing_text: String,
     pub lines: Vec<LineInput>,
+    #[serde(default)]
+    pub payment_method_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -149,6 +151,22 @@ pub struct InvoiceSnapshot {
     pub currency: String,
     #[serde(default)]
     pub logo: Option<SnapshotLogo>,
+    #[serde(default)]
+    pub payments: Vec<SnapshotPayment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotPayment {
+    pub kind: crate::model::settings::PaymentKind,
+    pub label: String,
+    pub account_holder: String,
+    pub iban: String,
+    pub bic: String,
+    pub bank_name: String,
+    pub paypal_me: String,
+    pub qr_payload: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -192,6 +210,7 @@ pub struct Invoice {
     pub closing_text: String,
     pub lines: Vec<Line>,
     pub totals: Totals,
+    pub payment_method_ids: Vec<Uuid>,
     pub customer_name: String,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,

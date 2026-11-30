@@ -97,6 +97,14 @@ pub struct RenderLine {
 }
 
 #[derive(Serialize)]
+pub struct RenderPayment {
+    label: String,
+    lines: Vec<String>,
+    qr: Option<usize>,
+    qr_caption: String,
+}
+
+#[derive(Serialize)]
 pub struct RenderData {
     draft: bool,
     title: String,
@@ -115,6 +123,7 @@ pub struct RenderData {
     gross_total: String,
     tax_note: Option<String>,
     payment_text: String,
+    payments: Vec<RenderPayment>,
     footer: [Vec<String>; 3],
 }
 
@@ -224,12 +233,7 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
             if seller.vat_id.is_empty() { String::new() } else { format!("USt-IdNr.: {}", seller.vat_id) },
             register,
         ]),
-        non_empty([
-            s.bank.bank_name.clone(),
-            if s.bank.account_holder.is_empty() { String::new() } else { format!("Inhaber: {}", s.bank.account_holder) },
-            if s.bank.iban.is_empty() { String::new() } else { format!("IBAN: {}", fmt_iban(&s.bank.iban)) },
-            if s.bank.bic.is_empty() { String::new() } else { format!("BIC: {}", s.bank.bic) },
-        ]),
+        footer_bank(s),
     ];
 
     RenderData {
@@ -250,8 +254,59 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         gross_total: format!("{} €", fmt_money(s.totals.gross_total)),
         tax_note: s.tax_note.clone(),
         payment_text,
+        payments: render_payments(s),
         footer,
     }
+}
+
+fn footer_bank(s: &InvoiceSnapshot) -> Vec<String> {
+    use crate::model::settings::PaymentKind;
+    if let Some(p) = s.payments.iter().find(|p| p.kind == PaymentKind::Bank) {
+        return non_empty([
+            p.bank_name.clone(),
+            format!("IBAN: {}", fmt_iban(&p.iban)),
+            if p.bic.is_empty() { String::new() } else { format!("BIC: {}", p.bic) },
+        ]);
+    }
+    non_empty([
+        s.bank.bank_name.clone(),
+        if s.bank.iban.is_empty() { String::new() } else { format!("IBAN: {}", fmt_iban(&s.bank.iban)) },
+        if s.bank.bic.is_empty() { String::new() } else { format!("BIC: {}", s.bank.bic) },
+    ])
+}
+
+fn render_payments(s: &InvoiceSnapshot) -> Vec<RenderPayment> {
+    use crate::model::settings::PaymentKind;
+    let mut qr_index = 0;
+    s.payments
+        .iter()
+        .map(|p| {
+            let qr = p.qr_payload.as_ref().map(|_| {
+                qr_index += 1;
+                qr_index - 1
+            });
+            match p.kind {
+                PaymentKind::Bank => RenderPayment {
+                    label: if p.label.is_empty() { "Überweisung".into() } else { format!("Überweisung · {}", p.label) },
+                    lines: non_empty([
+                        format!("Kontoinhaber: {}", p.account_holder),
+                        format!("IBAN: {}", fmt_iban(&p.iban)),
+                        if p.bic.is_empty() { String::new() } else { format!("BIC: {}", p.bic) },
+                        p.bank_name.clone(),
+                        if s.number.is_empty() { String::new() } else { format!("Verwendungszweck: Rechnung {}", s.number) },
+                    ]),
+                    qr,
+                    qr_caption: "GiroCode".into(),
+                },
+                PaymentKind::Paypal => RenderPayment {
+                    label: "PayPal".into(),
+                    lines: vec![format!("paypal.me/{}", p.paypal_me.trim())],
+                    qr,
+                    qr_caption: "Mit PayPal zahlen".into(),
+                },
+            }
+        })
+        .collect()
 }
 
 fn fmt_money_precise(v: Decimal) -> String {

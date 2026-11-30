@@ -27,6 +27,31 @@ fn engine() -> &'static TypstEngine<TypstTemplateMainFile> {
     ENGINE.get_or_init(|| TypstEngine::builder().main_file(TEMPLATE).fonts(FONTS).build())
 }
 
+fn payments(inv: &Invoice, settings: &Settings, number: &str) -> Vec<crate::model::invoice::SnapshotPayment> {
+    use crate::model::settings::PaymentKind;
+    let gross = inv.totals.gross_total;
+    let remittance = if number.is_empty() { "Rechnung".to_string() } else { format!("Rechnung {number}") };
+    inv.payment_method_ids
+        .iter()
+        .filter_map(|id| settings.payment_methods.iter().find(|m| m.id == *id))
+        .map(|m| crate::model::invoice::SnapshotPayment {
+            kind: m.kind,
+            label: m.label.clone(),
+            account_holder: m.account_holder.clone(),
+            iban: crate::payment::compact_iban(&m.iban),
+            bic: m.bic.clone(),
+            bank_name: m.bank_name.clone(),
+            paypal_me: m.paypal_me.clone(),
+            qr_payload: match (m.show_qr, m.kind) {
+                (false, _) => None,
+                (true, PaymentKind::Bank) => crate::payment::epc_payload(m, gross, &remittance),
+                (true, PaymentKind::Paypal) if gross > rust_decimal::Decimal::ZERO => Some(crate::payment::paypal_link(m, gross)),
+                (true, PaymentKind::Paypal) => None,
+            },
+        })
+        .collect()
+}
+
 pub fn build_snapshot(
     inv: &Invoice,
     customer: &Customer,
@@ -69,6 +94,7 @@ pub fn build_snapshot(
         tax_note,
         currency: "EUR".into(),
         logo: None,
+        payments: payments(inv, settings, number),
     }
 }
 
@@ -76,6 +102,14 @@ fn compile(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> 
     let data = serde_json::to_string(&document::render_data(snap, draft))?;
     let mut inputs = Dict::new();
     inputs.insert("data".into(), data.into_value());
+    let qrs: Vec<typst::foundations::Value> = snap
+        .payments
+        .iter()
+        .filter_map(|p| p.qr_payload.as_deref())
+        .filter_map(crate::payment::qr_svg)
+        .map(|svg| Bytes::new(svg.into_bytes()).into_value())
+        .collect();
+    inputs.insert("qrs".into(), typst::foundations::Array::from(qrs.as_slice()).into_value());
     if let Some((bytes, format)) = logo {
         inputs.insert("logo".into(), Bytes::new(bytes.to_vec()).into_value());
         inputs.insert("logo_format".into(), format.into_value());

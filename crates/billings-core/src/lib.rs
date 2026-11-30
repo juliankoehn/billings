@@ -4,6 +4,7 @@ pub mod error;
 pub mod model;
 pub mod money;
 pub mod numbering;
+pub mod payment;
 pub mod pdf;
 pub mod period;
 pub mod services;

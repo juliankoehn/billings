@@ -1,4 +1,6 @@
 import { getContext, setContext } from "svelte"
+import type { Article } from "./generated/Article"
+import type { ArticleInput } from "./generated/ArticleInput"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
@@ -37,6 +39,10 @@ export interface BillingsApi {
   invoicesMarkUnpaid(id: string): Promise<Invoice>
   invoicesCancel(id: string): Promise<Invoice>
   invoicesOpenPdf(id: string): Promise<void>
+  articlesList(): Promise<Article[]>
+  articlesCreate(input: ArticleInput): Promise<Article>
+  articlesUpdate(id: string, input: ArticleInput): Promise<Article>
+  articlesDelete(id: string): Promise<void>
 }
 
 export class ApiError extends Error {

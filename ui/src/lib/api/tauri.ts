@@ -40,5 +40,9 @@ export function createTauriApi(): BillingsApi {
     invoicesMarkUnpaid: (id) => call("invoices_mark_unpaid", { id }),
     invoicesCancel: (id) => call("invoices_cancel", { id }),
     invoicesOpenPdf: (id) => call("invoices_open_pdf", { id }),
+    articlesList: () => call("articles_list"),
+    articlesCreate: (input) => call("articles_create", { input }),
+    articlesUpdate: (id, input) => call("articles_update", { id, input }),
+    articlesDelete: (id) => call("articles_delete", { id }),
   }
 }

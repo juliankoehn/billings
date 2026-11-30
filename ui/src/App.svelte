@@ -9,6 +9,7 @@
   import Customers from "./routes/Customers.svelte"
   import InvoiceEditor from "./routes/InvoiceEditor.svelte"
   import Invoices from "./routes/Invoices.svelte"
+  import Products from "./routes/Products.svelte"
   import Settings from "./routes/Settings.svelte"
 
   interface Props {
@@ -35,6 +36,8 @@
       <CustomerForm />
     {:else if router.route.name === "customer"}
       {#key router.route.id}<CustomerForm id={router.route.id} />{/key}
+    {:else if router.route.name === "products"}
+      <Products />
     {:else if router.route.name === "settings"}
       <Settings />
     {/if}

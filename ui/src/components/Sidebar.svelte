@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { FileText, Settings, Users } from "@lucide/svelte"
+  import { FileText, Package, Settings, Users } from "@lucide/svelte"
   import { useRouter } from "../lib/router.svelte"
 
   const router = useRouter()
   const items = [
     { href: "#/invoices", label: "Rechnungen", icon: FileText, match: ["invoices", "invoice"] },
     { href: "#/customers", label: "Kunden", icon: Users, match: ["customers", "customer", "customerNew"] },
+    { href: "#/products", label: "Produkte", icon: Package, match: ["products"] },
     { href: "#/settings", label: "Einstellungen", icon: Settings, match: ["settings"] },
   ]
 </script>

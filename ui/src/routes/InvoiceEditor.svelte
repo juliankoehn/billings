@@ -13,6 +13,7 @@
   import { DateInput } from "@ui-sdk/svelte/date-input"
   import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
   import { Input } from "@ui-sdk/svelte/input"
+  import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu"
   import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
@@ -21,6 +22,7 @@
   import StatusBadge from "../components/StatusBadge.svelte"
   import TextField from "../components/TextField.svelte"
   import { useApi } from "../lib/api/client"
+  import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { DraftInput } from "../lib/api/generated/DraftInput"
   import type { Invoice } from "../lib/api/generated/Invoice"
@@ -53,6 +55,7 @@
 
   let invoice = $state<Invoice | null>(null)
   let customers = $state<Customer[]>([])
+  let products = $state<Article[]>([])
   let settings = $state<Settings | null>(null)
   let customerId = $state("")
   let invoiceDate = $state<string | null>(null)
@@ -108,8 +111,9 @@
   }
 
   onMount(async () => {
-    const [inv, list, s] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet()])
+    const [inv, list, s, prods] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet(), api.articlesList()])
     customers = list
+    products = prods
     settings = s
     load(inv)
     ready = true
@@ -181,6 +185,21 @@
   function addLine() {
     const rate = settings?.taxRates[0] ?? "19"
     lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate })
+  }
+
+  function addProduct(productId: unknown) {
+    const p = products.find((x) => x.id === productId)
+    if (!p) return
+    lines.push({
+      key: nextKey++,
+      articleId: p.id,
+      title: p.title,
+      description: p.description,
+      quantity: "1",
+      unitCode: p.unitCode,
+      unitPrice: toInput(p.unitPrice),
+      taxRate: p.taxRate,
+    })
   }
 
   function move(index: number, delta: number) {
@@ -436,7 +455,21 @@
           </tbody>
         </table>
         {#if errors.for("lines")}<p class="error">{errors.for("lines")}</p>{/if}
-        {#if !readOnly}<Button onclick={addLine}>Position hinzufügen</Button>{/if}
+        {#if !readOnly}
+          <div class="add-row">
+            <Menu onAction={addProduct}>
+              <MenuTrigger data-variant="solid">Produkt hinzufügen</MenuTrigger>
+              <MenuContent>
+                {#each products as p (p.id)}
+                  <MenuItem value={p.id}>{p.title} · {formatMoney(p.unitPrice)}</MenuItem>
+                {:else}
+                  <MenuItem value="" disabled>Noch keine Produkte angelegt</MenuItem>
+                {/each}
+              </MenuContent>
+            </Menu>
+            <Button onclick={addLine}>Position hinzufügen</Button>
+          </div>
+        {/if}
 
         <dl class="totals">
           <dt>Nettobetrag</dt>
@@ -629,6 +662,10 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .add-row {
+    display: flex;
+    gap: 0.5rem;
   }
   .danger {
     padding-top: 1rem;

@@ -1,4 +1,5 @@
 import { ApiError, type BillingsApi } from "./client"
+import type { Article } from "./generated/Article"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
@@ -81,6 +82,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   let sequence: NumberSequence = { nextNumber: seed.nextNumber ?? 1, year: null }
   const customers = new Map<string, Customer>()
   const invoices = new Map<string, Invoice>()
+  const articles = new Map<string, Article>()
   const calls: Record<string, unknown[][]> = {}
   let idCounter = 0
   const id = () => `00000000-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`
@@ -276,6 +278,25 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async invoicesOpenPdf(invoiceId) {
       track("invoicesOpenPdf", [invoiceId])
+    },
+    async articlesList() {
+      return [...articles.values()].sort((a, b) => a.title.localeCompare(b.title))
+    },
+    async articlesCreate(input) {
+      track("articlesCreate", [input])
+      if (!input.title.trim())
+        throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "title", message: "Bezeichnung fehlt" }] })
+      const a: Article = { ...input, id: id(), createdAt: today, updatedAt: today }
+      articles.set(a.id, a)
+      return structuredClone(a)
+    },
+    async articlesUpdate(articleId, input) {
+      const a = { ...articles.get(articleId)!, ...input }
+      articles.set(articleId, a)
+      return structuredClone(a)
+    },
+    async articlesDelete(articleId) {
+      articles.delete(articleId)
     },
   }
   return Object.assign(api, { calls })

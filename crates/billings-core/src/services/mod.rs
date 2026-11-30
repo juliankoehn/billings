@@ -1,0 +1,47 @@
+pub mod customer;
+pub mod settings;
+
+use crate::db;
+use crate::error::Result;
+use rusqlite::Connection;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+pub struct Core {
+    conn: Mutex<Connection>,
+    data_dir: PathBuf,
+}
+
+impl Core {
+    pub fn open(data_dir: &Path) -> Result<Core> {
+        std::fs::create_dir_all(data_dir.join("invoices"))?;
+        let mut conn = Connection::open(data_dir.join("billings.sqlite3"))?;
+        db::configure(&conn)?;
+        db::migrate(&mut conn)?;
+        Ok(Core { conn: Mutex::new(conn), data_dir: data_dir.to_path_buf() })
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    pub fn db_path(&self) -> PathBuf {
+        self.data_dir.join("billings.sqlite3")
+    }
+
+    pub(crate) fn conn(&self) -> MutexGuard<'_, Connection> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn journal_mode(&self) -> Result<String> {
+        Ok(self.conn().pragma_query_value(None, "journal_mode", |r| r.get(0))?)
+    }
+
+    pub fn settings(&self) -> settings::SettingsService<'_> {
+        settings::SettingsService { core: self }
+    }
+
+    pub fn customers(&self) -> customer::CustomerService<'_> {
+        customer::CustomerService { core: self }
+    }
+}

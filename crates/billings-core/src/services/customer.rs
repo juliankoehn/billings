@@ -1,0 +1,161 @@
+use super::Core;
+use crate::error::Result;
+use crate::model::customer::{Customer, CustomerInput};
+use crate::model::{now, parse_ts, parse_uuid, ts};
+use crate::tax::TaxMode;
+use rusqlite::{Connection, Row, params};
+use uuid::Uuid;
+
+pub struct CustomerService<'a> {
+    pub(crate) core: &'a Core,
+}
+
+const COLUMNS: &str = "id, customer_number, company_name, contact_name, street, postal_code, city, country, \
+    email, vat_id, leitweg_id, note, tax_mode, payment_days, created_at, updated_at";
+
+fn tax_mode_str(m: TaxMode) -> &'static str {
+    match m {
+        TaxMode::Domestic => "domestic",
+        TaxMode::EuReverseCharge => "euReverseCharge",
+        TaxMode::ThirdCountry => "thirdCountry",
+    }
+}
+
+fn parse_tax_mode(s: &str) -> TaxMode {
+    match s {
+        "euReverseCharge" => TaxMode::EuReverseCharge,
+        "thirdCountry" => TaxMode::ThirdCountry,
+        _ => TaxMode::Domestic,
+    }
+}
+
+fn from_row(r: &Row) -> rusqlite::Result<Customer> {
+    Ok(Customer {
+        id: parse_uuid(&r.get::<_, String>(0)?)?,
+        customer_number: r.get(1)?,
+        company_name: r.get(2)?,
+        contact_name: r.get(3)?,
+        street: r.get(4)?,
+        postal_code: r.get(5)?,
+        city: r.get(6)?,
+        country: r.get(7)?,
+        email: r.get(8)?,
+        vat_id: r.get(9)?,
+        leitweg_id: r.get(10)?,
+        note: r.get(11)?,
+        tax_mode: parse_tax_mode(&r.get::<_, String>(12)?),
+        payment_days: r.get(13)?,
+        created_at: parse_ts(&r.get::<_, String>(14)?)?,
+        updated_at: parse_ts(&r.get::<_, String>(15)?)?,
+    })
+}
+
+pub(crate) fn load_customer(conn: &Connection, id: Uuid) -> Result<Customer> {
+    Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM customers WHERE id = ?1"), [id.to_string()], from_row)?)
+}
+
+fn normalized(mut input: CustomerInput) -> CustomerInput {
+    for s in [
+        &mut input.customer_number,
+        &mut input.company_name,
+        &mut input.contact_name,
+        &mut input.street,
+        &mut input.postal_code,
+        &mut input.city,
+        &mut input.email,
+        &mut input.vat_id,
+        &mut input.leitweg_id,
+    ] {
+        *s = s.trim().to_string();
+    }
+    input.country = input.country.trim().to_ascii_uppercase();
+    input.vat_id = input.vat_id.replace(' ', "");
+    input
+}
+
+impl CustomerService<'_> {
+    pub fn list(&self, query: Option<String>) -> Result<Vec<Customer>> {
+        let conn = self.core.conn();
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM customers WHERE deleted_at IS NULL"))?;
+        let mut all: Vec<Customer> = stmt.query_map([], from_row)?.collect::<rusqlite::Result<_>>()?;
+        if let Some(q) = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty()) {
+            all.retain(|c| {
+                [&c.company_name, &c.contact_name, &c.customer_number, &c.city]
+                    .iter()
+                    .any(|f| f.to_lowercase().contains(&q))
+            });
+        }
+        all.sort_by_key(|c| c.display_name().to_lowercase());
+        Ok(all)
+    }
+
+    pub fn get(&self, id: Uuid) -> Result<Customer> {
+        load_customer(&self.core.conn(), id)
+    }
+
+    pub fn create(&self, input: CustomerInput) -> Result<Customer> {
+        let input = normalized(input);
+        input.validate()?;
+        let id = Uuid::now_v7();
+        let t = ts(now());
+        let conn = self.core.conn();
+        conn.execute(
+            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)"),
+            params![
+                id.to_string(),
+                input.customer_number,
+                input.company_name,
+                input.contact_name,
+                input.street,
+                input.postal_code,
+                input.city,
+                input.country,
+                input.email,
+                input.vat_id,
+                input.leitweg_id,
+                input.note,
+                tax_mode_str(input.tax_mode),
+                input.payment_days,
+                t
+            ],
+        )?;
+        load_customer(&conn, id)
+    }
+
+    pub fn update(&self, id: Uuid, input: CustomerInput) -> Result<Customer> {
+        let input = normalized(input);
+        input.validate()?;
+        let conn = self.core.conn();
+        load_customer(&conn, id)?;
+        conn.execute(
+            "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
+             city=?7, country=?8, email=?9, vat_id=?10, leitweg_id=?11, note=?12, tax_mode=?13, payment_days=?14,
+             updated_at=?15 WHERE id=?1",
+            params![
+                id.to_string(),
+                input.customer_number,
+                input.company_name,
+                input.contact_name,
+                input.street,
+                input.postal_code,
+                input.city,
+                input.country,
+                input.email,
+                input.vat_id,
+                input.leitweg_id,
+                input.note,
+                tax_mode_str(input.tax_mode),
+                input.payment_days,
+                ts(now())
+            ],
+        )?;
+        load_customer(&conn, id)
+    }
+
+    pub fn delete(&self, id: Uuid) -> Result<()> {
+        let conn = self.core.conn();
+        load_customer(&conn, id)?;
+        conn.execute("UPDATE customers SET deleted_at = ?2 WHERE id = ?1", params![id.to_string(), ts(now())])?;
+        Ok(())
+    }
+}

@@ -1,0 +1,143 @@
+use rust_decimal::Decimal;
+use rust_decimal_macros::dec;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct Company {
+    pub name: String,
+    pub owner_name: String,
+    pub legal_form: String,
+    pub street: String,
+    pub postal_code: String,
+    pub city: String,
+    pub country: String,
+    pub phone: String,
+    pub email: String,
+    pub website: String,
+    pub tax_number: String,
+    pub vat_id: String,
+    pub register_court: String,
+    pub register_number: String,
+    pub managing_directors: String,
+}
+
+impl Default for Company {
+    fn default() -> Self {
+        Company {
+            name: String::new(),
+            owner_name: String::new(),
+            legal_form: String::new(),
+            street: String::new(),
+            postal_code: String::new(),
+            city: String::new(),
+            country: "DE".into(),
+            phone: String::new(),
+            email: String::new(),
+            website: String::new(),
+            tax_number: String::new(),
+            vat_id: String::new(),
+            register_court: String::new(),
+            register_number: String::new(),
+            managing_directors: String::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct BankAccount {
+    pub account_holder: String,
+    pub iban: String,
+    pub bic: String,
+    pub bank_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Unit {
+    pub code: String,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct TaxNotes {
+    pub small_business: String,
+    pub reverse_charge: String,
+    pub third_country: String,
+}
+
+impl Default for TaxNotes {
+    fn default() -> Self {
+        TaxNotes {
+            small_business: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.".into(),
+            reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).".into(),
+            third_country: "Nicht im Inland steuerbare Leistung.".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct Settings {
+    pub company: Company,
+    pub bank: BankAccount,
+    pub small_business: bool,
+    #[ts(type = "string[]")]
+    pub tax_rates: Vec<Decimal>,
+    pub units: Vec<Unit>,
+    pub notes: TaxNotes,
+    pub number_format: String,
+    pub yearly_reset: bool,
+    pub default_payment_days: u32,
+    pub intro_text: String,
+    pub closing_text: String,
+    pub logo_file: Option<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let unit = |c: &str, l: &str| Unit { code: c.into(), label: l.into() };
+        Settings {
+            company: Company::default(),
+            bank: BankAccount::default(),
+            small_business: false,
+            tax_rates: vec![dec!(19), dec!(7), dec!(0)],
+            units: vec![
+                unit("HUR", "Stunde"),
+                unit("DAY", "Tag"),
+                unit("MON", "Monat"),
+                unit("H87", "Stück"),
+                unit("LS", "Pauschale"),
+            ],
+            notes: TaxNotes::default(),
+            number_format: "{YYYY}-{NNNN}".into(),
+            yearly_reset: false,
+            default_payment_days: 14,
+            intro_text: "Vielen Dank für Ihren Auftrag. Ich erlaube mir, folgende Leistungen in Rechnung zu stellen:".into(),
+            closing_text: "Mit freundlichen Grüßen".into(),
+            logo_file: None,
+        }
+    }
+}
+
+impl Settings {
+    pub fn unit_label(&self, code: &str) -> String {
+        self.units.iter().find(|u| u.code == code).map(|u| u.label.clone()).unwrap_or_else(|| code.to_string())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NumberSequence {
+    pub next_number: u32,
+    pub year: Option<i32>,
+}

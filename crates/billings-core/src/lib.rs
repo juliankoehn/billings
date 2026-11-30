@@ -1,9 +1,14 @@
 pub mod calc;
+pub mod db;
 pub mod error;
+pub mod model;
 pub mod money;
 pub mod numbering;
 pub mod period;
+pub mod services;
 pub mod tax;
+
+pub use services::Core;
 
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")

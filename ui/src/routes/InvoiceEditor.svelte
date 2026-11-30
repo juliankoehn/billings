@@ -18,6 +18,7 @@
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { onDestroy, onMount, untrack } from "svelte"
+  import PaidDialog from "../components/PaidDialog.svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
   import RLabel from "../components/RLabel.svelte"
   import StatusBadge from "../components/StatusBadge.svelte"
@@ -74,6 +75,7 @@
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
   let previewVersion = $state(0)
   let issueOpen = $state(false)
+  let paidOpen = $state(false)
   let check = $state<IssueCheck | null>(null)
   let busy = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -274,8 +276,8 @@
     router.navigate(`#/invoices/${copy.id}`)
   }
 
-  async function markPaid() {
-    load(await api.invoicesMarkPaid(id, todayIso()))
+  async function markPaid(paidOn: string) {
+    load(await api.invoicesMarkPaid(id, paidOn))
     toast("Als bezahlt markiert")
   }
 
@@ -329,7 +331,7 @@
       {#if readOnly}
         <Button onclick={() => api.invoicesOpenPdf(id)}>PDF öffnen</Button>
         {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
-        {#if invoice.kind === "invoice" && invoice.status === "issued"}<Button onclick={markPaid}>Als bezahlt markieren</Button>{/if}
+        {#if invoice.kind === "invoice" && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}
         {#if invoice.status === "paid"}<Button onclick={markUnpaid}>Zahlung zurücknehmen</Button>{/if}
         {#if invoice.kind === "invoice" && (invoice.status === "issued" || invoice.status === "paid")}
           <AlertDialog onOpenChange={(open, d) => cancelInvoice(open, d.returnValue)}>
@@ -532,6 +534,8 @@
 
     <PdfPreview invoiceId={id} version={previewVersion} />
   </div>
+
+  <PaidDialog bind:open={paidOpen} number={invoice.number} invoiceDate={invoice.invoiceDate} onconfirm={markPaid} />
 
   <AlertDialog open={issueOpen} onOpenChange={(open, d) => onIssueDialog(open, d.returnValue)}>
     <AlertDialogBackdrop />

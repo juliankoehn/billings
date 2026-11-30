@@ -245,3 +245,15 @@ fn yearly_reset_requires_year_in_pattern() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn paid_date_cannot_precede_invoice_date() {
+    let t = setup();
+    let id = draft(&t, d(2026, 12, 1));
+    t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+    match t.core.invoices().mark_paid(id, d(2026, 11, 30)) {
+        Err(CoreError::Validation(i)) => assert_eq!(i[0].field, "paidOn"),
+        other => panic!("{other:?}"),
+    }
+    assert!(t.core.invoices().mark_paid(id, d(2026, 12, 1)).is_ok());
+}

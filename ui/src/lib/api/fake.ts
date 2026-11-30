@@ -273,6 +273,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       return structuredClone(stored)
     },
     async invoicesMarkPaid(invoiceId, paidOn) {
+      track("invoicesMarkPaid", [invoiceId, paidOn])
       const inv = get(invoiceId)
       inv.status = "paid"
       inv.paidOn = paidOn

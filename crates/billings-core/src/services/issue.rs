@@ -278,6 +278,9 @@ impl InvoiceService<'_> {
         if inv.status != InvoiceStatus::Issued {
             return Err(CoreError::invalid("status", "Nur gestellte, offene Rechnungen können als bezahlt markiert werden"));
         }
+        if paid_on < inv.invoice_date {
+            return Err(CoreError::invalid("paidOn", "Zahlungsdatum liegt vor dem Rechnungsdatum"));
+        }
         conn.execute(
             "UPDATE invoices SET status = 'paid', paid_on = ?2, updated_at = ?3 WHERE id = ?1",
             params![id.to_string(), paid_on.to_string(), ts(now())],

@@ -15,6 +15,7 @@
   import { isOverdue } from "../lib/invoices"
   import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
+  import PaidDialog from "./PaidDialog.svelte"
   import RLabel from "./RLabel.svelte"
   import StatusBadge from "./StatusBadge.svelte"
 
@@ -32,6 +33,8 @@
   const router = useRouter()
   const today = todayIso()
   let cancelTarget = $state<InvoiceSummary | null>(null)
+  let paidTarget = $state<InvoiceSummary | null>(null)
+  let paidOpen = $state(false)
 
   const rank = (i: InvoiceSummary) => (i.status === "draft" ? 0 : isOverdue(i, today) ? 1 : i.status === "issued" ? 2 : 3)
   const sorted = $derived(
@@ -57,9 +60,8 @@
           await api.invoicesOpenPdf(inv.id)
           break
         case "paid":
-          await api.invoicesMarkPaid(inv.id, today)
-          toast(`${inv.number} als bezahlt markiert`)
-          onchanged()
+          paidTarget = inv
+          paidOpen = true
           break
         case "cancel":
           cancelTarget = inv
@@ -146,6 +148,19 @@
     </div>
   </AlertDialogContent>
 </AlertDialog>
+
+{#if paidTarget}
+  <PaidDialog
+    bind:open={paidOpen}
+    number={paidTarget.number}
+    invoiceDate={paidTarget.invoiceDate}
+    onconfirm={async (paidOn) => {
+      await api.invoicesMarkPaid(paidTarget!.id, paidOn)
+      toast(`${paidTarget!.number} als bezahlt markiert`)
+      onchanged()
+    }}
+  />
+{/if}
 
 <style>
   .label-link {

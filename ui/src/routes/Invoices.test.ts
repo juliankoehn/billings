@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
+import { formatDate } from "../lib/format"
 
 const complete = { company: { ...createFakeApiSettings().company, taxNumber: "215/5555/1234" } }
 
@@ -106,4 +107,28 @@ test("duplicating a draft saves pending edits first", async () => {
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
   const saved = api.calls.invoicesUpdateDraft.at(-1)![1] as { lines: { title: string }[] }
   expect(saved.lines[0].title).toBe("Frisch getippt")
+})
+
+test("marking as paid asks for the payment date", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }], settings: complete, today: "2026-01-02" })
+  const [customer] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(customer.id)
+  window.location.hash = `#/invoices/${draft.id}`
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Jetzt stellen" }))
+  await user.click(await screen.findByRole("button", { name: "Als bezahlt markieren" }))
+  const dialog = await screen.findByRole("dialog", { name: "Zahlungseingang erfassen" })
+  const date = within(dialog).getByRole("group", { name: "Zahlungsdatum" })
+  expect(date).toBeInTheDocument()
+  await user.click(within(dialog).getByRole("button", { name: "Gestern" }))
+  await user.click(within(dialog).getByRole("button", { name: "Als bezahlt speichern" }))
+  const y = new Date()
+  y.setDate(y.getDate() - 1)
+  const iso = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, "0")}-${String(y.getDate()).padStart(2, "0")}`
+  expect(api.calls.invoicesMarkPaid[0][1]).toBe(iso)
+  expect(await screen.findByText(`Bezahlt am ${formatDate(iso)}`)).toBeInTheDocument()
 })

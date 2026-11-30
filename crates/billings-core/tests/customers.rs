@@ -60,3 +60,32 @@ fn get_unknown_is_not_found() {
     let t = common::core();
     assert!(matches!(t.core.customers().get(uuid::Uuid::now_v7()), Err(CoreError::NotFound)));
 }
+
+#[test]
+fn customer_numbers_are_assigned_automatically() {
+    let t = common::core();
+    let c = t.core.customers();
+    assert_eq!(c.create(common::customer_input("A GmbH")).unwrap().customer_number, "K-0001");
+    let mut own = common::customer_input("B GmbH");
+    own.customer_number = "K-0002".into();
+    assert_eq!(c.create(own).unwrap().customer_number, "K-0002");
+    assert_eq!(c.create(common::customer_input("C GmbH")).unwrap().customer_number, "K-0003");
+
+    let mut s = t.core.settings().get().unwrap();
+    s.customer_number_format = "KD{NNN}".into();
+    s.next_customer_number = 10;
+    t.core.settings().save(s).unwrap();
+    assert_eq!(c.create(common::customer_input("D GmbH")).unwrap().customer_number, "KD010");
+    assert_eq!(t.core.settings().get().unwrap().next_customer_number, 11);
+}
+
+#[test]
+fn customer_number_format_is_validated() {
+    let t = common::core();
+    let mut s = t.core.settings().get().unwrap();
+    s.customer_number_format = "K-".into();
+    match t.core.settings().save(s) {
+        Err(CoreError::Validation(i)) => assert_eq!(i[0].field, "customerNumberFormat"),
+        other => panic!("{other:?}"),
+    }
+}

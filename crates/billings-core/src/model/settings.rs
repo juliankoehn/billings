@@ -102,6 +102,8 @@ pub struct Settings {
     pub intro_text: String,
     pub closing_text: String,
     pub logo_file: Option<String>,
+    pub customer_number_format: String,
+    pub next_customer_number: u32,
 }
 
 impl Default for Settings {
@@ -126,6 +128,8 @@ impl Default for Settings {
             intro_text: "Vielen Dank für Ihren Auftrag. Ich erlaube mir, folgende Leistungen in Rechnung zu stellen:".into(),
             closing_text: "Mit freundlichen Grüßen".into(),
             logo_file: None,
+            customer_number_format: "K-{NNNN}".into(),
+            next_customer_number: 1,
         }
     }
 }

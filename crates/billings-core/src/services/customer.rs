@@ -2,7 +2,9 @@ use super::Core;
 use crate::error::Result;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::{now, parse_ts, parse_uuid, ts};
+use crate::numbering::format_number;
 use crate::tax::TaxMode;
+use super::settings::{load_settings, save_settings};
 use rusqlite::{Connection, Row, params};
 use uuid::Uuid;
 
@@ -94,11 +96,31 @@ impl CustomerService<'_> {
     }
 
     pub fn create(&self, input: CustomerInput) -> Result<Customer> {
-        let input = normalized(input);
+        let mut input = normalized(input);
         input.validate()?;
         let id = Uuid::now_v7();
         let t = ts(now());
         let conn = self.core.conn();
+        if input.customer_number.is_empty() {
+            let mut settings = load_settings(&conn)?;
+            let today = chrono::Local::now().date_naive();
+            let mut n = settings.next_customer_number.max(1);
+            loop {
+                let candidate = format_number(&settings.customer_number_format, n, today)?;
+                let taken: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM customers WHERE customer_number = ?1)",
+                    [&candidate],
+                    |r| r.get(0),
+                )?;
+                n += 1;
+                if !taken {
+                    input.customer_number = candidate;
+                    break;
+                }
+            }
+            settings.next_customer_number = n;
+            save_settings(&conn, settings)?;
+        }
         conn.execute(
             &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15)"),
             params![

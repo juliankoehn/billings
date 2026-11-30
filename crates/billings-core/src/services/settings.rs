@@ -30,7 +30,20 @@ impl SettingsService<'_> {
     }
 
     pub fn save(&self, settings: Settings) -> Result<Settings> {
+        let conn = self.core.conn();
+        save_settings(&conn, settings)
+    }
+}
+
+pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Settings> {
+    {
         validate_pattern(&settings.number_format)?;
+        validate_pattern(&settings.customer_number_format).map_err(|_| {
+            CoreError::invalid("customerNumberFormat", "Laufnummer {NNNN} fehlt oder Format ungültig")
+        })?;
+        if settings.next_customer_number == 0 {
+            return Err(CoreError::invalid("nextCustomerNumber", "muss mindestens 1 sein"));
+        }
         if settings.yearly_reset && !settings.number_format.contains("{YYYY}") && !settings.number_format.contains("{YY}") {
             return Err(CoreError::invalid(
                 "yearlyReset",
@@ -38,13 +51,16 @@ impl SettingsService<'_> {
             ));
         }
         let json = serde_json::to_string(&settings)?;
-        self.core.conn().execute(
+        conn.execute(
             "INSERT INTO settings (id, data, updated_at) VALUES (1, ?1, ?2)
              ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at",
             params![json, ts(now())],
         )?;
         Ok(settings)
     }
+}
+
+impl SettingsService<'_> {
 
     pub fn set_logo(&self, source: &Path) -> Result<Settings> {
         let ext = source

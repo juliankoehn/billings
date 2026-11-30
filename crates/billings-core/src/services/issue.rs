@@ -1,0 +1,278 @@
+use super::customer::load_customer;
+use super::invoice::{InvoiceService, NewInvoice, calc_inputs, insert_invoice, load_invoice, load_logo, require_draft};
+use super::settings::{load_sequence, load_settings};
+use crate::calc::compute_totals;
+use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::customer::{Customer, CustomerInput};
+use crate::model::invoice::*;
+use crate::model::settings::Settings;
+use crate::model::{now, ts};
+use crate::numbering::format_number;
+use crate::pdf::{build_snapshot, fmt_date, render_pdf};
+use crate::tax::TaxMode;
+use chrono::{Datelike, NaiveDate};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::PathBuf;
+use ts_rs::TS;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct IssueCheck {
+    pub issues: Vec<ValidationIssue>,
+    pub invoice_date_in_past: bool,
+    pub earlier_than_last_issued: Option<NaiveDate>,
+}
+
+fn customer_input(c: &Customer) -> CustomerInput {
+    CustomerInput {
+        customer_number: c.customer_number.clone(),
+        company_name: c.company_name.clone(),
+        contact_name: c.contact_name.clone(),
+        street: c.street.clone(),
+        postal_code: c.postal_code.clone(),
+        city: c.city.clone(),
+        country: c.country.clone(),
+        email: c.email.clone(),
+        vat_id: c.vat_id.clone(),
+        leitweg_id: c.leitweg_id.clone(),
+        note: c.note.clone(),
+        tax_mode: c.tax_mode,
+        payment_days: c.payment_days,
+    }
+}
+
+fn mandatory_issues(inv: &Invoice, customer: &Customer, settings: &Settings) -> Vec<ValidationIssue> {
+    let mut issues = Vec::new();
+    let co = &settings.company;
+    for (field, value, label) in [
+        ("company.name", &co.name, "Firmenname"),
+        ("company.street", &co.street, "Straße (Firma)"),
+        ("company.postalCode", &co.postal_code, "PLZ (Firma)"),
+        ("company.city", &co.city, "Ort (Firma)"),
+        ("bank.iban", &settings.bank.iban, "IBAN"),
+    ] {
+        if value.trim().is_empty() {
+            issues.push(ValidationIssue::new(field, format!("{label} fehlt in den Einstellungen")));
+        }
+    }
+    if co.tax_number.trim().is_empty() && co.vat_id.trim().is_empty() {
+        issues.push(ValidationIssue::new("company.taxNumber", "Steuernummer oder USt-IdNr. fehlt in den Einstellungen"));
+    }
+    if customer.tax_mode == TaxMode::EuReverseCharge && !settings.small_business && co.vat_id.trim().is_empty() {
+        issues.push(ValidationIssue::new("company.vatId", "Eigene USt-IdNr. ist bei Reverse Charge Pflicht"));
+    }
+    if let Err(CoreError::Validation(v)) = customer_input(customer).validate() {
+        issues.extend(v.into_iter().map(|i| ValidationIssue::new(format!("customer.{}", i.field), i.message)));
+    }
+    if inv.lines.is_empty() {
+        issues.push(ValidationIssue::new("lines", "Die Rechnung hat keine Positionen"));
+    }
+    for (i, l) in inv.lines.iter().enumerate() {
+        if l.title.trim().is_empty() {
+            issues.push(ValidationIssue::new(format!("lines.{i}.title"), format!("Position {} hat keine Bezeichnung", i + 1)));
+        }
+        if l.quantity.is_zero() {
+            issues.push(ValidationIssue::new(format!("lines.{i}.quantity"), format!("Position {} hat Menge 0", i + 1)));
+        }
+    }
+    issues
+}
+
+fn last_issued_date(conn: &Connection) -> Result<Option<NaiveDate>> {
+    let d: Option<String> = conn
+        .query_row("SELECT MAX(invoice_date) FROM invoices WHERE status != 'draft'", [], |r| r.get(0))
+        .optional()?
+        .flatten();
+    Ok(d.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()))
+}
+
+fn check(conn: &Connection, inv: &Invoice, today: NaiveDate) -> Result<IssueCheck> {
+    let customer = load_customer(conn, inv.customer_id)?;
+    let settings = load_settings(conn)?;
+    let last = last_issued_date(conn)?;
+    Ok(IssueCheck {
+        issues: mandatory_issues(inv, &customer, &settings),
+        invoice_date_in_past: inv.invoice_date < today,
+        earlier_than_last_issued: last.filter(|l| *l > inv.invoice_date),
+    })
+}
+
+fn file_name(number: &str) -> String {
+    number.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
+}
+
+struct WrittenFile(Option<PathBuf>);
+
+impl WrittenFile {
+    fn keep(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for WrittenFile {
+    fn drop(&mut self) {
+        if let Some(p) = self.0.take() {
+            let _ = std::fs::remove_file(p);
+        }
+    }
+}
+
+impl InvoiceService<'_> {
+    pub fn issue_check(&self, id: Uuid, today: NaiveDate) -> Result<IssueCheck> {
+        let conn = self.core.conn();
+        let inv = load_invoice(&conn, id)?;
+        require_draft(&inv)?;
+        check(&conn, &inv, today)
+    }
+
+    pub fn issue(&self, id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        let mut conn = self.core.conn();
+        let tx = conn.transaction()?;
+        let inv = load_invoice(&tx, id)?;
+        require_draft(&inv)?;
+        let c = check(&tx, &inv, today)?;
+        if !c.issues.is_empty() {
+            return Err(CoreError::Validation(c.issues));
+        }
+        let customer = load_customer(&tx, inv.customer_id)?;
+        let settings = load_settings(&tx)?;
+        let file = self.finalize(&tx, &inv, &customer, &settings, None)?;
+        tx.commit()?;
+        file.keep();
+        load_invoice(&conn, id)
+    }
+
+    fn finalize(
+        &self,
+        conn: &Connection,
+        inv: &Invoice,
+        customer: &Customer,
+        settings: &Settings,
+        cancels_number: Option<&str>,
+    ) -> Result<WrittenFile> {
+        let seq = load_sequence(conn)?;
+        let year = inv.invoice_date.year();
+        let n = if settings.yearly_reset && seq.year.is_some_and(|y| y != year) { 1 } else { seq.next_number };
+        let number = format_number(&settings.number_format, n, inv.invoice_date)?;
+
+        let snap = build_snapshot(inv, customer, settings, &number, cancels_number);
+        let logo = load_logo(self.core, settings);
+        let pdf = render_pdf(&snap, logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())), false)?;
+
+        let rel = PathBuf::from("invoices").join(year.to_string()).join(format!("{}.pdf", file_name(&number)));
+        let abs = self.core.data_dir().join(&rel);
+        if abs.exists() {
+            return Err(CoreError::Io(format!("Datei existiert bereits: {}", abs.display())));
+        }
+        std::fs::create_dir_all(abs.parent().unwrap())?;
+        let tmp = abs.with_extension("pdf.tmp");
+        std::fs::write(&tmp, &pdf)?;
+        std::fs::rename(&tmp, &abs)?;
+        let guard = WrittenFile(Some(abs));
+
+        let changed = conn.execute(
+            "UPDATE invoices SET status = 'issued', number = ?2, snapshot = ?3, pdf_file = ?4, pdf_sha256 = ?5,
+             issued_at = ?6, updated_at = ?6 WHERE id = ?1 AND status = 'draft'",
+            params![
+                inv.id.to_string(),
+                number,
+                serde_json::to_string(&snap)?,
+                rel.to_string_lossy().replace('\\', "/"),
+                hex::encode(Sha256::digest(&pdf)),
+                ts(now())
+            ],
+        )?;
+        if changed != 1 {
+            return Err(CoreError::NotDraft);
+        }
+        conn.execute("UPDATE number_sequence SET next_number = ?1, year = ?2 WHERE id = 1", params![n + 1, year])?;
+        Ok(guard)
+    }
+
+    pub fn cancel(&self, id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        let mut conn = self.core.conn();
+        let tx = conn.transaction()?;
+        let orig = load_invoice(&tx, id)?;
+        let snap = match (&orig.snapshot, orig.status, orig.kind) {
+            (Some(s), InvoiceStatus::Issued | InvoiceStatus::Paid, InvoiceKind::Invoice) => s.clone(),
+            _ => return Err(CoreError::invalid("status", "Nur gestellte Rechnungen können storniert werden")),
+        };
+        let input = DraftInput {
+            customer_id: orig.customer_id,
+            invoice_date: today,
+            service_time: snap.service_time.clone(),
+            payment_days: 0,
+            buyer_reference: snap.buyer_reference.clone(),
+            order_reference: snap.order_reference.clone(),
+            intro_text: format!(
+                "Hiermit stornieren wir die Rechnung {} vom {}.",
+                snap.number,
+                fmt_date(snap.invoice_date)
+            ),
+            closing_text: snap.closing_text.clone(),
+            lines: snap
+                .lines
+                .iter()
+                .map(|l| LineInput {
+                    article_id: l.article_id,
+                    title: l.title.clone(),
+                    description: l.description.clone(),
+                    quantity: -l.quantity,
+                    unit_code: l.unit_code.clone(),
+                    unit_price: l.unit_price,
+                    tax_rate: l.tax_rate,
+                })
+                .collect(),
+        };
+        let new_id = Uuid::now_v7();
+        insert_invoice(
+            &tx,
+            NewInvoice { id: new_id, status: InvoiceStatus::Draft, kind: InvoiceKind::Cancellation, cancels_id: Some(id), input: &input },
+        )?;
+        let mut storno = load_invoice(&tx, new_id)?;
+        storno.totals = compute_totals(&calc_inputs(&storno.lines), snap.buyer.tax_mode, snap.small_business);
+        for (l, net) in storno.lines.iter_mut().zip(&storno.totals.line_nets) {
+            l.net = *net;
+        }
+        let mut settings = load_settings(&tx)?;
+        settings.small_business = snap.small_business;
+        let file = self.finalize(&tx, &storno, &snap.buyer, &settings, Some(&snap.number))?;
+        tx.execute(
+            "UPDATE invoices SET status = 'cancelled', cancelled_by_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), new_id.to_string(), ts(now())],
+        )?;
+        tx.commit()?;
+        file.keep();
+        load_invoice(&conn, new_id)
+    }
+
+    pub fn mark_paid(&self, id: Uuid, paid_on: NaiveDate) -> Result<Invoice> {
+        let conn = self.core.conn();
+        let inv = load_invoice(&conn, id)?;
+        if inv.status != InvoiceStatus::Issued {
+            return Err(CoreError::invalid("status", "Nur gestellte, offene Rechnungen können als bezahlt markiert werden"));
+        }
+        conn.execute(
+            "UPDATE invoices SET status = 'paid', paid_on = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), paid_on.to_string(), ts(now())],
+        )?;
+        load_invoice(&conn, id)
+    }
+
+    pub fn mark_unpaid(&self, id: Uuid) -> Result<Invoice> {
+        let conn = self.core.conn();
+        let inv = load_invoice(&conn, id)?;
+        if inv.status != InvoiceStatus::Paid {
+            return Err(CoreError::invalid("status", "Rechnung ist nicht als bezahlt markiert"));
+        }
+        conn.execute(
+            "UPDATE invoices SET status = 'issued', paid_on = NULL, updated_at = ?2 WHERE id = ?1",
+            params![id.to_string(), ts(now())],
+        )?;
+        load_invoice(&conn, id)
+    }
+}

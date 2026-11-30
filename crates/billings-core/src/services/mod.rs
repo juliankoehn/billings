@@ -1,5 +1,6 @@
 pub mod customer;
 pub mod invoice;
+pub mod issue;
 pub mod settings;
 
 use crate::db;

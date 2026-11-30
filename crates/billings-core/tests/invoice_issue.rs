@@ -204,3 +204,44 @@ fn paid_roundtrip() {
     assert_eq!(unpaid.status, InvoiceStatus::Issued);
     assert_eq!(unpaid.paid_on, None);
 }
+
+#[test]
+fn zero_rate_requires_exemption_note() {
+    let t = setup();
+    let c = t.core.customers().create(common::customer_input("ACME")).unwrap();
+    let inv = t.core.invoices().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    t.core.invoices().update_draft(inv.id, common::draft_input(&inv, vec![line("X", dec!(1), dec!(10), dec!(0))])).unwrap();
+    let check = t.core.invoices().issue_check(inv.id, d(2026, 12, 1)).unwrap();
+    assert!(check.issues.iter().any(|i| i.field == "notes.zeroRate"), "{:?}", check.issues);
+    let mut s = t.core.settings().get().unwrap();
+    s.notes.zero_rate = "Steuerfrei nach § 4 Nr. 21 UStG.".into();
+    t.core.settings().save(s).unwrap();
+    let issued = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    assert_eq!(issued.snapshot.unwrap().tax_note.as_deref(), Some("Steuerfrei nach § 4 Nr. 21 UStG."));
+}
+
+#[test]
+fn yearly_reset_does_not_restart_for_previous_year_dates() {
+    let t = setup();
+    let mut s = t.core.settings().get().unwrap();
+    s.yearly_reset = true;
+    t.core.settings().save(s).unwrap();
+    let jan = draft(&t, d(2027, 1, 3));
+    assert_eq!(t.core.invoices().issue(jan, d(2027, 1, 3)).unwrap().number.as_deref(), Some("2027-0043"));
+    let late_dec = draft(&t, d(2026, 12, 30));
+    assert_eq!(t.core.invoices().issue(late_dec, d(2027, 1, 4)).unwrap().number.as_deref(), Some("2026-0044"));
+    let next = draft(&t, d(2027, 1, 5));
+    assert_eq!(t.core.invoices().issue(next, d(2027, 1, 5)).unwrap().number.as_deref(), Some("2027-0045"));
+}
+
+#[test]
+fn yearly_reset_requires_year_in_pattern() {
+    let t = setup();
+    let mut s = t.core.settings().get().unwrap();
+    s.yearly_reset = true;
+    s.number_format = "RE-{NNNN}".into();
+    match t.core.settings().save(s) {
+        Err(CoreError::Validation(i)) => assert_eq!(i[0].field, "yearlyReset"),
+        other => panic!("{other:?}"),
+    }
+}

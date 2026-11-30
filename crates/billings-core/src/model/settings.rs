@@ -71,6 +71,7 @@ pub struct TaxNotes {
     pub small_business: String,
     pub reverse_charge: String,
     pub third_country: String,
+    pub zero_rate: String,
 }
 
 impl Default for TaxNotes {
@@ -79,6 +80,7 @@ impl Default for TaxNotes {
             small_business: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.".into(),
             reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).".into(),
             third_country: "Nicht im Inland steuerbare Leistung.".into(),
+            zero_rate: String::new(),
         }
     }
 }

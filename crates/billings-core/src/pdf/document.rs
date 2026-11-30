@@ -21,6 +21,9 @@ pub fn fmt_money(value: Decimal) -> String {
 }
 
 pub fn fmt_decimal(value: Decimal) -> String {
+    if value.is_sign_negative() && !value.is_zero() {
+        return format!("-{}", fmt_decimal(-value));
+    }
     let n = value.normalize();
     if n.scale() <= 2 && n.fract().is_zero() {
         fmt_money(n).trim_end_matches(",00").to_string()
@@ -174,7 +177,7 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     let show_rate = {
         let mut rates: Vec<_> = s.lines.iter().map(|l| l.tax_rate).collect();
         rates.dedup();
-        rates.len() > 1 && !s.small_business
+        rates.len() > 1 && !s.small_business && s.buyer.tax_mode == crate::tax::TaxMode::Domestic
     };
     let lines = s
         .lines
@@ -252,6 +255,9 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
 }
 
 fn fmt_money_precise(v: Decimal) -> String {
+    if v.is_sign_negative() && !v.is_zero() {
+        return format!("-{}", fmt_money_precise(-v));
+    }
     let n = v.normalize();
     if n.scale() <= 2 {
         fmt_money(n)
@@ -259,5 +265,21 @@ fn fmt_money_precise(v: Decimal) -> String {
         let int = fmt_money(n.trunc());
         let frac = n.to_string().split_once('.').map(|(_, f)| f.to_string()).unwrap_or_default();
         format!("{},{frac}", int.trim_end_matches(",00"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rust_decimal_macros::dec;
+
+    #[test]
+    fn negative_fractions_keep_their_sign() {
+        assert_eq!(fmt_decimal(dec!(-0.5)), "-0,5");
+        assert_eq!(fmt_decimal(dec!(-0.25)), "-0,25");
+        assert_eq!(fmt_decimal(dec!(-1.5)), "-1,5");
+        assert_eq!(fmt_decimal(dec!(-1234.5)), "-1.234,5");
+        assert_eq!(fmt_money_precise(dec!(-0.125)), "-0,125");
+        assert_eq!(fmt_money_precise(dec!(1234.1255)), "1.234,1255");
     }
 }

@@ -31,6 +31,12 @@ impl SettingsService<'_> {
 
     pub fn save(&self, settings: Settings) -> Result<Settings> {
         validate_pattern(&settings.number_format)?;
+        if settings.yearly_reset && !settings.number_format.contains("{YYYY}") && !settings.number_format.contains("{YY}") {
+            return Err(CoreError::invalid(
+                "yearlyReset",
+                "Jährlicher Neustart braucht das Jahr ({YYYY} oder {YY}) im Nummernformat, sonst wiederholen sich Nummern",
+            ));
+        }
         let json = serde_json::to_string(&settings)?;
         self.core.conn().execute(
             "INSERT INTO settings (id, data, updated_at) VALUES (1, ?1, ?2)

@@ -65,6 +65,13 @@ fn mandatory_issues(inv: &Invoice, customer: &Customer, settings: &Settings) -> 
     if customer.tax_mode == TaxMode::EuReverseCharge && !settings.small_business && co.vat_id.trim().is_empty() {
         issues.push(ValidationIssue::new("company.vatId", "Eigene USt-IdNr. ist bei Reverse Charge Pflicht"));
     }
+    let zero_rated = inv.totals.groups.iter().any(|g| g.category == crate::tax::TaxCategory::Z);
+    if zero_rated && settings.notes.zero_rate.trim().is_empty() {
+        issues.push(ValidationIssue::new(
+            "notes.zeroRate",
+            "Für Positionen mit 0 % fehlt der Hinweis auf die Steuerbefreiung (Einstellungen → Steuer)",
+        ));
+    }
     if let Err(CoreError::Validation(v)) = customer_input(customer).validate() {
         issues.extend(v.into_iter().map(|i| ValidationIssue::new(format!("customer.{}", i.field), i.message)));
     }
@@ -156,7 +163,9 @@ impl InvoiceService<'_> {
     ) -> Result<WrittenFile> {
         let seq = load_sequence(conn)?;
         let year = inv.invoice_date.year();
-        let n = if settings.yearly_reset && seq.year.is_some_and(|y| y != year) { 1 } else { seq.next_number };
+        let new_year = settings.yearly_reset && seq.year.is_some_and(|y| year > y);
+        let n = if new_year { 1 } else { seq.next_number };
+        let seq_year = seq.year.map_or(year, |y| y.max(year));
         let number = format_number(&settings.number_format, n, inv.invoice_date)?;
 
         let snap = build_snapshot(inv, customer, settings, &number, cancels_number);
@@ -170,8 +179,21 @@ impl InvoiceService<'_> {
         }
         std::fs::create_dir_all(abs.parent().unwrap())?;
         let tmp = abs.with_extension("pdf.tmp");
-        std::fs::write(&tmp, &pdf)?;
-        std::fs::rename(&tmp, &abs)?;
+        let written = (|| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&tmp)?;
+            f.write_all(&pdf)?;
+            f.sync_all()?;
+            std::fs::rename(&tmp, &abs)?;
+            if let Ok(dir) = std::fs::File::open(abs.parent().unwrap()) {
+                let _ = dir.sync_all();
+            }
+            Ok(())
+        })();
+        if let Err(e) = written {
+            let _ = std::fs::remove_file(&tmp);
+            return Err(e.into());
+        }
         let guard = WrittenFile(Some(abs));
 
         let changed = conn.execute(
@@ -189,7 +211,7 @@ impl InvoiceService<'_> {
         if changed != 1 {
             return Err(CoreError::NotDraft);
         }
-        conn.execute("UPDATE number_sequence SET next_number = ?1, year = ?2 WHERE id = 1", params![n + 1, year])?;
+        conn.execute("UPDATE number_sequence SET next_number = ?1, year = ?2 WHERE id = 1", params![n + 1, seq_year])?;
         Ok(guard)
     }
 

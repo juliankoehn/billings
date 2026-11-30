@@ -34,10 +34,14 @@ pub fn build_snapshot(
     number: &str,
     cancels_number: Option<&str>,
 ) -> InvoiceSnapshot {
+    let has_zero_rate = inv.totals.groups.iter().any(|g| g.category == crate::tax::TaxCategory::Z);
     let tax_note = if settings.small_business {
         Some(settings.notes.small_business.clone())
     } else {
         match customer.tax_mode {
+            TaxMode::Domestic if has_zero_rate && !settings.notes.zero_rate.trim().is_empty() => {
+                Some(settings.notes.zero_rate.clone())
+            }
             TaxMode::Domestic => None,
             TaxMode::EuReverseCharge => Some(settings.notes.reverse_charge.clone()),
             TaxMode::ThirdCountry => Some(settings.notes.third_country.clone()),

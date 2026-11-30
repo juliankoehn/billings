@@ -121,3 +121,16 @@ fn preview_svg_renders_pages() {
     assert_eq!(pages.len(), 1);
     assert!(pages[0].starts_with("<svg"));
 }
+
+#[test]
+fn reverse_charge_hides_german_rates() {
+    let snap = snapshot(
+        "EU Ltd",
+        TaxMode::EuReverseCharge,
+        "ATU12345678",
+        vec![line("A", dec!(1), dec!(100), dec!(19)), line("B", dec!(1), dec!(50), dec!(7))],
+    );
+    let t = squash(&text(&render_pdf(&snap, None, false).unwrap()));
+    assert!(!t.contains("19 %"), "{t}");
+    assert!(!t.contains("7 %"), "{t}");
+}

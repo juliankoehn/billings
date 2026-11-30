@@ -1,4 +1,3 @@
-use base64::Engine;
 use billings_core::Core;
 use billings_core::error::CoreError;
 use billings_core::model::customer::{Customer, CustomerInput};
@@ -109,9 +108,8 @@ pub fn invoices_duplicate(core: State<Core>, id: Uuid) -> R<Invoice> {
 }
 
 #[tauri::command]
-pub async fn invoices_preview_pdf(core: State<'_, Core>, id: Uuid) -> R<String> {
-    let pdf = core.invoices().preview_pdf(id)?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(pdf))
+pub async fn invoices_preview(core: State<'_, Core>, id: Uuid) -> R<Vec<String>> {
+    core.invoices().preview_svg(id)
 }
 
 #[tauri::command]

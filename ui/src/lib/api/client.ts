@@ -30,7 +30,7 @@ export interface BillingsApi {
   invoicesUpdateDraft(id: string, input: DraftInput): Promise<Invoice>
   invoicesDeleteDraft(id: string): Promise<void>
   invoicesDuplicate(id: string): Promise<Invoice>
-  invoicesPreviewPdf(id: string): Promise<Uint8Array>
+  invoicesPreview(id: string): Promise<string[]>
   invoicesIssueCheck(id: string): Promise<IssueCheck>
   invoicesIssue(id: string): Promise<Invoice>
   invoicesMarkPaid(id: string, paidOn: string): Promise<Invoice>

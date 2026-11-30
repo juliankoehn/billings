@@ -7,6 +7,7 @@
   import { createRouter, setRouter } from "./lib/router.svelte"
   import CustomerForm from "./routes/CustomerForm.svelte"
   import Customers from "./routes/Customers.svelte"
+  import InvoiceEditor from "./routes/InvoiceEditor.svelte"
   import Invoices from "./routes/Invoices.svelte"
   import Settings from "./routes/Settings.svelte"
 
@@ -26,6 +27,8 @@
   <main>
     {#if router.route.name === "invoices"}
       <Invoices />
+    {:else if router.route.name === "invoice"}
+      {#key router.route.id}<InvoiceEditor id={router.route.id} />{/key}
     {:else if router.route.name === "customers"}
       <Customers />
     {:else if router.route.name === "customerNew"}

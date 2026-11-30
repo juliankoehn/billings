@@ -231,8 +231,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       invoices.set(copy.id, copy)
       return refresh(copy)
     },
-    async invoicesPreviewPdf() {
-      return new TextEncoder().encode("%PDF-1.7 fake")
+    async invoicesPreview() {
+      return ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"></svg>']
     },
     async invoicesIssueCheck(invoiceId) {
       const inv = draft(invoiceId)

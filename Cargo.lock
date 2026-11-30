@@ -321,6 +321,7 @@ dependencies = [
  "typst-as-lib",
  "typst-layout",
  "typst-pdf",
+ "typst-svg",
  "uuid",
 ]
 
@@ -328,7 +329,6 @@ dependencies = [
 name = "billings-desktop"
 version = "0.1.0"
 dependencies = [
- "base64 0.22.1",
  "billings-core",
  "chrono",
  "serde",

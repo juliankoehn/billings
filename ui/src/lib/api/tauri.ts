@@ -10,13 +10,6 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   }
 }
 
-function fromBase64(b64: string): Uint8Array {
-  const bin = atob(b64)
-  const out = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
-  return out
-}
-
 export function createTauriApi(): BillingsApi {
   return {
     appOpenDataDir: () => call("app_open_data_dir"),
@@ -40,7 +33,7 @@ export function createTauriApi(): BillingsApi {
     invoicesUpdateDraft: (id, input) => call("invoices_update_draft", { id, input }),
     invoicesDeleteDraft: (id) => call("invoices_delete_draft", { id }),
     invoicesDuplicate: (id) => call("invoices_duplicate", { id }),
-    invoicesPreviewPdf: async (id) => fromBase64(await call<string>("invoices_preview_pdf", { id })),
+    invoicesPreview: (id) => call("invoices_preview", { id }),
     invoicesIssueCheck: (id) => call("invoices_issue_check", { id }),
     invoicesIssue: (id) => call("invoices_issue", { id }),
     invoicesMarkPaid: (id, paidOn) => call("invoices_mark_paid", { id, paidOn }),

@@ -1,0 +1,597 @@
+<script lang="ts">
+  import { ArrowDown, ArrowUp, Trash2 } from "@lucide/svelte"
+  import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogClose,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+  } from "@ui-sdk/svelte/alert-dialog"
+  import { Button } from "@ui-sdk/svelte/button"
+  import { DateInput } from "@ui-sdk/svelte/date-input"
+  import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
+  import { Input } from "@ui-sdk/svelte/input"
+  import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
+  import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
+  import { onDestroy, onMount, untrack } from "svelte"
+  import PdfPreview from "../components/PdfPreview.svelte"
+  import StatusBadge from "../components/StatusBadge.svelte"
+  import TextField from "../components/TextField.svelte"
+  import { useApi } from "../lib/api/client"
+  import type { Customer } from "../lib/api/generated/Customer"
+  import type { DraftInput } from "../lib/api/generated/DraftInput"
+  import type { Invoice } from "../lib/api/generated/Invoice"
+  import type { IssueCheck } from "../lib/api/generated/IssueCheck"
+  import type { Settings } from "../lib/api/generated/Settings"
+  import { createErrors } from "../lib/errors.svelte"
+  import { formatDate, formatMoney, parseDecimalDe, todayIso } from "../lib/format"
+  import { useRouter } from "../lib/router.svelte"
+  import { toast } from "../lib/toast"
+
+  interface Props {
+    id: string
+  }
+
+  interface LineDraft {
+    key: number
+    articleId: string | null
+    title: string
+    description: string
+    quantity: string
+    unitCode: string
+    unitPrice: string
+    taxRate: string
+  }
+
+  const { id }: Props = $props()
+  const api = useApi()
+  const router = useRouter()
+  const errors = createErrors()
+
+  let invoice = $state<Invoice | null>(null)
+  let customers = $state<Customer[]>([])
+  let settings = $state<Settings | null>(null)
+  let customerId = $state("")
+  let invoiceDate = $state<string | null>(null)
+  let serviceMode = $state<"period" | "date">("period")
+  let serviceFrom = $state<string | null>(null)
+  let serviceTo = $state<string | null>(null)
+  let serviceDate = $state<string | null>(null)
+  let paymentDays = $state<number | null>(14)
+  let buyerReference = $state("")
+  let orderReference = $state("")
+  let introText = $state("")
+  let closingText = $state("")
+  let lines = $state<LineDraft[]>([])
+  let nextKey = 1
+  let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
+  let previewVersion = $state(0)
+  let issueOpen = $state(false)
+  let check = $state<IssueCheck | null>(null)
+  let busy = $state(false)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let ready = false
+
+  const readOnly = $derived(invoice?.status !== "draft")
+  const toInput = (v: string) => v.replace(".", ",")
+
+  function load(inv: Invoice) {
+    invoice = inv
+    customerId = inv.customerId
+    invoiceDate = inv.invoiceDate
+    if (inv.serviceTime.type === "period") {
+      serviceMode = "period"
+      serviceFrom = inv.serviceTime.from
+      serviceTo = inv.serviceTime.to
+    } else {
+      serviceMode = "date"
+      serviceDate = inv.serviceTime.date
+    }
+    paymentDays = inv.paymentDays
+    buyerReference = inv.buyerReference
+    orderReference = inv.orderReference
+    introText = inv.introText
+    closingText = inv.closingText
+    lines = inv.lines.map((l) => ({
+      key: nextKey++,
+      articleId: l.articleId,
+      title: l.title,
+      description: l.description,
+      quantity: toInput(l.quantity),
+      unitCode: l.unitCode,
+      unitPrice: toInput(l.unitPrice),
+      taxRate: l.taxRate,
+    }))
+  }
+
+  onMount(async () => {
+    const [inv, list, s] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet()])
+    customers = list
+    settings = s
+    load(inv)
+    ready = true
+  })
+
+  onDestroy(() => clearTimeout(timer))
+
+  const parsed = $derived(
+    lines.map((l) => ({ quantity: parseDecimalDe(l.quantity), unitPrice: parseDecimalDe(l.unitPrice) })),
+  )
+
+  function buildInput(): DraftInput | null {
+    if (!invoiceDate) return null
+    if (parsed.some((p, i) => p.quantity === null || (p.unitPrice === null && lines[i].unitPrice.trim() !== ""))) return null
+    const serviceTime =
+      serviceMode === "period"
+        ? serviceFrom && serviceTo
+          ? { type: "period" as const, from: serviceFrom, to: serviceTo }
+          : null
+        : serviceDate
+          ? { type: "date" as const, date: serviceDate }
+          : null
+    if (!serviceTime) return null
+    return {
+      customerId,
+      invoiceDate,
+      serviceTime,
+      paymentDays: paymentDays ?? 0,
+      buyerReference,
+      orderReference,
+      introText,
+      closingText,
+      lines: lines.map((l, i) => ({
+        articleId: l.articleId,
+        title: l.title,
+        description: l.description,
+        quantity: parsed[i].quantity!,
+        unitCode: l.unitCode,
+        unitPrice: parsed[i].unitPrice ?? "0",
+        taxRate: l.taxRate,
+      })),
+    }
+  }
+
+  async function save(): Promise<boolean> {
+    const input = buildInput()
+    if (!input || !invoice || readOnly) return false
+    saveState = "saving"
+    try {
+      invoice = await api.invoicesUpdateDraft(id, input)
+      errors.clear()
+      saveState = "saved"
+      previewVersion++
+      return true
+    } catch (e) {
+      errors.take(e)
+      saveState = "error"
+      return false
+    }
+  }
+
+  $effect(() => {
+    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines])
+    if (!untrack(() => ready) || untrack(() => readOnly)) return
+    clearTimeout(timer)
+    timer = setTimeout(save, 600)
+  })
+
+  function addLine() {
+    const rate = settings?.taxRates[0] ?? "19"
+    lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate })
+  }
+
+  function move(index: number, delta: number) {
+    const [line] = lines.splice(index, 1)
+    lines.splice(index + delta, 0, line)
+  }
+
+  async function startIssue() {
+    clearTimeout(timer)
+    busy = true
+    try {
+      if (!(await save()) && buildInput() === null) {
+        toast("Bitte zuerst die markierten Eingaben korrigieren")
+        return
+      }
+      check = await api.invoicesIssueCheck(id)
+      issueOpen = true
+    } catch (e) {
+      errors.take(e)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function issue(withToday: boolean) {
+    busy = true
+    try {
+      if (withToday) {
+        invoiceDate = todayIso()
+        await save()
+      }
+      load(await api.invoicesIssue(id))
+      previewVersion++
+      toast(`Rechnung ${invoice?.number} gestellt`)
+    } catch (e) {
+      errors.take(e)
+    } finally {
+      busy = false
+    }
+  }
+
+  function onIssueDialog(open: boolean, returnValue: unknown) {
+    issueOpen = open
+    if (open) return
+    if (returnValue === "confirm") issue(false)
+    if (returnValue === "today") issue(true)
+  }
+
+  async function duplicate() {
+    const copy = await api.invoicesDuplicate(id)
+    toast("Duplikat angelegt")
+    router.navigate(`#/invoices/${copy.id}`)
+  }
+
+  async function markPaid() {
+    load(await api.invoicesMarkPaid(id, todayIso()))
+    toast("Als bezahlt markiert")
+  }
+
+  async function markUnpaid() {
+    load(await api.invoicesMarkUnpaid(id))
+  }
+
+  async function cancelInvoice(open: boolean, returnValue: unknown) {
+    if (open || returnValue !== "confirm") return
+    try {
+      const storno = await api.invoicesCancel(id)
+      toast(`Stornorechnung ${storno.number} erstellt`)
+      router.navigate(`#/invoices/${storno.id}`)
+    } catch (e) {
+      errors.take(e)
+    }
+  }
+
+  async function removeDraft(open: boolean, returnValue: unknown) {
+    if (open || returnValue !== "confirm") return
+    clearTimeout(timer)
+    await api.invoicesDeleteDraft(id)
+    toast("Entwurf gelöscht")
+    router.navigate("#/invoices")
+  }
+
+  const title = $derived(
+    !invoice
+      ? ""
+      : invoice.status === "draft"
+        ? `Rechnungsentwurf – ${invoice.customerName}`
+        : `${invoice.kind === "cancellation" ? "Stornorechnung" : "Rechnung"} ${invoice.number}`,
+  )
+</script>
+
+{#if invoice && settings}
+  <header class="page-header">
+    <div class="title">
+      <h1>{title}</h1>
+      <StatusBadge status={invoice.status} />
+      {#if !readOnly}
+        <span class="muted save-state" role="status">
+          {saveState === "saving" ? "Speichert…" : saveState === "saved" ? "Gespeichert" : saveState === "error" ? "Nicht gespeichert" : ""}
+        </span>
+      {/if}
+    </div>
+    <div class="actions">
+      {#if readOnly}
+        <Button onclick={() => api.invoicesOpenPdf(id)}>PDF öffnen</Button>
+        {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
+        {#if invoice.status === "issued"}<Button onclick={markPaid}>Als bezahlt markieren</Button>{/if}
+        {#if invoice.status === "paid"}<Button onclick={markUnpaid}>Zahlung zurücknehmen</Button>{/if}
+        {#if invoice.kind === "invoice" && (invoice.status === "issued" || invoice.status === "paid")}
+          <AlertDialog onOpenChange={(open, d) => cancelInvoice(open, d.returnValue)}>
+            <AlertDialogTrigger>Stornieren</AlertDialogTrigger>
+            <AlertDialogBackdrop />
+            <AlertDialogContent>
+              <AlertDialogTitle>Rechnung {invoice.number} stornieren?</AlertDialogTitle>
+              <AlertDialogDescription>Es wird eine Stornorechnung mit eigener Nummer erstellt und archiviert.</AlertDialogDescription>
+              <div class="dialog-actions">
+                <AlertDialogClose>Abbrechen</AlertDialogClose>
+                <AlertDialogClose value="confirm" data-agent-confirm="Erstellt eine Stornorechnung">Stornieren</AlertDialogClose>
+              </div>
+            </AlertDialogContent>
+          </AlertDialog>
+        {/if}
+      {:else}
+        <Button onclick={duplicate}>Duplizieren</Button>
+        <Button data-variant="solid" onclick={startIssue} disabled={busy}>Rechnung stellen</Button>
+      {/if}
+    </div>
+  </header>
+
+  {#if invoice.paidOn}<p class="muted">Bezahlt am {formatDate(invoice.paidOn)}</p>{/if}
+
+  <div class="layout">
+    <form class="editor" onsubmit={(e) => e.preventDefault()}>
+      <fieldset disabled={readOnly}>
+        <div class="row">
+          <Field>
+            <FieldLabel>Kunde</FieldLabel>
+            <Select bind:value={customerId} disabled={readOnly} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {#each customers as c (c.id)}
+                  <SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>
+                {/each}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field invalid={errors.for("invoiceDate") ? true : undefined}>
+            <FieldLabel>Rechnungsdatum</FieldLabel>
+            <DateInput locale="de-DE" bind:value={invoiceDate} disabled={readOnly} />
+          </Field>
+          <Field>
+            <FieldLabel>Zahlungsziel (Tage)</FieldLabel>
+            <NumberInput bind:value={paymentDays} min={0} step={1} disabled={readOnly}>
+              <NumberInputGroup><NumberInputControl /></NumberInputGroup>
+            </NumberInput>
+          </Field>
+        </div>
+
+        <div class="row">
+          <SegmentedControl aria-label="Art der Leistungsangabe" bind:value={serviceMode as string | null} disabled={readOnly}>
+            <SegmentedControlIndicator />
+            <SegmentedControlItem value="period">Zeitraum</SegmentedControlItem>
+            <SegmentedControlItem value="date">Datum</SegmentedControlItem>
+          </SegmentedControl>
+          {#if serviceMode === "period"}
+            <Field>
+              <FieldLabel>Leistung von</FieldLabel>
+              <DateInput locale="de-DE" bind:value={serviceFrom} disabled={readOnly} />
+            </Field>
+            <Field>
+              <FieldLabel>Leistung bis</FieldLabel>
+              <DateInput locale="de-DE" bind:value={serviceTo} disabled={readOnly} />
+            </Field>
+          {:else}
+            <Field>
+              <FieldLabel>Leistungsdatum</FieldLabel>
+              <DateInput locale="de-DE" bind:value={serviceDate} disabled={readOnly} />
+            </Field>
+          {/if}
+        </div>
+
+        <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
+
+        <table class="lines" aria-label="Positionen">
+          <thead>
+            <tr>
+              <th>Bezeichnung</th>
+              <th class="num">Menge</th>
+              <th>Einheit</th>
+              <th class="num">Einzelpreis €</th>
+              <th>USt</th>
+              <th class="num">Gesamt €</th>
+              <th><span class="sr-only">Aktionen</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each lines as line, i (line.key)}
+              {@const n = i + 1}
+              <tr>
+                <td>
+                  <Input aria-label={`Bezeichnung Position ${n}`} bind:value={line.title} disabled={readOnly} />
+                  <Input aria-label={`Beschreibung Position ${n}`} placeholder="Beschreibung (optional)" bind:value={line.description} disabled={readOnly} class="desc" />
+                </td>
+                <td class="num">
+                  <Field invalid={parsed[i]?.quantity === null || errors.for(`lines.${i}.quantity`) ? true : undefined}>
+                    <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} class="narrow" />
+                    {#if parsed[i]?.quantity === null}<FieldError match>Keine gültige Zahl</FieldError>
+                    {:else if errors.for(`lines.${i}.quantity`)}<FieldError match>{errors.for(`lines.${i}.quantity`)}</FieldError>{/if}
+                  </Field>
+                </td>
+                <td>
+                  <Select bind:value={line.unitCode} disabled={readOnly} items={settings.units.map((u) => ({ value: u.code, label: u.label }))}>
+                    <SelectTrigger aria-label={`Einheit Position ${n}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {#each settings.units as u (u.code)}<SelectItem value={u.code}>{u.label}</SelectItem>{/each}
+                    </SelectContent>
+                  </Select>
+                </td>
+                <td class="num">
+                  <Field invalid={(parsed[i]?.unitPrice === null && line.unitPrice.trim() !== "") || errors.for(`lines.${i}.unitPrice`) ? true : undefined}>
+                    <Input aria-label={`Einzelpreis Position ${n}`} inputmode="decimal" bind:value={line.unitPrice} disabled={readOnly} class="narrow" />
+                    {#if parsed[i]?.unitPrice === null && line.unitPrice.trim() !== ""}<FieldError match>Keine gültige Zahl</FieldError>
+                    {:else if errors.for(`lines.${i}.unitPrice`)}<FieldError match>{errors.for(`lines.${i}.unitPrice`)}</FieldError>{/if}
+                  </Field>
+                </td>
+                <td>
+                  <Select bind:value={line.taxRate} disabled={readOnly} items={settings.taxRates.map((r) => ({ value: r, label: `${r} %` }))}>
+                    <SelectTrigger aria-label={`Steuersatz Position ${n}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {#each settings.taxRates as r (r)}<SelectItem value={r}>{r} %</SelectItem>{/each}
+                    </SelectContent>
+                  </Select>
+                </td>
+                <td class="num">{invoice.lines[i] ? formatMoney(invoice.lines[i].net).replace(/\s?€/, "") : ""}</td>
+                <td class="row-actions">
+                  {#if !readOnly}
+                    <Button aria-label={`Position ${n} nach oben`} disabled={i === 0} onclick={() => move(i, -1)}><ArrowUp aria-hidden="true" size={16} /></Button>
+                    <Button aria-label={`Position ${n} nach unten`} disabled={i === lines.length - 1} onclick={() => move(i, 1)}><ArrowDown aria-hidden="true" size={16} /></Button>
+                    <Button aria-label={`Position ${n} entfernen`} onclick={() => lines.splice(i, 1)}><Trash2 aria-hidden="true" size={16} /></Button>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+        {#if errors.for("lines")}<p class="error">{errors.for("lines")}</p>{/if}
+        {#if !readOnly}<Button onclick={addLine}>Position hinzufügen</Button>{/if}
+
+        <dl class="totals">
+          <dt>Nettobetrag</dt>
+          <dd>{formatMoney(invoice.totals.netTotal)}</dd>
+          {#each invoice.totals.groups.filter((g) => g.category === "S" || g.category === "Z") as g (g.rate)}
+            <dt>USt {g.rate} % auf {formatMoney(g.net)}</dt>
+            <dd>{formatMoney(g.tax)}</dd>
+          {/each}
+          <dt class="strong">Gesamtbetrag</dt>
+          <dd class="strong"><output aria-label="Gesamtbetrag">{formatMoney(invoice.totals.grossTotal)}</output></dd>
+        </dl>
+
+        <div class="row">
+          <TextField label="Ihre Referenz / Leitweg-ID" bind:value={buyerReference} disabled={readOnly} />
+          <TextField label="Bestellnummer des Kunden" bind:value={orderReference} disabled={readOnly} />
+        </div>
+        <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+
+        {#if !readOnly}
+          <div class="danger">
+            <AlertDialog onOpenChange={(open, d) => removeDraft(open, d.returnValue)}>
+              <AlertDialogTrigger>Entwurf löschen</AlertDialogTrigger>
+              <AlertDialogBackdrop />
+              <AlertDialogContent>
+                <AlertDialogTitle>Entwurf löschen?</AlertDialogTitle>
+                <AlertDialogDescription>Der Entwurf hat noch keine Nummer und wird endgültig entfernt.</AlertDialogDescription>
+                <div class="dialog-actions">
+                  <AlertDialogClose>Abbrechen</AlertDialogClose>
+                  <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Entwurf">Löschen</AlertDialogClose>
+                </div>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        {/if}
+      </fieldset>
+    </form>
+
+    <PdfPreview invoiceId={id} version={previewVersion} />
+  </div>
+
+  <AlertDialog open={issueOpen} onOpenChange={(open, d) => onIssueDialog(open, d.returnValue)}>
+    <AlertDialogBackdrop />
+    <AlertDialogContent>
+      {#if check && check.issues.length}
+        <AlertDialogTitle>Rechnung kann noch nicht gestellt werden</AlertDialogTitle>
+        <AlertDialogDescription>Bitte ergänze zuerst:</AlertDialogDescription>
+        <ul>
+          {#each check.issues as issue (issue.field)}<li>{issue.message}</li>{/each}
+        </ul>
+        <div class="dialog-actions">
+          <AlertDialogClose>Schließen</AlertDialogClose>
+        </div>
+      {:else if check}
+        <AlertDialogTitle>Rechnung jetzt stellen?</AlertDialogTitle>
+        <AlertDialogDescription>
+          Die Rechnung bekommt eine Nummer und wird danach unveränderbar archiviert. Korrekturen sind nur noch per Storno möglich.
+        </AlertDialogDescription>
+        {#if check.earlierThanLastIssued}
+          <p class="warning">Achtung: Die letzte gestellte Rechnung ist vom {formatDate(check.earlierThanLastIssued)}, diese ist älter datiert.</p>
+        {/if}
+        {#if check.invoiceDateInPast}
+          <p class="warning">Das Rechnungsdatum liegt in der Vergangenheit.</p>
+        {/if}
+        <div class="dialog-actions">
+          <AlertDialogClose>Abbrechen</AlertDialogClose>
+          {#if check.invoiceDateInPast}
+            <AlertDialogClose value="today">Mit heutigem Datum stellen</AlertDialogClose>
+          {/if}
+          <AlertDialogClose value="confirm" data-agent-confirm="Vergibt die Rechnungsnummer und sperrt die Rechnung">Jetzt stellen</AlertDialogClose>
+        </div>
+      {/if}
+    </AlertDialogContent>
+  </AlertDialog>
+{/if}
+
+<style>
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 2rem;
+    align-items: start;
+  }
+  fieldset {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: end;
+  }
+  .lines {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .lines th {
+    text-align: start;
+    font-size: 0.8rem;
+    color: var(--ui-muted-foreground);
+    font-weight: 600;
+    padding: 0.3rem;
+  }
+  .lines td {
+    padding: 0.3rem;
+    vertical-align: top;
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .lines .num {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .lines :global(.narrow) {
+    width: 6.5rem;
+    text-align: end;
+  }
+  .lines :global(.desc) {
+    margin-top: 0.3rem;
+    font-size: 0.85rem;
+  }
+  .row-actions {
+    white-space: nowrap;
+  }
+  .totals {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.35rem 1.5rem;
+    margin: 0 0 0 auto;
+    min-width: 20rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .totals dd {
+    margin: 0;
+    text-align: end;
+  }
+  .strong {
+    font-weight: 700;
+    border-top: 1px solid var(--ui-border);
+    padding-top: 0.35rem;
+  }
+  .warning {
+    color: light-dark(#92400e, #fcd34d);
+  }
+  .error {
+    color: var(--ui-destructive);
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .danger {
+    padding-top: 1rem;
+  }
+</style>

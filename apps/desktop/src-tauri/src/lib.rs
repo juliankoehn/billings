@@ -36,7 +36,7 @@ pub fn run() {
             commands::invoices_update_draft,
             commands::invoices_delete_draft,
             commands::invoices_duplicate,
-            commands::invoices_preview_pdf,
+            commands::invoices_preview,
             commands::invoices_issue_check,
             commands::invoices_issue,
             commands::invoices_mark_paid,

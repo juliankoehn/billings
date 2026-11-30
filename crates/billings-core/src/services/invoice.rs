@@ -249,6 +249,23 @@ impl InvoiceService<'_> {
         crate::pdf::render_pdf(&snap, logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())), true)
     }
 
+    pub fn preview_svg(&self, id: Uuid) -> Result<Vec<String>> {
+        let (snap, draft, settings) = {
+            let conn = self.core.conn();
+            let inv = load_invoice(&conn, id)?;
+            let settings = load_settings(&conn)?;
+            match &inv.snapshot {
+                Some(s) => (s.clone(), false, settings),
+                None => {
+                    let customer = load_customer(&conn, inv.customer_id)?;
+                    (crate::pdf::build_snapshot(&inv, &customer, &settings, "", None), true, settings)
+                }
+            }
+        };
+        let logo = load_logo(self.core, &settings);
+        crate::pdf::render_svg(&snap, logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())), draft)
+    }
+
     pub fn list(&self, status: Option<InvoiceStatus>) -> Result<Vec<InvoiceSummary>> {
         let conn = self.core.conn();
         let ids: Vec<String> = conn

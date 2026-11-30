@@ -1,0 +1,84 @@
+import { render, screen, within } from "@testing-library/svelte"
+import userEvent from "@testing-library/user-event"
+import App from "../App.svelte"
+import { createFakeApi } from "../lib/api/fake"
+
+const complete = { company: { ...createFakeApiSettings().company, taxNumber: "215/5555/1234" } }
+
+function createFakeApiSettings() {
+  return { company: { name: "Julian", ownerName: "", legalForm: "", street: "", postalCode: "", city: "", country: "DE", phone: "", email: "", website: "", taxNumber: "", vatId: "", registerCourt: "", registerNumber: "", managingDirectors: "" } }
+}
+
+async function openDraft(settings = {}) {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }], nextNumber: 43, settings })
+  const [customer] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(customer.id)
+  window.location.hash = `#/invoices/${draft.id}`
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
+  return { api, draft }
+}
+
+async function addLine(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Position hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Bezeichnung Position 1" }), "Entwicklung")
+  await user.clear(screen.getByRole("textbox", { name: "Menge Position 1" }))
+  await user.type(screen.getByRole("textbox", { name: "Menge Position 1" }), "1,5")
+  await user.type(screen.getByRole("textbox", { name: "Einzelpreis Position 1" }), "95,00")
+}
+
+test("autosave computes totals from German input", async () => {
+  const { api } = await openDraft()
+  const user = userEvent.setup()
+  await addLine(user)
+  const total = await screen.findByRole("status", { name: "Gesamtbetrag" }, { timeout: 3000 })
+  await vi.waitFor(() => expect(total).toHaveTextContent("169,58"), { timeout: 3000 })
+  const saved = api.calls.invoicesUpdateDraft.at(-1)![1] as { lines: { quantity: string; unitPrice: string }[] }
+  expect(saved.lines[0]).toMatchObject({ quantity: "1.5", unitPrice: "95.00" })
+})
+
+test("invalid number blocks saving and shows an error", async () => {
+  await openDraft()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Position hinzufügen" }))
+  await user.clear(screen.getByRole("textbox", { name: "Menge Position 1" }))
+  await user.type(screen.getByRole("textbox", { name: "Menge Position 1" }), "abc")
+  expect(await screen.findByText("Keine gültige Zahl")).toBeInTheDocument()
+})
+
+test("issuing with missing tax number lists the problem", async () => {
+  await openDraft()
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  const dialog = await screen.findByRole("alertdialog")
+  expect(within(dialog).getByText("Steuernummer oder USt-IdNr. fehlt in den Einstellungen")).toBeInTheDocument()
+  expect(within(dialog).queryByRole("button", { name: "Jetzt stellen" })).not.toBeInTheDocument()
+})
+
+test("issuing locks the editor", async () => {
+  const { api } = await openDraft(complete)
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  const dialog = await screen.findByRole("alertdialog")
+  await user.click(within(dialog).getByRole("button", { name: "Jetzt stellen" }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Rechnung 2026-0043" })).toBeInTheDocument()
+  expect(screen.getByRole("textbox", { name: "Menge Position 1" })).toBeDisabled()
+  expect(api.calls.invoicesIssue).toHaveLength(1)
+})
+
+test("duplicate from the list opens a new draft", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
+  const [customer] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(customer.id)
+  window.location.hash = "#/invoices"
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  const table = await screen.findByRole("table", { name: "Rechnungen" })
+  await user.click(await within(table).findByRole("button", { name: "Aktionen für Entwurf ACME GmbH" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Duplizieren" }))
+  await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
+  expect(window.location.hash).toMatch(/^#\/invoices\//)
+  expect(window.location.hash).not.toBe(`#/invoices/${draft.id}`)
+})

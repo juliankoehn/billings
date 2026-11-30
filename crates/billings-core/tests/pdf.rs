@@ -111,3 +111,13 @@ fn preview_pdf_of_draft_has_watermark() {
     let pdf = t.core.invoices().preview_pdf(inv.id).unwrap();
     assert!(text(&pdf).contains("ENTWURF"));
 }
+
+#[test]
+fn preview_svg_renders_pages() {
+    let t = common::core();
+    let c = t.core.customers().create(common::customer_input("ACME GmbH")).unwrap();
+    let inv = t.core.invoices().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    let pages = t.core.invoices().preview_svg(inv.id).unwrap();
+    assert_eq!(pages.len(), 1);
+    assert!(pages[0].starts_with("<svg"));
+}

@@ -67,7 +67,7 @@ pub fn build_snapshot(
     }
 }
 
-pub fn render_pdf(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<Vec<u8>> {
+fn compile(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<PagedDocument> {
     let data = serde_json::to_string(&document::render_data(snap, draft))?;
     let mut inputs = Dict::new();
     inputs.insert("data".into(), data.into_value());
@@ -75,13 +75,20 @@ pub fn render_pdf(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bo
         inputs.insert("logo".into(), Bytes::new(bytes.to_vec()).into_value());
         inputs.insert("logo_format".into(), format.into_value());
     }
-    let doc: PagedDocument = engine()
-        .compile_with_input(inputs)
-        .output
-        .map_err(|e| CoreError::Pdf(format!("{e:?}")))?;
+    engine().compile_with_input(inputs).output.map_err(|e| CoreError::Pdf(format!("{e:?}")))
+}
+
+pub fn render_pdf(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<Vec<u8>> {
+    let doc = compile(snap, logo, draft)?;
     let options = PdfOptions {
         standards: PdfStandards::new(&[PdfStandard::A_3b]).map_err(|e| CoreError::Pdf(format!("{e:?}")))?,
         ..Default::default()
     };
     typst_pdf::pdf(&doc, &options).map_err(|e| CoreError::Pdf(format!("{e:?}")))
+}
+
+pub fn render_svg(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<Vec<String>> {
+    let doc = compile(snap, logo, draft)?;
+    let options = typst_svg::SvgOptions::default();
+    Ok(doc.pages().iter().map(|p| typst_svg::svg(p, &options)).collect())
 }

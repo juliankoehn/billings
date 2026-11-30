@@ -1,10 +1,10 @@
 import type { InvoiceSummary } from "./api/generated/InvoiceSummary"
 import { sumAmounts } from "./money"
 
-export const isOverdue = (i: InvoiceSummary, today: string) => i.status === "issued" && i.dueDate < today
+export const isOverdue = (i: InvoiceSummary, today: string) => i.kind === "invoice" && i.status === "issued" && i.dueDate < today
 
 export function overview(invoices: InvoiceSummary[], today: string) {
-  const open = invoices.filter((i) => i.status === "issued")
+  const open = invoices.filter((i) => i.kind === "invoice" && i.status === "issued")
   const overdue = open.filter((i) => isOverdue(i, today))
   const daysOverdue = overdue.length
     ? Math.max(...overdue.map((i) => Math.round((Date.parse(today) - Date.parse(i.dueDate)) / 86_400_000)))

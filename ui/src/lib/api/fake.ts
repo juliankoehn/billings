@@ -31,6 +31,7 @@ export function defaultSettings(): Settings {
       smallBusiness: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
       reverseCharge: "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).",
       thirdCountry: "Nicht im Inland steuerbare Leistung.",
+      zeroRate: "",
     },
     numberFormat: "{YYYY}-{NNNN}",
     yearlyReset: false,
@@ -38,6 +39,8 @@ export function defaultSettings(): Settings {
     introText: "",
     closingText: "",
     logoFile: null,
+    customerNumberFormat: "K-{NNNN}",
+    nextCustomerNumber: 1,
   }
 }
 
@@ -217,6 +220,12 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesUpdateDraft(invoiceId, input: DraftInput) {
       track("invoicesUpdateDraft", [invoiceId, input])
       const inv = draft(invoiceId)
+      const scale = (v: string) => (v.split(".")[1] ?? "").replace(/0+$/, "").length
+      const issues = input.lines.flatMap((l, i) => [
+        ...(scale(l.quantity) > 3 ? [{ field: `lines.${i}.quantity`, message: "höchstens 3 Nachkommastellen" }] : []),
+        ...(scale(l.unitPrice) > 4 ? [{ field: `lines.${i}.unitPrice`, message: "höchstens 4 Nachkommastellen" }] : []),
+      ])
+      if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
       Object.assign(inv, { ...input, lines: input.lines.map((l, i) => ({ ...l, id: id(), position: i + 1, net: "0" })) })
       return refresh(inv)
     },
@@ -234,9 +243,14 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       return refresh(copy)
     },
     async invoicesPreview() {
-      return ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"></svg>']
+      return [
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"><rect width="595" height="842" fill="#fff"/>' +
+          '<text x="297" y="400" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#5e5e59">Beispielvorschau</text>' +
+          '<text x="297" y="426" text-anchor="middle" font-family="sans-serif" font-size="12" fill="#5e5e59">Das echte PDF rendert die Desktop-App.</text></svg>',
+      ]
     },
     async invoicesIssueCheck(invoiceId) {
+      track("invoicesIssueCheck", [invoiceId])
       const inv = draft(invoiceId)
       const issues = []
       if (!settings.company.taxNumber && !settings.company.vatId)

@@ -117,7 +117,7 @@
               <MenuItem value="open">Öffnen</MenuItem>
               {#if inv.kind === "invoice"}<MenuItem value="duplicate">Duplizieren</MenuItem>{/if}
               {#if inv.status !== "draft"}<MenuItem value="pdf">PDF öffnen</MenuItem>{/if}
-              {#if inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
+              {#if inv.kind === "invoice" && inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
               {#if inv.kind === "invoice" && (inv.status === "issued" || inv.status === "paid")}<MenuItem value="cancel">Stornieren</MenuItem>{/if}
             </MenuContent>
           </Menu>

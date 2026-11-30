@@ -46,3 +46,17 @@ test("small business switch is saved", async () => {
   const saved = api.calls.settingsSave.at(-1)![0] as { smallBusiness: boolean }
   expect(saved.smallBusiness).toBe(true)
 })
+
+test("customer number format is configurable", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  const format = screen.getByRole("textbox", { name: "Format Kundennummer" })
+  expect(format).toHaveValue("K-{NNNN}")
+  await user.clear(format)
+  await user.type(format, "KD-{{NNN}")
+  expect(screen.getByText("Nächste: KD-001")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const saved = api.calls.settingsSave.at(-1)![0] as { customerNumberFormat: string }
+  expect(saved.customerNumberFormat).toBe("KD-{NNN}")
+})

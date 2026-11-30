@@ -20,7 +20,7 @@ export function todayIso(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
-const thousands = /^\d{1,3}(\.\d{3})+$/
+const thousands = /^[1-9]\d{0,2}(\.\d{3})+$/
 
 export function parseDecimalDe(input: string): string | null {
   let s = input.replace(/[\s €]/g, "")

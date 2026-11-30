@@ -78,6 +78,7 @@
   let busy = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let ready = false
+  let dirty = false
 
   const readOnly = $derived(invoice?.status !== "draft")
   const toInput = (v: string) => v.replace(".", ",")
@@ -120,7 +121,15 @@
     ready = true
   })
 
-  onDestroy(() => clearTimeout(timer))
+  onDestroy(() => {
+    clearTimeout(timer)
+    if (dirty) void save()
+  })
+
+  async function flush(): Promise<boolean> {
+    clearTimeout(timer)
+    return dirty ? save() : true
+  }
 
   const parsed = $derived(
     lines.map((l) => ({ quantity: parseDecimalDe(l.quantity), unitPrice: parseDecimalDe(l.unitPrice) })),
@@ -163,6 +172,7 @@
     const input = buildInput()
     if (!input || !invoice || readOnly) return false
     saveState = "saving"
+    dirty = false
     try {
       invoice = await api.invoicesUpdateDraft(id, input)
       errors.clear()
@@ -172,6 +182,7 @@
     } catch (e) {
       errors.take(e)
       saveState = "error"
+      dirty = true
       return false
     }
   }
@@ -179,6 +190,7 @@
   $effect(() => {
     JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
+    dirty = true
     clearTimeout(timer)
     timer = setTimeout(save, 600)
   })
@@ -212,7 +224,7 @@
     clearTimeout(timer)
     busy = true
     try {
-      if (!(await save()) && buildInput() === null) {
+      if (!(await save())) {
         toast("Bitte zuerst die markierten Eingaben korrigieren")
         return
       }
@@ -230,7 +242,10 @@
     try {
       if (withToday) {
         invoiceDate = todayIso()
-        await save()
+        if (!(await save())) {
+          toast("Bitte zuerst die markierten Eingaben korrigieren")
+          return
+        }
       }
       load(await api.invoicesIssue(id))
       previewVersion++
@@ -250,6 +265,10 @@
   }
 
   async function duplicate() {
+    if (!readOnly && !(await flush())) {
+      toast("Bitte zuerst die markierten Eingaben korrigieren")
+      return
+    }
     const copy = await api.invoicesDuplicate(id)
     toast("Duplikat angelegt")
     router.navigate(`#/invoices/${copy.id}`)
@@ -295,10 +314,10 @@
 {#if invoice && settings}
   <header class="page-header">
     <div class="title">
-      <RLabel number={invoice.number} size="lg" overdue={invoice.status === "issued" && invoice.dueDate < todayIso()} cancelled={invoice.status === "cancelled"} />
+      <RLabel number={invoice.number} size="lg" overdue={invoice.kind === "invoice" && invoice.status === "issued" && invoice.dueDate < todayIso()} cancelled={invoice.status === "cancelled"} />
       <div>
         <h1>{title}</h1>
-        <StatusBadge status={invoice.status} overdue={invoice.status === "issued" && invoice.dueDate < todayIso()} />
+        <StatusBadge status={invoice.status} overdue={invoice.kind === "invoice" && invoice.status === "issued" && invoice.dueDate < todayIso()} />
       </div>
       {#if !readOnly}
         <span class="muted save-state" role="status" aria-live="polite">
@@ -310,7 +329,7 @@
       {#if readOnly}
         <Button onclick={() => api.invoicesOpenPdf(id)}>PDF öffnen</Button>
         {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
-        {#if invoice.status === "issued"}<Button onclick={markPaid}>Als bezahlt markieren</Button>{/if}
+        {#if invoice.kind === "invoice" && invoice.status === "issued"}<Button onclick={markPaid}>Als bezahlt markieren</Button>{/if}
         {#if invoice.status === "paid"}<Button onclick={markUnpaid}>Zahlung zurücknehmen</Button>{/if}
         {#if invoice.kind === "invoice" && (invoice.status === "issued" || invoice.status === "paid")}
           <AlertDialog onOpenChange={(open, d) => cancelInvoice(open, d.returnValue)}>
@@ -581,9 +600,7 @@
   }
   .layout > :global(.preview) {
     position: sticky;
-    top: 1rem;
-    max-height: calc(100vh - 2rem);
-    overflow-y: auto;
+    top: calc(64px + 1rem);
   }
   @media (max-width: 1600px) {
     .layout {
@@ -591,7 +608,6 @@
     }
     .layout > :global(.preview) {
       position: static;
-      max-height: none;
       max-width: 44rem;
     }
   }

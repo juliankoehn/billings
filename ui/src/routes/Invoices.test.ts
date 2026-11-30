@@ -82,3 +82,28 @@ test("duplicate from the list opens a new draft", async () => {
   expect(window.location.hash).toMatch(/^#\/invoices\//)
   expect(window.location.hash).not.toBe(`#/invoices/${draft.id}`)
 })
+
+test("a rejected save stops issuing", async () => {
+  const { api } = await openDraft(complete)
+  const user = userEvent.setup()
+  await addLine(user)
+  await vi.waitFor(() => expect(api.calls.invoicesUpdateDraft?.length).toBeGreaterThan(0), { timeout: 3000 })
+  const price = screen.getByRole("textbox", { name: "Einzelpreis Position 1" })
+  await user.clear(price)
+  await user.type(price, "12,34567")
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  expect(await screen.findByText("höchstens 4 Nachkommastellen")).toBeInTheDocument()
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  expect(api.calls.invoicesIssueCheck ?? []).toHaveLength(0)
+})
+
+test("duplicating a draft saves pending edits first", async () => {
+  const { api } = await openDraft()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Position hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Bezeichnung Position 1" }), "Frisch getippt")
+  await user.click(screen.getByRole("button", { name: "Duplizieren" }))
+  await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
+  const saved = api.calls.invoicesUpdateDraft.at(-1)![1] as { lines: { title: string }[] }
+  expect(saved.lines[0].title).toBe("Frisch getippt")
+})

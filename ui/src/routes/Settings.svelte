@@ -118,6 +118,14 @@
           <TextField label="Hinweis Kleinunternehmer" bind:value={settings.notes.smallBusiness} multiline class="wide" />
           <TextField label="Hinweis Reverse Charge" bind:value={settings.notes.reverseCharge} multiline class="wide" />
           <TextField label="Hinweis Drittland" bind:value={settings.notes.thirdCountry} multiline class="wide" />
+          <TextField
+            label="Hinweis bei 0 % (Steuerbefreiung)"
+            bind:value={settings.notes.zeroRate}
+            multiline
+            class="wide"
+            error={errors.for("notes.zeroRate")}
+            description="Pflicht, sobald eine Position mit 0 % abgerechnet wird, z. B. „Steuerfrei nach § 4 Nr. 21 UStG.“"
+          />
         </div>
       </TabsPanel>
 
@@ -157,6 +165,24 @@
                 <NumberInputIncrement aria-label="Zahlungsziel erhöhen" />
               </NumberInputGroup>
             </NumberInput>
+          </Field>
+          <TextField
+            label="Format Kundennummer"
+            bind:value={settings.customerNumberFormat}
+            error={errors.for("customerNumberFormat")}
+            description={"Neue Kunden bekommen automatisch eine Nummer, z. B. K-{NNNN}"}
+          />
+          <Field invalid={errors.for("nextCustomerNumber") ? true : undefined}>
+            <FieldLabel>Nächste Kundennummer</FieldLabel>
+            <NumberInput bind:value={settings.nextCustomerNumber} min={1} step={1}>
+              <NumberInputGroup>
+                <NumberInputDecrement aria-label="Kundennummer verringern" />
+                <NumberInputControl />
+                <NumberInputIncrement aria-label="Kundennummer erhöhen" />
+              </NumberInputGroup>
+            </NumberInput>
+            <FieldDescription>Nächste: {formatNumberPreview(settings.customerNumberFormat, settings.nextCustomerNumber ?? 1)}</FieldDescription>
+            {#if errors.for("nextCustomerNumber")}<FieldError match>{errors.for("nextCustomerNumber")}</FieldError>{/if}
           </Field>
           <TextField label="Einleitungstext" bind:value={settings.introText} multiline class="wide" />
           <TextField label="Schlusstext" bind:value={settings.closingText} multiline class="wide" />

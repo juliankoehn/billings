@@ -9,6 +9,8 @@ test.each([
   ["1.234", "1234"],
   ["12.5", "12.5"],
   [" 2500 ", "2500"],
+  ["0.500", "0.500"],
+  ["0,5", "0.5"],
 ])("parseDecimalDe(%j) = %j", (input, expected) => {
   expect(parseDecimalDe(input)).toBe(expected)
 })

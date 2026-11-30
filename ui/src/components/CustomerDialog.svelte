@@ -117,7 +117,7 @@
       <FieldDescription>Bestimmt Steuersatz und Hinweistext auf der Rechnung.</FieldDescription>
     </Field>
     <TextField label="USt-IdNr." bind:value={input.vatId} error={errors.for("vatId")} />
-    <TextField label="Kundennummer" bind:value={input.customerNumber} />
+    <TextField label="Kundennummer" bind:value={input.customerNumber} placeholder="automatisch" description={id ? undefined : "Leer lassen für die nächste freie Nummer."} />
     <Field>
       <FieldLabel>Zahlungsziel in Tagen</FieldLabel>
       <NumberInput bind:value={input.paymentDays} min={0} step={1}>

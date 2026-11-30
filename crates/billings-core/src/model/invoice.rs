@@ -1,0 +1,197 @@
+use crate::calc::Totals;
+use crate::model::customer::Customer;
+use crate::model::settings::{BankAccount, Company};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use ts_rs::TS;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InvoiceStatus {
+    Draft,
+    Issued,
+    Paid,
+    Cancelled,
+}
+
+impl InvoiceStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InvoiceStatus::Draft => "draft",
+            InvoiceStatus::Issued => "issued",
+            InvoiceStatus::Paid => "paid",
+            InvoiceStatus::Cancelled => "cancelled",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "issued" => InvoiceStatus::Issued,
+            "paid" => InvoiceStatus::Paid,
+            "cancelled" => InvoiceStatus::Cancelled,
+            _ => InvoiceStatus::Draft,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum InvoiceKind {
+    Invoice,
+    Cancellation,
+}
+
+impl InvoiceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InvoiceKind::Invoice => "invoice",
+            InvoiceKind::Cancellation => "cancellation",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        if s == "cancellation" { InvoiceKind::Cancellation } else { InvoiceKind::Invoice }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "type", rename_all = "camelCase")]
+#[ts(export)]
+pub enum ServiceTime {
+    Period { from: NaiveDate, to: NaiveDate },
+    Date { date: NaiveDate },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LineInput {
+    pub article_id: Option<Uuid>,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    #[ts(type = "string")]
+    pub quantity: Decimal,
+    pub unit_code: String,
+    #[ts(type = "string")]
+    pub unit_price: Decimal,
+    #[ts(type = "string")]
+    pub tax_rate: Decimal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftInput {
+    pub customer_id: Uuid,
+    pub invoice_date: NaiveDate,
+    pub service_time: ServiceTime,
+    pub payment_days: u32,
+    #[serde(default)]
+    pub buyer_reference: String,
+    #[serde(default)]
+    pub order_reference: String,
+    #[serde(default)]
+    pub intro_text: String,
+    #[serde(default)]
+    pub closing_text: String,
+    pub lines: Vec<LineInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Line {
+    pub id: Uuid,
+    pub position: u32,
+    pub article_id: Option<Uuid>,
+    pub title: String,
+    pub description: String,
+    #[ts(type = "string")]
+    pub quantity: Decimal,
+    pub unit_code: String,
+    #[ts(type = "string")]
+    pub unit_price: Decimal,
+    #[ts(type = "string")]
+    pub tax_rate: Decimal,
+    #[ts(type = "string")]
+    pub net: Decimal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvoiceSnapshot {
+    pub seller: Company,
+    pub bank: BankAccount,
+    pub small_business: bool,
+    pub buyer: Customer,
+    pub number: String,
+    pub kind: InvoiceKind,
+    pub cancels_number: Option<String>,
+    pub invoice_date: NaiveDate,
+    pub service_time: ServiceTime,
+    pub due_date: NaiveDate,
+    pub payment_days: u32,
+    pub buyer_reference: String,
+    pub order_reference: String,
+    pub intro_text: String,
+    pub closing_text: String,
+    pub lines: Vec<Line>,
+    pub unit_labels: BTreeMap<String, String>,
+    pub totals: Totals,
+    pub tax_note: Option<String>,
+    pub currency: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Invoice {
+    pub id: Uuid,
+    pub status: InvoiceStatus,
+    pub kind: InvoiceKind,
+    pub number: Option<String>,
+    pub cancels_id: Option<Uuid>,
+    pub cancelled_by_id: Option<Uuid>,
+    pub customer_id: Uuid,
+    pub invoice_date: NaiveDate,
+    pub service_time: ServiceTime,
+    pub payment_days: u32,
+    pub due_date: NaiveDate,
+    pub buyer_reference: String,
+    pub order_reference: String,
+    pub intro_text: String,
+    pub closing_text: String,
+    pub lines: Vec<Line>,
+    pub totals: Totals,
+    pub customer_name: String,
+    pub snapshot: Option<InvoiceSnapshot>,
+    pub pdf_file: Option<String>,
+    pub pdf_sha256: Option<String>,
+    pub issued_at: Option<DateTime<Utc>>,
+    pub paid_on: Option<NaiveDate>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InvoiceSummary {
+    pub id: Uuid,
+    pub status: InvoiceStatus,
+    pub kind: InvoiceKind,
+    pub number: Option<String>,
+    pub customer_name: String,
+    pub invoice_date: NaiveDate,
+    #[ts(type = "string")]
+    pub gross_total: Decimal,
+    pub due_date: NaiveDate,
+    pub paid_on: Option<NaiveDate>,
+}

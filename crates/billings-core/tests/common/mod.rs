@@ -31,3 +31,32 @@ pub fn customer_input(name: &str) -> CustomerInput {
         ..Default::default()
     }
 }
+
+use billings_core::model::invoice::{DraftInput, Invoice, LineInput};
+use rust_decimal::Decimal;
+
+pub fn line(title: &str, qty: Decimal, price: Decimal, rate: Decimal) -> LineInput {
+    LineInput {
+        article_id: None,
+        title: title.into(),
+        description: String::new(),
+        quantity: qty,
+        unit_code: "HUR".into(),
+        unit_price: price,
+        tax_rate: rate,
+    }
+}
+
+pub fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
+    DraftInput {
+        customer_id: inv.customer_id,
+        invoice_date: inv.invoice_date,
+        service_time: inv.service_time.clone(),
+        payment_days: inv.payment_days,
+        buyer_reference: inv.buyer_reference.clone(),
+        order_reference: inv.order_reference.clone(),
+        intro_text: inv.intro_text.clone(),
+        closing_text: inv.closing_text.clone(),
+        lines,
+    }
+}

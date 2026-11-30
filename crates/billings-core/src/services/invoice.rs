@@ -1,0 +1,347 @@
+use super::Core;
+use super::customer::load_customer;
+use super::settings::load_settings;
+use crate::calc::{LineCalcInput, compute_totals};
+use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::invoice::*;
+use crate::model::{now, parse_ts, parse_uuid, ts};
+use crate::money::validate_scale;
+use crate::period::{Period, previous_full_month, shift_date, shift_period};
+use chrono::{Days, NaiveDate};
+use rusqlite::{Connection, Row, params};
+use rust_decimal::Decimal;
+use std::str::FromStr;
+use uuid::Uuid;
+
+pub struct InvoiceService<'a> {
+    pub(crate) core: &'a Core,
+}
+
+fn conv<E: std::error::Error + Send + Sync + 'static>(e: E) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+}
+
+fn dec(r: &Row, i: usize) -> rusqlite::Result<Decimal> {
+    Decimal::from_str(&r.get::<_, String>(i)?).map_err(conv)
+}
+
+fn date(s: &str) -> rusqlite::Result<NaiveDate> {
+    NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(conv)
+}
+
+pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate {
+    invoice_date + Days::new(payment_days as u64)
+}
+
+const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
+    payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
+    issued_at, paid_on, created_at, updated_at";
+
+struct Header {
+    inv: Invoice,
+    snapshot_json: Option<String>,
+}
+
+fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
+    let opt_uuid = |i: usize| -> rusqlite::Result<Option<Uuid>> {
+        r.get::<_, Option<String>>(i)?.map(|s| parse_uuid(&s)).transpose()
+    };
+    let invoice_date = date(&r.get::<_, String>(7)?)?;
+    let payment_days: u32 = r.get(9)?;
+    let service_time: ServiceTime = serde_json::from_str(&r.get::<_, String>(8)?).map_err(conv)?;
+    Ok(Header {
+        inv: Invoice {
+            id: parse_uuid(&r.get::<_, String>(0)?)?,
+            status: InvoiceStatus::parse(&r.get::<_, String>(1)?),
+            kind: InvoiceKind::parse(&r.get::<_, String>(2)?),
+            number: r.get(3)?,
+            cancels_id: opt_uuid(4)?,
+            cancelled_by_id: opt_uuid(5)?,
+            customer_id: parse_uuid(&r.get::<_, String>(6)?)?,
+            invoice_date,
+            service_time,
+            payment_days,
+            due_date: due_date(invoice_date, payment_days),
+            buyer_reference: r.get(10)?,
+            order_reference: r.get(11)?,
+            intro_text: r.get(12)?,
+            closing_text: r.get(13)?,
+            lines: Vec::new(),
+            totals: Default::default(),
+            customer_name: String::new(),
+            snapshot: None,
+            pdf_file: r.get(15)?,
+            pdf_sha256: r.get(16)?,
+            issued_at: r.get::<_, Option<String>>(17)?.map(|s| parse_ts(&s)).transpose()?,
+            paid_on: r.get::<_, Option<String>>(18)?.map(|s| date(&s)).transpose()?,
+            created_at: parse_ts(&r.get::<_, String>(19)?)?,
+            updated_at: parse_ts(&r.get::<_, String>(20)?)?,
+        },
+        snapshot_json: r.get(14)?,
+    })
+}
+
+fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate
+         FROM invoice_lines WHERE invoice_id = ?1 ORDER BY position",
+    )?;
+    let lines = stmt
+        .query_map([id.to_string()], |r| {
+            Ok(Line {
+                id: parse_uuid(&r.get::<_, String>(0)?)?,
+                position: r.get(1)?,
+                article_id: r.get::<_, Option<String>>(2)?.map(|s| parse_uuid(&s)).transpose()?,
+                title: r.get(3)?,
+                description: r.get(4)?,
+                quantity: dec(r, 5)?,
+                unit_code: r.get(6)?,
+                unit_price: dec(r, 7)?,
+                tax_rate: dec(r, 8)?,
+                net: Decimal::ZERO,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(lines)
+}
+
+pub(crate) fn calc_inputs(lines: &[Line]) -> Vec<LineCalcInput> {
+    lines
+        .iter()
+        .map(|l| LineCalcInput { quantity: l.quantity, unit_price: l.unit_price, tax_rate: l.tax_rate })
+        .collect()
+}
+
+pub(crate) fn load_invoice(conn: &Connection, id: Uuid) -> Result<Invoice> {
+    let header = conn.query_row(&format!("SELECT {COLUMNS} FROM invoices WHERE id = ?1"), [id.to_string()], header_from_row)?;
+    let mut inv = header.inv;
+    if let Some(json) = header.snapshot_json {
+        let snap: InvoiceSnapshot = serde_json::from_str(&json)?;
+        inv.lines = snap.lines.clone();
+        inv.totals = snap.totals.clone();
+        inv.customer_name = snap.buyer.display_name();
+        inv.snapshot = Some(snap);
+    } else {
+        let customer = load_customer(conn, inv.customer_id)?;
+        let settings = load_settings(conn)?;
+        inv.lines = load_lines(conn, id)?;
+        inv.totals = compute_totals(&calc_inputs(&inv.lines), customer.tax_mode, settings.small_business);
+        for (l, net) in inv.lines.iter_mut().zip(&inv.totals.line_nets) {
+            l.net = *net;
+        }
+        inv.customer_name = customer.display_name();
+    }
+    Ok(inv)
+}
+
+pub(crate) fn require_draft(inv: &Invoice) -> Result<()> {
+    if inv.status != InvoiceStatus::Draft { Err(CoreError::NotDraft) } else { Ok(()) }
+}
+
+fn validate_lines(lines: &[LineInput], rates: &[Decimal]) -> Result<()> {
+    let mut issues = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let mut check = |r: Result<()>| {
+            if let Err(CoreError::Validation(mut v)) = r {
+                issues.append(&mut v);
+            }
+        };
+        check(validate_scale(l.quantity, 3, &format!("lines.{i}.quantity")));
+        check(validate_scale(l.unit_price, 4, &format!("lines.{i}.unitPrice")));
+        if !rates.contains(&l.tax_rate) {
+            issues.push(ValidationIssue::new(format!("lines.{i}.taxRate"), "unbekannter Steuersatz"));
+        }
+    }
+    if issues.is_empty() { Ok(()) } else { Err(CoreError::Validation(issues)) }
+}
+
+pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInput]) -> Result<()> {
+    conn.execute("DELETE FROM invoice_lines WHERE invoice_id = ?1", [invoice_id.to_string()])?;
+    let mut stmt = conn.prepare(
+        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+    )?;
+    for (i, l) in lines.iter().enumerate() {
+        stmt.execute(params![
+            Uuid::now_v7().to_string(),
+            invoice_id.to_string(),
+            i as u32 + 1,
+            l.article_id.map(|a| a.to_string()),
+            l.title.trim(),
+            l.description,
+            l.quantity.normalize().to_string(),
+            l.unit_code,
+            l.unit_price.normalize().to_string(),
+            l.tax_rate.normalize().to_string(),
+        ])?;
+    }
+    Ok(())
+}
+
+pub(crate) struct NewInvoice<'a> {
+    pub id: Uuid,
+    pub status: InvoiceStatus,
+    pub kind: InvoiceKind,
+    pub cancels_id: Option<Uuid>,
+    pub input: &'a DraftInput,
+}
+
+pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
+    let t = ts(now());
+    conn.execute(
+        "INSERT INTO invoices (id, status, kind, cancels_id, customer_id, invoice_date, service_time, payment_days,
+         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13)",
+        params![
+            n.id.to_string(),
+            n.status.as_str(),
+            n.kind.as_str(),
+            n.cancels_id.map(|c| c.to_string()),
+            n.input.customer_id.to_string(),
+            n.input.invoice_date.to_string(),
+            serde_json::to_string(&n.input.service_time)?,
+            n.input.payment_days,
+            n.input.buyer_reference,
+            n.input.order_reference,
+            n.input.intro_text,
+            n.input.closing_text,
+            t
+        ],
+    )?;
+    insert_lines(conn, n.id, &n.input.lines)
+}
+
+fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
+    lines
+        .iter()
+        .map(|l| LineInput {
+            article_id: l.article_id,
+            title: l.title.clone(),
+            description: l.description.clone(),
+            quantity: l.quantity,
+            unit_code: l.unit_code.clone(),
+            unit_price: l.unit_price,
+            tax_rate: l.tax_rate,
+        })
+        .collect()
+}
+
+impl InvoiceService<'_> {
+    pub fn list(&self, status: Option<InvoiceStatus>) -> Result<Vec<InvoiceSummary>> {
+        let conn = self.core.conn();
+        let ids: Vec<String> = conn
+            .prepare("SELECT id FROM invoices ORDER BY (status = 'draft') DESC, issued_at DESC, created_at DESC")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for id in ids {
+            let inv = load_invoice(&conn, Uuid::parse_str(&id).map_err(|e| CoreError::Db(e.to_string()))?)?;
+            if status.is_some_and(|s| s != inv.status) {
+                continue;
+            }
+            out.push(InvoiceSummary {
+                id: inv.id,
+                status: inv.status,
+                kind: inv.kind,
+                number: inv.number,
+                customer_name: inv.customer_name,
+                invoice_date: inv.invoice_date,
+                gross_total: inv.totals.gross_total,
+                due_date: inv.due_date,
+                paid_on: inv.paid_on,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn get(&self, id: Uuid) -> Result<Invoice> {
+        load_invoice(&self.core.conn(), id)
+    }
+
+    pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        let conn = self.core.conn();
+        let customer = load_customer(&conn, customer_id)?;
+        let settings = load_settings(&conn)?;
+        let Period { from, to } = previous_full_month(today);
+        let input = DraftInput {
+            customer_id,
+            invoice_date: today,
+            service_time: ServiceTime::Period { from, to },
+            payment_days: customer.payment_days.unwrap_or(settings.default_payment_days),
+            buyer_reference: customer.leitweg_id.clone(),
+            order_reference: String::new(),
+            intro_text: settings.intro_text.clone(),
+            closing_text: settings.closing_text.clone(),
+            lines: Vec::new(),
+        };
+        let id = Uuid::now_v7();
+        insert_invoice(&conn, NewInvoice { id, status: InvoiceStatus::Draft, kind: InvoiceKind::Invoice, cancels_id: None, input: &input })?;
+        load_invoice(&conn, id)
+    }
+
+    pub fn update_draft(&self, id: Uuid, input: DraftInput) -> Result<Invoice> {
+        let mut conn = self.core.conn();
+        require_draft(&load_invoice(&conn, id)?)?;
+        load_customer(&conn, input.customer_id)?;
+        validate_lines(&input.lines, &load_settings(&conn)?.tax_rates)?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
+             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10 WHERE id=?1",
+            params![
+                id.to_string(),
+                input.customer_id.to_string(),
+                input.invoice_date.to_string(),
+                serde_json::to_string(&input.service_time)?,
+                input.payment_days,
+                input.buyer_reference,
+                input.order_reference,
+                input.intro_text,
+                input.closing_text,
+                ts(now())
+            ],
+        )?;
+        insert_lines(&tx, id, &input.lines)?;
+        tx.commit()?;
+        load_invoice(&conn, id)
+    }
+
+    pub fn delete_draft(&self, id: Uuid) -> Result<()> {
+        let conn = self.core.conn();
+        require_draft(&load_invoice(&conn, id)?)?;
+        conn.execute("DELETE FROM invoices WHERE id = ?1", [id.to_string()])?;
+        Ok(())
+    }
+
+    pub fn duplicate(&self, id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        let conn = self.core.conn();
+        let src = load_invoice(&conn, id)?;
+        if src.kind == InvoiceKind::Cancellation {
+            return Err(CoreError::invalid("kind", "Stornorechnungen können nicht dupliziert werden"));
+        }
+        let customer = load_customer(&conn, src.customer_id)?;
+        let settings = load_settings(&conn)?;
+        let service_time = match src.service_time {
+            ServiceTime::Period { from, to } => {
+                let p = shift_period(Period { from, to });
+                ServiceTime::Period { from: p.from, to: p.to }
+            }
+            ServiceTime::Date { date } => ServiceTime::Date { date: shift_date(date) },
+        };
+        let input = DraftInput {
+            customer_id: src.customer_id,
+            invoice_date: today,
+            service_time,
+            payment_days: customer.payment_days.unwrap_or(settings.default_payment_days),
+            buyer_reference: src.buyer_reference,
+            order_reference: src.order_reference,
+            intro_text: src.intro_text,
+            closing_text: src.closing_text,
+            lines: to_line_inputs(&src.lines),
+        };
+        let new_id = Uuid::now_v7();
+        insert_invoice(&conn, NewInvoice { id: new_id, status: InvoiceStatus::Draft, kind: InvoiceKind::Invoice, cancels_id: None, input: &input })?;
+        load_invoice(&conn, new_id)
+    }
+}
+

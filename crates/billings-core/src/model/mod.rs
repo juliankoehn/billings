@@ -1,4 +1,5 @@
 pub mod customer;
+pub mod invoice;
 pub mod settings;
 
 use chrono::{DateTime, SecondsFormat, Utc};

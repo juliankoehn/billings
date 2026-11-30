@@ -1,4 +1,5 @@
 pub mod customer;
+pub mod invoice;
 pub mod settings;
 
 use crate::db;
@@ -43,5 +44,11 @@ impl Core {
 
     pub fn customers(&self) -> customer::CustomerService<'_> {
         customer::CustomerService { core: self }
+    }
+}
+
+impl Core {
+    pub fn invoices(&self) -> invoice::InvoiceService<'_> {
+        invoice::InvoiceService { core: self }
     }
 }

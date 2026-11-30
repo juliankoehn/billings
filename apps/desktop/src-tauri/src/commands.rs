@@ -1,5 +1,6 @@
 use billings_core::Core;
 use billings_core::error::CoreError;
+use billings_core::model::article::{Article, ArticleInput};
 use billings_core::model::customer::{Customer, CustomerInput};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
 use billings_core::model::settings::{NumberSequence, Settings};
@@ -144,4 +145,24 @@ pub fn invoices_open_pdf(app: tauri::AppHandle, core: State<Core>, id: Uuid) -> 
     app.opener()
         .open_path(core.data_dir().join(file).to_string_lossy(), None::<&str>)
         .map_err(|e| CoreError::Io(e.to_string()))
+}
+
+#[tauri::command]
+pub fn articles_list(core: State<Core>) -> R<Vec<Article>> {
+    core.articles().list()
+}
+
+#[tauri::command]
+pub fn articles_create(core: State<Core>, input: ArticleInput) -> R<Article> {
+    core.articles().create(input)
+}
+
+#[tauri::command]
+pub fn articles_update(core: State<Core>, id: Uuid, input: ArticleInput) -> R<Article> {
+    core.articles().update(id, input)
+}
+
+#[tauri::command]
+pub fn articles_delete(core: State<Core>, id: Uuid) -> R<()> {
+    core.articles().delete(id)
 }

@@ -1,3 +1,4 @@
+pub mod article;
 pub mod customer;
 pub mod invoice;
 pub mod settings;

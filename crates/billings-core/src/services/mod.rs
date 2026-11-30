@@ -1,3 +1,4 @@
+pub mod article;
 pub mod customer;
 pub mod invoice;
 pub mod issue;
@@ -62,5 +63,11 @@ impl Core {
 impl Core {
     pub fn invoices(&self) -> invoice::InvoiceService<'_> {
         invoice::InvoiceService { core: self }
+    }
+}
+
+impl Core {
+    pub fn articles(&self) -> article::ArticleService<'_> {
+        article::ArticleService { core: self }
     }
 }

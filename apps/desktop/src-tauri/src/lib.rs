@@ -43,6 +43,10 @@ pub fn run() {
             commands::invoices_mark_unpaid,
             commands::invoices_cancel,
             commands::invoices_open_pdf,
+            commands::articles_list,
+            commands::articles_create,
+            commands::articles_update,
+            commands::articles_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

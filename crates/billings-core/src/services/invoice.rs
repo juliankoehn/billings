@@ -226,7 +226,29 @@ fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
         .collect()
 }
 
+pub(crate) fn load_logo(core: &Core, settings: &crate::model::settings::Settings) -> Option<(Vec<u8>, String)> {
+    let file = settings.logo_file.as_ref()?;
+    let bytes = std::fs::read(core.data_dir().join(file)).ok()?;
+    let ext = file.rsplit('.').next().unwrap_or("png").replace("jpeg", "jpg");
+    Some((bytes, ext))
+}
+
 impl InvoiceService<'_> {
+    pub fn preview_pdf(&self, id: Uuid) -> Result<Vec<u8>> {
+        let (inv, customer, settings) = {
+            let conn = self.core.conn();
+            let inv = load_invoice(&conn, id)?;
+            if let Some(file) = &inv.pdf_file {
+                return Ok(std::fs::read(self.core.data_dir().join(file))?);
+            }
+            let customer = load_customer(&conn, inv.customer_id)?;
+            (inv, customer, load_settings(&conn)?)
+        };
+        let snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
+        let logo = load_logo(self.core, &settings);
+        crate::pdf::render_pdf(&snap, logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())), true)
+    }
+
     pub fn list(&self, status: Option<InvoiceStatus>) -> Result<Vec<InvoiceSummary>> {
         let conn = self.core.conn();
         let ids: Vec<String> = conn

@@ -319,6 +319,7 @@ dependencies = [
  "ts-rs",
  "typst",
  "typst-as-lib",
+ "typst-layout",
  "typst-pdf",
  "uuid",
 ]

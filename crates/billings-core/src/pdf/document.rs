@@ -1,0 +1,263 @@
+use crate::calc::Totals;
+use crate::model::invoice::{InvoiceKind, InvoiceSnapshot, ServiceTime};
+use crate::tax::TaxCategory;
+use chrono::{Datelike, NaiveDate};
+use rust_decimal::Decimal;
+use serde::Serialize;
+
+pub fn fmt_money(value: Decimal) -> String {
+    let v = crate::money::round2(value);
+    let negative = v.is_sign_negative() && !v.is_zero();
+    let s = format!("{:.2}", v.abs());
+    let (int, frac) = s.split_once('.').unwrap_or((&s, "00"));
+    let mut grouped = String::new();
+    for (i, c) in int.chars().enumerate() {
+        if i > 0 && (int.len() - i) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(c);
+    }
+    format!("{}{grouped},{frac}", if negative { "-" } else { "" })
+}
+
+pub fn fmt_decimal(value: Decimal) -> String {
+    let n = value.normalize();
+    if n.scale() <= 2 && n.fract().is_zero() {
+        fmt_money(n).trim_end_matches(",00").to_string()
+    } else {
+        let s = n.to_string();
+        let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
+        let int = fmt_money(Decimal::from_str_exact(int).unwrap_or_default());
+        let int = int.trim_end_matches(",00");
+        format!("{int},{frac}")
+    }
+}
+
+pub fn fmt_date(d: NaiveDate) -> String {
+    d.format("%d.%m.%Y").to_string()
+}
+
+pub fn fmt_iban(iban: &str) -> String {
+    let compact: String = iban.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
+    compact.as_bytes().chunks(4).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" ")
+}
+
+pub fn country_name(code: &str) -> String {
+    let name = match code {
+        "DE" => "Deutschland",
+        "AT" => "Österreich",
+        "CH" => "Schweiz",
+        "BE" => "Belgien",
+        "BG" => "Bulgarien",
+        "CY" => "Zypern",
+        "CZ" => "Tschechien",
+        "DK" => "Dänemark",
+        "EE" => "Estland",
+        "ES" => "Spanien",
+        "FI" => "Finnland",
+        "FR" => "Frankreich",
+        "GR" => "Griechenland",
+        "HR" => "Kroatien",
+        "HU" => "Ungarn",
+        "IE" => "Irland",
+        "IT" => "Italien",
+        "LT" => "Litauen",
+        "LU" => "Luxemburg",
+        "LV" => "Lettland",
+        "MT" => "Malta",
+        "NL" => "Niederlande",
+        "PL" => "Polen",
+        "PT" => "Portugal",
+        "RO" => "Rumänien",
+        "SE" => "Schweden",
+        "SI" => "Slowenien",
+        "SK" => "Slowakei",
+        "GB" => "Vereinigtes Königreich",
+        "US" => "Vereinigte Staaten",
+        "NO" => "Norwegen",
+        "LI" => "Liechtenstein",
+        other => other,
+    };
+    name.to_string()
+}
+
+#[derive(Serialize)]
+pub struct RenderLine {
+    pos: String,
+    title: String,
+    description: String,
+    qty: String,
+    unit: String,
+    price: String,
+    rate: String,
+    total: String,
+}
+
+#[derive(Serialize)]
+pub struct RenderData {
+    draft: bool,
+    title: String,
+    number: String,
+    date: [i32; 3],
+    return_line: String,
+    seller_name: String,
+    buyer_lines: Vec<String>,
+    info: Vec<[String; 2]>,
+    intro: String,
+    closing: String,
+    lines: Vec<RenderLine>,
+    show_rate: bool,
+    net_total: String,
+    tax_lines: Vec<[String; 2]>,
+    gross_total: String,
+    tax_note: Option<String>,
+    payment_text: String,
+    footer: [Vec<String>; 3],
+}
+
+fn non_empty(v: impl IntoIterator<Item = String>) -> Vec<String> {
+    v.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+fn tax_lines(t: &Totals) -> Vec<[String; 2]> {
+    t.groups
+        .iter()
+        .filter(|g| g.category == TaxCategory::S || g.category == TaxCategory::Z)
+        .map(|g| [format!("USt {} % auf {} €", fmt_decimal(g.rate), fmt_money(g.net)), format!("{} €", fmt_money(g.tax))])
+        .collect()
+}
+
+pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
+    let seller = &s.seller;
+    let buyer = &s.buyer;
+    let number = if draft { "—".to_string() } else { s.number.clone() };
+    let title = match s.kind {
+        InvoiceKind::Invoice => format!("Rechnung {number}"),
+        InvoiceKind::Cancellation => format!(
+            "Stornorechnung {number} zu Rechnung {}",
+            s.cancels_number.clone().unwrap_or_default()
+        ),
+    };
+
+    let mut buyer_lines = non_empty([buyer.company_name.clone(), buyer.contact_name.clone(), buyer.street.clone()]);
+    buyer_lines.push(format!("{} {}", buyer.postal_code, buyer.city).trim().to_string());
+    if buyer.country != "DE" {
+        buyer_lines.push(country_name(&buyer.country).to_uppercase());
+    }
+
+    let mut info = vec![
+        ["Rechnungsnr.".to_string(), number.clone()],
+        ["Rechnungsdatum".to_string(), fmt_date(s.invoice_date)],
+    ];
+    match &s.service_time {
+        ServiceTime::Period { from, to } => {
+            info.push(["Leistungszeitraum".into(), format!("{} – {}", fmt_date(*from), fmt_date(*to))])
+        }
+        ServiceTime::Date { date } => info.push(["Leistungsdatum".into(), fmt_date(*date)]),
+    }
+    if !buyer.customer_number.is_empty() {
+        info.push(["Kundennr.".into(), buyer.customer_number.clone()]);
+    }
+    if !s.buyer_reference.is_empty() {
+        info.push(["Ihre Referenz".into(), s.buyer_reference.clone()]);
+    }
+    if !s.order_reference.is_empty() {
+        info.push(["Bestellnr.".into(), s.order_reference.clone()]);
+    }
+    if !buyer.vat_id.is_empty() {
+        info.push(["Ihre USt-IdNr.".into(), buyer.vat_id.clone()]);
+    }
+    if !seller.vat_id.is_empty() {
+        info.push(["Unsere USt-IdNr.".into(), seller.vat_id.clone()]);
+    }
+
+    let show_rate = {
+        let mut rates: Vec<_> = s.lines.iter().map(|l| l.tax_rate).collect();
+        rates.dedup();
+        rates.len() > 1 && !s.small_business
+    };
+    let lines = s
+        .lines
+        .iter()
+        .map(|l| RenderLine {
+            pos: l.position.to_string(),
+            title: l.title.clone(),
+            description: l.description.clone(),
+            qty: fmt_decimal(l.quantity),
+            unit: s.unit_labels.get(&l.unit_code).cloned().unwrap_or_else(|| l.unit_code.clone()),
+            price: fmt_money_precise(l.unit_price),
+            rate: format!("{} %", fmt_decimal(l.tax_rate)),
+            total: fmt_money(l.net),
+        })
+        .collect();
+
+    let payment_text = if s.totals.gross_total.is_sign_negative() {
+        "Der Betrag wird Ihnen gutgeschrieben.".to_string()
+    } else if s.payment_days == 0 {
+        "Zahlbar sofort ohne Abzug.".to_string()
+    } else {
+        format!("Zahlbar bis {} ohne Abzug.", fmt_date(s.due_date))
+    };
+
+    let address = format!("{}, {} {}", seller.street, seller.postal_code, seller.city);
+    let register = if seller.register_number.is_empty() {
+        String::new()
+    } else {
+        format!("{} {}", seller.register_court, seller.register_number)
+    };
+    let footer = [
+        non_empty([
+            seller.name.clone(),
+            seller.owner_name.clone(),
+            seller.street.clone(),
+            format!("{} {}", seller.postal_code, seller.city),
+            if seller.managing_directors.is_empty() { String::new() } else { format!("Geschäftsführung: {}", seller.managing_directors) },
+        ]),
+        non_empty([
+            seller.phone.clone(),
+            seller.email.clone(),
+            seller.website.clone(),
+            if seller.tax_number.is_empty() { String::new() } else { format!("Steuernr.: {}", seller.tax_number) },
+            if seller.vat_id.is_empty() { String::new() } else { format!("USt-IdNr.: {}", seller.vat_id) },
+            register,
+        ]),
+        non_empty([
+            s.bank.bank_name.clone(),
+            if s.bank.account_holder.is_empty() { String::new() } else { format!("Inhaber: {}", s.bank.account_holder) },
+            if s.bank.iban.is_empty() { String::new() } else { format!("IBAN: {}", fmt_iban(&s.bank.iban)) },
+            if s.bank.bic.is_empty() { String::new() } else { format!("BIC: {}", s.bank.bic) },
+        ]),
+    ];
+
+    RenderData {
+        draft,
+        title,
+        number,
+        date: [s.invoice_date.year(), s.invoice_date.month() as i32, s.invoice_date.day() as i32],
+        return_line: non_empty([seller.name.clone(), address]).join(" · "),
+        seller_name: seller.name.clone(),
+        buyer_lines,
+        info,
+        intro: s.intro_text.clone(),
+        closing: s.closing_text.clone(),
+        lines,
+        show_rate,
+        net_total: format!("{} €", fmt_money(s.totals.net_total)),
+        tax_lines: tax_lines(&s.totals),
+        gross_total: format!("{} €", fmt_money(s.totals.gross_total)),
+        tax_note: s.tax_note.clone(),
+        payment_text,
+        footer,
+    }
+}
+
+fn fmt_money_precise(v: Decimal) -> String {
+    let n = v.normalize();
+    if n.scale() <= 2 {
+        fmt_money(n)
+    } else {
+        let int = fmt_money(n.trunc());
+        let frac = n.to_string().split_once('.').map(|(_, f)| f.to_string()).unwrap_or_default();
+        format!("{},{frac}", int.trim_end_matches(",00"))
+    }
+}

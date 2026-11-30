@@ -13,38 +13,47 @@
   import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
   import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/svelte/radio"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
-  import { onMount } from "svelte"
-  import TextField from "../components/TextField.svelte"
+  import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
+  import TextField from "./TextField.svelte"
   import { useApi } from "../lib/api/client"
   import type { CustomerInput } from "../lib/api/generated/CustomerInput"
   import type { TaxMode } from "../lib/api/generated/TaxMode"
   import { countries, taxModeLabels } from "../lib/countries"
   import { createErrors } from "../lib/errors.svelte"
-  import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
 
   interface Props {
-    id?: string
+    open: boolean
+    id: string | null
+    onsaved: () => void
   }
 
-  const { id }: Props = $props()
+  let { open = $bindable(), id, onsaved }: Props = $props()
   const api = useApi()
-  const router = useRouter()
   const errors = createErrors()
-
-  let input = $state<CustomerInput>({
+  const empty = (): CustomerInput => ({
     customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
     email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null,
   })
+
+  let input = $state<CustomerInput>(empty())
   let loaded = $state(false)
   let saving = $state(false)
 
-  onMount(async () => {
-    if (id) {
-      const { id: _, createdAt, updatedAt, ...rest } = await api.customersGet(id)
-      input = rest
+  $effect(() => {
+    if (!open) return
+    errors.clear()
+    const current = id
+    loaded = false
+    if (!current) {
+      input = empty()
+      loaded = true
+      return
     }
-    loaded = true
+    api.customersGet(current).then(({ id: _, createdAt, updatedAt, ...rest }) => {
+      input = rest
+      loaded = true
+    })
   })
 
   async function save(event: SubmitEvent) {
@@ -56,7 +65,8 @@
       if (id) await api.customersUpdate(id, data)
       else await api.customersCreate(data)
       toast(id ? "Kunde gespeichert" : "Kunde angelegt")
-      router.navigate("#/customers")
+      open = false
+      onsaved()
     } catch (e) {
       errors.take(e)
     } finally {
@@ -68,17 +78,18 @@
     if (value !== "confirm" || !id) return
     await api.customersDelete(id)
     toast("Kunde gelöscht")
-    router.navigate("#/customers")
+    open = false
+    onsaved()
   }
 </script>
 
-<header class="page-header">
-  <h1>{id ? "Kunde bearbeiten" : "Neuer Kunde"}</h1>
-  <a href="#/customers">Zurück zur Liste</a>
-</header>
-
+<Dialog bind:open>
+  <DialogBackdrop />
+  <DialogContent class="form-dialog wide-dialog">
+    <DialogTitle>{id ? "Kunde bearbeiten" : "Neuer Kunde"}</DialogTitle>
+    <DialogDescription>Anschrift und Steuerangaben erscheinen so auf der Rechnung.</DialogDescription>
 {#if loaded}
-  <form onsubmit={save} class="grid">
+  <form onsubmit={save} class="dialog-form">
     <TextField label="Firmenname" bind:value={input.companyName} error={errors.for("companyName")} />
     <TextField label="Ansprechpartner" bind:value={input.contactName} />
     <TextField label="Straße und Hausnummer" bind:value={input.street} error={errors.for("street")} class="wide" />
@@ -116,11 +127,12 @@
     </Field>
     <TextField label="Leitweg-ID" bind:value={input.leitwegId} description="Nur für Rechnungen an Behörden (XRechnung)." />
     <TextField label="Notiz" bind:value={input.note} multiline class="wide" />
-    <div class="actions wide">
-      <Button type="submit" disabled={saving}>{id ? "Speichern" : "Kunde anlegen"}</Button>
+    <div class="dialog-actions wide">
+      <DialogClose type="button">Abbrechen</DialogClose>
+      <Button type="submit" data-variant="solid" disabled={saving}>{id ? "Speichern" : "Kunde anlegen"}</Button>
       {#if id}
         <AlertDialog onOpenChange={(open, details) => { if (!open) remove(details.returnValue) }}>
-          <AlertDialogTrigger>Kunde löschen</AlertDialogTrigger>
+          <AlertDialogTrigger class="quiet-button delete">Kunde löschen</AlertDialogTrigger>
           <AlertDialogBackdrop />
           <AlertDialogContent>
             <AlertDialogTitle>Kunde löschen?</AlertDialogTitle>
@@ -135,3 +147,5 @@
     </div>
   </form>
 {/if}
+  </DialogContent>
+</Dialog>

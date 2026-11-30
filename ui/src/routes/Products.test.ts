@@ -9,6 +9,8 @@ test("creates a product with German price input", async () => {
   render(App, { props: { api } })
   const user = userEvent.setup()
   await screen.findByRole("heading", { level: 1, name: "Produkte" })
+  await user.click(screen.getByRole("button", { name: "Neues Produkt" }))
+  await screen.findByRole("dialog", { name: "Neues Produkt" })
   await user.type(screen.getByRole("textbox", { name: "Bezeichnung" }), "Beratung / Softwareentwicklung")
   await user.type(screen.getByRole("textbox", { name: "Preis netto" }), "180,00")
   await user.click(screen.getByRole("button", { name: "Produkt anlegen" }))

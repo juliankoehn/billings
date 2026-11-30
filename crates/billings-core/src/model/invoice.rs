@@ -185,6 +185,7 @@ pub struct Invoice {
 #[ts(export)]
 pub struct InvoiceSummary {
     pub id: Uuid,
+    pub customer_id: Uuid,
     pub status: InvoiceStatus,
     pub kind: InvoiceKind,
     pub number: Option<String>,

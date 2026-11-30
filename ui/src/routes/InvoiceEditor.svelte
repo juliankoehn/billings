@@ -19,6 +19,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { onDestroy, onMount, untrack } from "svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
+  import RLabel from "../components/RLabel.svelte"
   import StatusBadge from "../components/StatusBadge.svelte"
   import TextField from "../components/TextField.svelte"
   import { useApi } from "../lib/api/client"
@@ -294,10 +295,13 @@
 {#if invoice && settings}
   <header class="page-header">
     <div class="title">
-      <h1>{title}</h1>
-      <StatusBadge status={invoice.status} />
+      <RLabel number={invoice.number} size="lg" overdue={invoice.status === "issued" && invoice.dueDate < todayIso()} cancelled={invoice.status === "cancelled"} />
+      <div>
+        <h1>{title}</h1>
+        <StatusBadge status={invoice.status} overdue={invoice.status === "issued" && invoice.dueDate < todayIso()} />
+      </div>
       {#if !readOnly}
-        <span class="muted save-state" role="status">
+        <span class="muted save-state" role="status" aria-live="polite">
           {saveState === "saving" ? "Speichert…" : saveState === "saved" ? "Gespeichert" : saveState === "error" ? "Nicht gespeichert" : ""}
         </span>
       {/if}
@@ -549,8 +553,25 @@
   .title {
     display: flex;
     align-items: center;
-    gap: 0.75rem;
-    flex-wrap: wrap;
+    gap: 1.25rem;
+  }
+  .title h1 {
+    margin: 0 0 0.15rem;
+  }
+  .editor fieldset {
+    background: var(--paper);
+    border: var(--frame);
+    padding: 1.5rem;
+  }
+  .totals {
+    border-top: var(--frame);
+    padding-top: 0.75rem;
+  }
+  .lines thead th {
+    border-bottom: var(--frame);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    font-size: 0.7rem;
   }
   .layout {
     display: grid;

@@ -45,6 +45,7 @@ fn update_draft_computes_totals() {
     assert_eq!(inv.lines[0].position, 1);
     let listed = t.core.invoices().list(None).unwrap();
     assert_eq!(listed[0].gross_total, dec!(1190.00));
+    assert_eq!(listed[0].customer_id, c.id);
 }
 
 #[test]

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy, untrack } from "svelte"
   import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/svelte/toast"
-  import Sidebar from "./components/Sidebar.svelte"
+  import TopNav from "./components/TopNav.svelte"
   import { toast } from "./lib/toast"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
-  import CustomerForm from "./routes/CustomerForm.svelte"
+  import CustomerDetail from "./routes/CustomerDetail.svelte"
   import Customers from "./routes/Customers.svelte"
   import InvoiceEditor from "./routes/InvoiceEditor.svelte"
   import Invoices from "./routes/Invoices.svelte"
@@ -23,8 +23,8 @@
   onDestroy(() => router.destroy())
 </script>
 
+<TopNav />
 <div class="shell">
-  <Sidebar />
   <main>
     {#if router.route.name === "invoices"}
       <Invoices />
@@ -33,9 +33,9 @@
     {:else if router.route.name === "customers"}
       <Customers />
     {:else if router.route.name === "customerNew"}
-      <CustomerForm />
+      <Customers create />
     {:else if router.route.name === "customer"}
-      {#key router.route.id}<CustomerForm id={router.route.id} />{/key}
+      {#key router.route.id}<CustomerDetail id={router.route.id} />{/key}
     {:else if router.route.name === "products"}
       <Products />
     {:else if router.route.name === "settings"}
@@ -56,12 +56,11 @@
 
 <style>
   .shell {
-    display: flex;
-    min-height: 100vh;
+    min-height: calc(100vh - 64px);
   }
   main {
-    flex: 1;
-    min-width: 0;
-    padding: 1.5rem 2rem;
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 2rem 2.5rem 4rem;
   }
 </style>

@@ -20,27 +20,42 @@
 
 <style>
   .badge {
-    display: inline-block;
-    padding: 0.1rem 0.55rem;
-    border-radius: 999px;
-    font-size: 0.8rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.85rem;
     font-weight: 600;
-    border: 1px solid currentColor;
+  }
+  .badge::before {
+    content: "";
+    width: 0.5rem;
+    height: 0.5rem;
+    border: 1.5px solid currentColor;
   }
   [data-status="draft"] {
-    color: var(--ui-muted-foreground);
+    color: var(--quiet);
   }
-  [data-status="issued"] {
-    color: light-dark(#1d4ed8, #93c5fd);
+  [data-status="draft"]::before {
+    border-style: dashed;
   }
-  [data-status="paid"] {
-    color: light-dark(#15803d, #86efac);
+  [data-status="issued"]::before {
+    background: var(--band);
+    border-color: var(--ink);
+  }
+  [data-status="paid"]::before {
+    background: var(--ink);
   }
   [data-status="overdue"] {
-    color: light-dark(#b91c1c, #fca5a5);
+    color: var(--alert);
+  }
+  [data-status="overdue"]::before {
+    background: var(--alert);
   }
   [data-status="cancelled"] {
-    color: var(--ui-muted-foreground);
-    text-decoration: line-through;
+    color: var(--quiet);
+  }
+  [data-status="cancelled"]::before {
+    border-color: var(--quiet);
+    background: linear-gradient(to top right, transparent 45%, var(--quiet) 45% 55%, transparent 55%);
   }
 </style>

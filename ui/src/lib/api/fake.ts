@@ -193,7 +193,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         .map(refresh)
         .filter((i) => !status || i.status === status)
         .map((i) => ({
-          id: i.id, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
+          id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
           invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
         }))
     },

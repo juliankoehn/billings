@@ -280,6 +280,7 @@ impl InvoiceService<'_> {
             }
             out.push(InvoiceSummary {
                 id: inv.id,
+                customer_id: inv.customer_id,
                 status: inv.status,
                 kind: inv.kind,
                 number: inv.number,

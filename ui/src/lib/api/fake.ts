@@ -1,0 +1,282 @@
+import { ApiError, type BillingsApi } from "./client"
+import type { Customer } from "./generated/Customer"
+import type { CustomerInput } from "./generated/CustomerInput"
+import type { DraftInput } from "./generated/DraftInput"
+import type { Invoice } from "./generated/Invoice"
+import type { NumberSequence } from "./generated/NumberSequence"
+import type { Settings } from "./generated/Settings"
+import type { Totals } from "./generated/Totals"
+
+// In-memory stand-in for the Rust core, for UI tests only.
+
+export function defaultSettings(): Settings {
+  return {
+    company: {
+      name: "", ownerName: "", legalForm: "", street: "", postalCode: "", city: "", country: "DE",
+      phone: "", email: "", website: "", taxNumber: "", vatId: "", registerCourt: "", registerNumber: "",
+      managingDirectors: "",
+    },
+    bank: { accountHolder: "", iban: "", bic: "", bankName: "" },
+    smallBusiness: false,
+    taxRates: ["19", "7", "0"],
+    units: [
+      { code: "HUR", label: "Stunde" },
+      { code: "DAY", label: "Tag" },
+      { code: "MON", label: "Monat" },
+      { code: "H87", label: "Stück" },
+      { code: "LS", label: "Pauschale" },
+    ],
+    notes: {
+      smallBusiness: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.",
+      reverseCharge: "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).",
+      thirdCountry: "Nicht im Inland steuerbare Leistung.",
+    },
+    numberFormat: "{YYYY}-{NNNN}",
+    yearlyReset: false,
+    defaultPaymentDays: 14,
+    introText: "",
+    closingText: "",
+    logoFile: null,
+  }
+}
+
+const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100
+const fix = (n: number) => n.toFixed(2)
+
+function totals(inv: Invoice, customer: Customer, settings: Settings): Totals {
+  const nets = inv.lines.map((l) => round2(Number(l.quantity) * Number(l.unitPrice)))
+  const zero = settings.smallBusiness || customer.taxMode !== "domestic"
+  const groups = new Map<string, number>()
+  inv.lines.forEach((l, i) => {
+    const rate = zero ? "0" : l.taxRate
+    groups.set(rate, (groups.get(rate) ?? 0) + nets[i])
+  })
+  const g = [...groups].map(([rate, net]) => ({
+    category: zero ? ("AE" as const) : Number(rate) > 0 ? ("S" as const) : ("Z" as const),
+    rate,
+    net: fix(net),
+    tax: fix(round2((net * Number(rate)) / 100)),
+  }))
+  const net = g.reduce((s, x) => s + Number(x.net), 0)
+  const tax = g.reduce((s, x) => s + Number(x.tax), 0)
+  return { lineNets: nets.map(fix), groups: g, netTotal: fix(net), taxTotal: fix(tax), grossTotal: fix(net + tax) }
+}
+
+function addDays(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+export interface FakeSeed {
+  settings?: Partial<Settings>
+  customers?: Partial<CustomerInput>[]
+  nextNumber?: number
+  today?: string
+}
+
+export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Record<string, unknown[][]> } {
+  const today = seed.today ?? "2026-12-01"
+  let settings: Settings = { ...defaultSettings(), ...seed.settings }
+  let sequence: NumberSequence = { nextNumber: seed.nextNumber ?? 1, year: null }
+  const customers = new Map<string, Customer>()
+  const invoices = new Map<string, Invoice>()
+  const calls: Record<string, unknown[][]> = {}
+  let idCounter = 0
+  const id = () => `00000000-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`
+  const track = (name: string, args: unknown[]) => (calls[name] ??= []).push(args)
+
+  const validateCustomer = (input: CustomerInput) => {
+    const issues = []
+    if (!input.companyName.trim() && !input.contactName.trim())
+      issues.push({ field: "companyName", message: "Firmenname oder Ansprechpartner angeben" })
+    if (!input.street.trim()) issues.push({ field: "street", message: "Straße fehlt" })
+    if (!input.postalCode.trim()) issues.push({ field: "postalCode", message: "PLZ fehlt" })
+    if (!input.city.trim()) issues.push({ field: "city", message: "Ort fehlt" })
+    if (input.taxMode === "euReverseCharge" && !input.vatId.trim())
+      issues.push({ field: "vatId", message: "USt-IdNr. ist bei Reverse Charge Pflicht" })
+    if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
+  }
+
+  const createCustomer = (input: CustomerInput): Customer => {
+    validateCustomer(input)
+    const c: Customer = { ...input, id: id(), createdAt: today, updatedAt: today }
+    customers.set(c.id, c)
+    return c
+  }
+
+  for (const c of seed.customers ?? []) {
+    createCustomer({
+      customerNumber: "", companyName: "", contactName: "", street: "Hauptstraße 1", postalCode: "10115",
+      city: "Berlin", country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic",
+      paymentDays: null, ...c,
+    })
+  }
+
+  const refresh = (inv: Invoice): Invoice => {
+    if (inv.snapshot) return inv
+    const c = customers.get(inv.customerId)!
+    const t = totals(inv, c, settings)
+    inv.totals = t
+    inv.lines = inv.lines.map((l, i) => ({ ...l, net: t.lineNets[i] }))
+    inv.customerName = c.companyName || c.contactName
+    inv.dueDate = addDays(inv.invoiceDate, inv.paymentDays)
+    return structuredClone(inv)
+  }
+
+  const get = (invoiceId: string) => {
+    const inv = invoices.get(invoiceId)
+    if (!inv) throw new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
+    return inv
+  }
+
+  const draft = (invoiceId: string) => {
+    const inv = get(invoiceId)
+    if (inv.status !== "draft") throw new ApiError({ code: "notDraft", message: "nur Entwürfe", issues: [] })
+    return inv
+  }
+
+  const api: BillingsApi = {
+    async appOpenDataDir() {},
+    async settingsGet() {
+      return structuredClone(settings)
+    },
+    async settingsSave(s) {
+      track("settingsSave", [s])
+      if (!/\{N+\}/.test(s.numberFormat))
+        throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "numberFormat", message: "Laufnummer {NNNN} fehlt" }] })
+      settings = structuredClone(s)
+      return structuredClone(settings)
+    },
+    async settingsSetLogo(path) {
+      settings.logoFile = `logo.${path.split(".").pop()}`
+      return structuredClone(settings)
+    },
+    async pickLogoFile() {
+      return null
+    },
+    async sequenceGet() {
+      return { ...sequence }
+    },
+    async sequenceSetNext(next) {
+      sequence = { ...sequence, nextNumber: next }
+      return { ...sequence }
+    },
+    async customersList(query) {
+      const q = query?.trim().toLowerCase()
+      return [...customers.values()]
+        .filter((c) => !q || `${c.companyName} ${c.contactName} ${c.customerNumber}`.toLowerCase().includes(q))
+        .sort((a, b) => (a.companyName || a.contactName).localeCompare(b.companyName || b.contactName))
+    },
+    async customersGet(customerId) {
+      const c = customers.get(customerId)
+      if (!c) throw new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
+      return structuredClone(c)
+    },
+    async customersCreate(input) {
+      track("customersCreate", [input])
+      return createCustomer(input)
+    },
+    async customersUpdate(customerId, input) {
+      validateCustomer(input)
+      const c = { ...customers.get(customerId)!, ...input }
+      customers.set(customerId, c)
+      return structuredClone(c)
+    },
+    async customersDelete(customerId) {
+      customers.delete(customerId)
+    },
+    async invoicesList(status) {
+      return [...invoices.values()]
+        .map(refresh)
+        .filter((i) => !status || i.status === status)
+        .map((i) => ({
+          id: i.id, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
+          invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
+        }))
+    },
+    async invoicesGet(invoiceId) {
+      return refresh(get(invoiceId))
+    },
+    async invoicesCreateDraft(customerId) {
+      const c = customers.get(customerId)!
+      const inv: Invoice = {
+        id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null,
+        customerId, invoiceDate: today, serviceTime: { type: "period", from: "2026-11-01", to: "2026-11-30" },
+        paymentDays: c.paymentDays ?? settings.defaultPaymentDays, dueDate: today, buyerReference: "",
+        orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
+        totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
+        customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, issuedAt: null, paidOn: null,
+        createdAt: today, updatedAt: today,
+      }
+      invoices.set(inv.id, inv)
+      return refresh(inv)
+    },
+    async invoicesUpdateDraft(invoiceId, input: DraftInput) {
+      track("invoicesUpdateDraft", [invoiceId, input])
+      const inv = draft(invoiceId)
+      Object.assign(inv, { ...input, lines: input.lines.map((l, i) => ({ ...l, id: id(), position: i + 1, net: "0" })) })
+      return refresh(inv)
+    },
+    async invoicesDeleteDraft(invoiceId) {
+      draft(invoiceId)
+      invoices.delete(invoiceId)
+    },
+    async invoicesDuplicate(invoiceId) {
+      const src = refresh(get(invoiceId))
+      const copy: Invoice = {
+        ...src, id: id(), status: "draft", number: null, snapshot: null, pdfFile: null, issuedAt: null,
+        paidOn: null, invoiceDate: today,
+      }
+      invoices.set(copy.id, copy)
+      return refresh(copy)
+    },
+    async invoicesPreviewPdf() {
+      return new TextEncoder().encode("%PDF-1.7 fake")
+    },
+    async invoicesIssueCheck(invoiceId) {
+      const inv = draft(invoiceId)
+      const issues = []
+      if (!settings.company.taxNumber && !settings.company.vatId)
+        issues.push({ field: "company.taxNumber", message: "Steuernummer oder USt-IdNr. fehlt in den Einstellungen" })
+      if (!inv.lines.length) issues.push({ field: "lines", message: "Die Rechnung hat keine Positionen" })
+      return { issues, invoiceDateInPast: inv.invoiceDate < today, earlierThanLastIssued: null }
+    },
+    async invoicesIssue(invoiceId) {
+      track("invoicesIssue", [invoiceId])
+      const inv = refresh(draft(invoiceId))
+      const stored = get(invoiceId)
+      stored.status = "issued"
+      stored.number = `2026-${String(sequence.nextNumber).padStart(4, "0")}`
+      sequence = { ...sequence, nextNumber: sequence.nextNumber + 1 }
+      stored.pdfFile = `invoices/2026/${stored.number}.pdf`
+      stored.issuedAt = today
+      stored.totals = inv.totals
+      stored.lines = inv.lines
+      stored.customerName = inv.customerName
+      return structuredClone(stored)
+    },
+    async invoicesMarkPaid(invoiceId, paidOn) {
+      const inv = get(invoiceId)
+      inv.status = "paid"
+      inv.paidOn = paidOn
+      return structuredClone(inv)
+    },
+    async invoicesMarkUnpaid(invoiceId) {
+      const inv = get(invoiceId)
+      inv.status = "issued"
+      inv.paidOn = null
+      return structuredClone(inv)
+    },
+    async invoicesCancel(invoiceId) {
+      track("invoicesCancel", [invoiceId])
+      const inv = get(invoiceId)
+      inv.status = "cancelled"
+      return structuredClone(inv)
+    },
+    async invoicesOpenPdf(invoiceId) {
+      track("invoicesOpenPdf", [invoiceId])
+    },
+  }
+  return Object.assign(api, { calls })
+}

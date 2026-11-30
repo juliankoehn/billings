@@ -1,0 +1,54 @@
+export type Route =
+  | { name: "invoices" }
+  | { name: "invoice"; id: string }
+  | { name: "customers" }
+  | { name: "customer"; id: string }
+  | { name: "customerNew" }
+  | { name: "settings" }
+
+export function parseHash(hash: string): Route {
+  const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean)
+  switch (parts[0]) {
+    case "invoices":
+      return parts[1] ? { name: "invoice", id: parts[1] } : { name: "invoices" }
+    case "customers":
+      if (parts[1] === "new") return { name: "customerNew" }
+      return parts[1] ? { name: "customer", id: parts[1] } : { name: "customers" }
+    case "settings":
+      return { name: "settings" }
+    default:
+      return { name: "invoices" }
+  }
+}
+
+export function createRouter() {
+  let route = $state<Route>(parseHash(window.location.hash))
+  const onHash = () => (route = parseHash(window.location.hash))
+  window.addEventListener("hashchange", onHash)
+  return {
+    get route() {
+      return route
+    },
+    navigate(path: string) {
+      window.location.hash = path
+      route = parseHash(path)
+    },
+    destroy() {
+      window.removeEventListener("hashchange", onHash)
+    },
+  }
+}
+
+export type Router = ReturnType<typeof createRouter>
+
+import { getContext, setContext } from "svelte"
+
+const routerKey = Symbol("router")
+
+export function setRouter(router: Router) {
+  setContext(routerKey, router)
+}
+
+export function useRouter(): Router {
+  return getContext<Router>(routerKey)
+}

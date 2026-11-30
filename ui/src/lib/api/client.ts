@@ -1,0 +1,74 @@
+import { getContext, setContext } from "svelte"
+import type { Customer } from "./generated/Customer"
+import type { CustomerInput } from "./generated/CustomerInput"
+import type { DraftInput } from "./generated/DraftInput"
+import type { ErrorPayload } from "./generated/ErrorPayload"
+import type { Invoice } from "./generated/Invoice"
+import type { InvoiceStatus } from "./generated/InvoiceStatus"
+import type { InvoiceSummary } from "./generated/InvoiceSummary"
+import type { IssueCheck } from "./generated/IssueCheck"
+import type { NumberSequence } from "./generated/NumberSequence"
+import type { Settings } from "./generated/Settings"
+import type { ValidationIssue } from "./generated/ValidationIssue"
+
+export interface BillingsApi {
+  appOpenDataDir(): Promise<void>
+  settingsGet(): Promise<Settings>
+  settingsSave(settings: Settings): Promise<Settings>
+  settingsSetLogo(path: string): Promise<Settings>
+  pickLogoFile(): Promise<string | null>
+  sequenceGet(): Promise<NumberSequence>
+  sequenceSetNext(next: number): Promise<NumberSequence>
+  customersList(query?: string): Promise<Customer[]>
+  customersGet(id: string): Promise<Customer>
+  customersCreate(input: CustomerInput): Promise<Customer>
+  customersUpdate(id: string, input: CustomerInput): Promise<Customer>
+  customersDelete(id: string): Promise<void>
+  invoicesList(status?: InvoiceStatus): Promise<InvoiceSummary[]>
+  invoicesGet(id: string): Promise<Invoice>
+  invoicesCreateDraft(customerId: string): Promise<Invoice>
+  invoicesUpdateDraft(id: string, input: DraftInput): Promise<Invoice>
+  invoicesDeleteDraft(id: string): Promise<void>
+  invoicesDuplicate(id: string): Promise<Invoice>
+  invoicesPreviewPdf(id: string): Promise<Uint8Array>
+  invoicesIssueCheck(id: string): Promise<IssueCheck>
+  invoicesIssue(id: string): Promise<Invoice>
+  invoicesMarkPaid(id: string, paidOn: string): Promise<Invoice>
+  invoicesMarkUnpaid(id: string): Promise<Invoice>
+  invoicesCancel(id: string): Promise<Invoice>
+  invoicesOpenPdf(id: string): Promise<void>
+}
+
+export class ApiError extends Error {
+  code: string
+  issues: ValidationIssue[]
+
+  constructor(payload: ErrorPayload) {
+    super(payload.message)
+    this.code = payload.code
+    this.issues = payload.issues
+  }
+
+  issueFor(field: string): string | undefined {
+    return this.issues.find((i) => i.field === field)?.message
+  }
+}
+
+export function toApiError(e: unknown): ApiError {
+  if (e instanceof ApiError) return e
+  if (e && typeof e === "object" && "code" in e && "message" in e) {
+    const p = e as Partial<ErrorPayload>
+    return new ApiError({ code: String(p.code), message: String(p.message), issues: p.issues ?? [] })
+  }
+  return new ApiError({ code: "unknown", message: String(e), issues: [] })
+}
+
+const key = Symbol("billings-api")
+
+export function setApi(api: BillingsApi) {
+  setContext(key, api)
+}
+
+export function useApi(): BillingsApi {
+  return getContext<BillingsApi>(key)
+}

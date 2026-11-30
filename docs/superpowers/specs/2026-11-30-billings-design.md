@@ -64,6 +64,34 @@ Julian hat A gewählt.
 - **PDF:** Typst, eingebettet als Bibliothek (kein externer Prozess). Schrift(en) werden mit der App ausgeliefert, damit das PDF auf allen Systemen identisch ist.
 - **Frontend:** Svelte 5 + TypeScript + Vite (statischer Build), Komponenten aus `@ui-sdk/svelte`, Grundlook `@ui-sdk/core/web.css`.
 
+### Architektur und Repository-Struktur
+
+Ergänzt am 2026-11-30 auf Julians Wunsch: Die App soll später auch **von Claude & Co. steuerbar** sein und eine **Web-Variante** bekommen. Beides wird im MVP nicht gebaut, aber die Struktur wird jetzt so angelegt:
+
+```
+billings/
+├── Cargo.toml                 # Rust-Workspace
+├── package.json               # pnpm-Workspace
+├── crates/
+│   └── billings-core/         # ALLE Fachlogik: Modelle, Berechnung, Nummernkreis,
+│                              # Festschreiben, Duplizieren, SQLite-Store, PDF (Typst)
+│                              # – kennt weder Tauri noch HTTP
+├── apps/
+│   ├── desktop/src-tauri/     # Tauri-Shell: dünne Commands → billings-core
+│   ├── server/                # später: HTTP-API (z. B. axum) → billings-core  (Web-Variante)
+│   └── mcp/                   # später: MCP-Server (stdio) → billings-core  (Claude & Co.)
+└── ui/                        # Svelte-Frontend, EIN Build für Desktop und Web
+    └── src/lib/api/           # Transport-Schicht: heute Tauri-invoke, später HTTP
+```
+
+Regeln, die das tragen:
+- **`billings-core` hat eine Service-API** (z. B. `InvoiceService::issue(id)`), die alle Oberflächen gleich nutzen. Tauri-Commands, spätere HTTP-Routen und spätere MCP-Tools sind nur Übersetzer – keine Logik darin.
+- **Das Frontend ruft nie `invoke` direkt**, sondern nur eine typisierte Client-Schnittstelle in `ui/src/lib/api/`. Heute gibt es eine Tauri-Implementierung; eine HTTP-Implementierung kommt mit der Web-Variante dazu.
+- **Ein- und Ausgabetypen** der Service-API sind serialisierbar (serde), damit sie 1:1 als JSON über Tauri, HTTP und MCP gehen.
+- **SQLite im WAL-Modus mit Busy-Timeout**, damit später ein MCP-Server-Prozess parallel zur offenen Desktop-App auf dieselbe Datenbank zugreifen kann.
+- Steuerung durch Claude ist damit lokal **ohne Cloud** möglich: Ein MCP-Server (eigenes Binary) spricht direkt mit derselben Datenbank. Das Festschreiben einer Rechnung über MCP soll später eine ausdrückliche Bestätigung erfordern. *(Meine Festlegung, Detail-Design folgt mit dem MCP-Feature.)*
+- Die ui-sdk-Oberfläche wird nach dem „agent-ready“-Leitfaden von ui-sdk gebaut (benannte Controls) – das hilft auch einer späteren Bedienung im Browser durch Agenten.
+
 ### Oberfläche
 
 Seitenleiste: **Rechnungen**, **Kunden**, **Leistungen**, (**Wiederkehrend** – Phase 2), **Einstellungen**.

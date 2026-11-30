@@ -365,6 +365,15 @@
         <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
 
         <table class="lines" aria-label="Positionen">
+          <colgroup>
+            <col />
+            <col style="width: 4.5rem" />
+            <col style="width: 7rem" />
+            <col style="width: 6.5rem" />
+            <col style="width: 5.75rem" />
+            <col style="width: 6rem" />
+            <col style="width: 6.25rem" />
+          </colgroup>
           <thead>
             <tr>
               <th>Bezeichnung</th>
@@ -496,7 +505,7 @@
           {#if check.invoiceDateInPast}
             <AlertDialogClose value="today">Mit heutigem Datum stellen</AlertDialogClose>
           {/if}
-          <AlertDialogClose value="confirm" data-agent-confirm="Vergibt die Rechnungsnummer und sperrt die Rechnung">Jetzt stellen</AlertDialogClose>
+          <AlertDialogClose value="confirm" data-variant="solid" data-agent-confirm="Vergibt die Rechnungsnummer und sperrt die Rechnung">Jetzt stellen</AlertDialogClose>
         </div>
       {/if}
     </AlertDialogContent>
@@ -512,9 +521,28 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
     gap: 2rem;
     align-items: start;
+  }
+  .layout > :global(.preview) {
+    position: sticky;
+    top: 1rem;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+  @media (max-width: 1600px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .layout > :global(.preview) {
+      position: static;
+      max-height: none;
+      max-width: 44rem;
+    }
+  }
+  fieldset > :global([data-slot="button"]) {
+    align-self: flex-start;
   }
   fieldset {
     border: 0;
@@ -533,6 +561,13 @@
   .lines {
     width: 100%;
     border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .lines :global(input),
+  .lines :global([data-slot="select-trigger"]) {
+    width: 100%;
+    box-sizing: border-box;
+    min-width: 0;
   }
   .lines th {
     text-align: start;
@@ -551,7 +586,6 @@
     font-variant-numeric: tabular-nums;
   }
   .lines :global(.narrow) {
-    width: 6.5rem;
     text-align: end;
   }
   .lines :global(.desc) {
@@ -560,6 +594,11 @@
   }
   .row-actions {
     white-space: nowrap;
+  }
+  .row-actions :global([data-slot="button"]) {
+    width: calc(var(--ui-spacing) * 6.5);
+    height: calc(var(--ui-spacing) * 6.5);
+    padding: 0;
   }
   .totals {
     display: grid;

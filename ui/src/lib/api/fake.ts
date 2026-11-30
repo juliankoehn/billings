@@ -86,6 +86,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const customers = new Map<string, Customer>()
   const invoices = new Map<string, Invoice>()
   const articles = new Map<string, Article>()
+  const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
   let idCounter = 0
   const id = () => `00000000-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`
@@ -170,6 +171,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async customersList(query) {
       const q = query?.trim().toLowerCase()
       return [...customers.values()]
+        .filter((c) => !deleted.has(c.id))
         .filter((c) => !q || `${c.companyName} ${c.contactName} ${c.customerNumber}`.toLowerCase().includes(q))
         .sort((a, b) => (a.companyName || a.contactName).localeCompare(b.companyName || b.contactName))
     },
@@ -189,7 +191,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       return structuredClone(c)
     },
     async customersDelete(customerId) {
-      customers.delete(customerId)
+      deleted.add(customerId)
     },
     async invoicesList(status) {
       return [...invoices.values()]

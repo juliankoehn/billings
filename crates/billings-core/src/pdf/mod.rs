@@ -68,6 +68,7 @@ pub fn build_snapshot(
         totals: inv.totals.clone(),
         tax_note,
         currency: "EUR".into(),
+        logo: None,
     }
 }
 

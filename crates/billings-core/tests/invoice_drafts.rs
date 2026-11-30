@@ -134,3 +134,16 @@ fn delete_draft_removes_it() {
     t.core.invoices().delete_draft(inv.id).unwrap();
     assert!(matches!(t.core.invoices().get(inv.id), Err(CoreError::NotFound)));
 }
+
+#[test]
+fn period_must_not_end_before_it_starts() {
+    let t = common::core();
+    let c = t.core.customers().create(common::customer_input("ACME")).unwrap();
+    let inv = t.core.invoices().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    let mut input = common::draft_input(&inv, vec![]);
+    input.service_time = ServiceTime::Period { from: d(2026, 11, 30), to: d(2026, 11, 1) };
+    match t.core.invoices().update_draft(inv.id, input) {
+        Err(CoreError::Validation(i)) => assert_eq!(i[0].field, "serviceTime"),
+        other => panic!("{other:?}"),
+    }
+}

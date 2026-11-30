@@ -72,6 +72,7 @@
   let closingText = $state("")
   let lines = $state<LineDraft[]>([])
   let nextKey = 1
+  let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
   let previewVersion = $state(0)
   let issueOpen = $state(false)
@@ -84,6 +85,12 @@
 
   const readOnly = $derived(invoice?.status !== "draft")
   const toInput = (v: string) => v.replace(".", ",")
+
+  function registerNet(net: string): number {
+    const key = nextKey++
+    nets[key] = net
+    return key
+  }
 
   function load(inv: Invoice) {
     invoice = inv
@@ -103,7 +110,7 @@
     introText = inv.introText
     closingText = inv.closingText
     lines = inv.lines.map((l) => ({
-      key: nextKey++,
+      key: registerNet(l.net),
       articleId: l.articleId,
       title: l.title,
       description: l.description,
@@ -116,7 +123,7 @@
 
   onMount(async () => {
     const [inv, list, s, prods] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet(), api.articlesList()])
-    customers = list
+    customers = list.some((c) => c.id === inv.customerId) ? list : [...list, await api.customersGet(inv.customerId)]
     products = prods
     settings = s
     load(inv)
@@ -139,7 +146,7 @@
 
   function buildInput(): DraftInput | null {
     if (!invoiceDate) return null
-    if (parsed.some((p, i) => p.quantity === null || (p.unitPrice === null && lines[i].unitPrice.trim() !== ""))) return null
+    if (parsed.some((p) => p.quantity === null || p.unitPrice === null)) return null
     const serviceTime =
       serviceMode === "period"
         ? serviceFrom && serviceTo
@@ -164,7 +171,7 @@
         description: l.description,
         quantity: parsed[i].quantity!,
         unitCode: l.unitCode,
-        unitPrice: parsed[i].unitPrice ?? "0",
+        unitPrice: parsed[i].unitPrice!,
         taxRate: l.taxRate,
       })),
     }
@@ -175,8 +182,10 @@
     if (!input || !invoice || readOnly) return false
     saveState = "saving"
     dirty = false
+    const keys = lines.map((l) => l.key)
     try {
       invoice = await api.invoicesUpdateDraft(id, input)
+      nets = Object.fromEntries(keys.map((k, i) => [k, invoice!.lines[i]?.net ?? ""]))
       errors.clear()
       saveState = "saved"
       previewVersion++
@@ -406,6 +415,8 @@
           {/if}
         </div>
 
+        {#if errors.for("serviceTime")}<p class="error" role="alert">{errors.for("serviceTime")}</p>{/if}
+
         <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
 
         <table class="lines" aria-label="Positionen">
@@ -453,9 +464,9 @@
                   </Select>
                 </td>
                 <td class="num">
-                  <Field invalid={(parsed[i]?.unitPrice === null && line.unitPrice.trim() !== "") || errors.for(`lines.${i}.unitPrice`) ? true : undefined}>
+                  <Field invalid={parsed[i]?.unitPrice === null || errors.for(`lines.${i}.unitPrice`) ? true : undefined}>
                     <Input aria-label={`Einzelpreis Position ${n}`} inputmode="decimal" bind:value={line.unitPrice} disabled={readOnly} class="narrow" />
-                    {#if parsed[i]?.unitPrice === null && line.unitPrice.trim() !== ""}<FieldError match>Keine gültige Zahl</FieldError>
+                    {#if parsed[i]?.unitPrice === null}<FieldError match>{line.unitPrice.trim() === "" ? "Preis fehlt" : "Keine gültige Zahl"}</FieldError>
                     {:else if errors.for(`lines.${i}.unitPrice`)}<FieldError match>{errors.for(`lines.${i}.unitPrice`)}</FieldError>{/if}
                   </Field>
                 </td>
@@ -467,7 +478,7 @@
                     </SelectContent>
                   </Select>
                 </td>
-                <td class="num">{invoice.lines[i] ? formatMoney(invoice.lines[i].net).replace(/\s?€/, "") : ""}</td>
+                <td class="num">{nets[line.key] ? formatMoney(nets[line.key]).replace(/\s?€/, "") : "—"}</td>
                 <td class="row-actions">
                   {#if !readOnly}
                     <Button aria-label={`Position ${n} nach oben`} disabled={i === 0} onclick={() => move(i, -1)}><ArrowUp aria-hidden="true" size={16} /></Button>

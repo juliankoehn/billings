@@ -10,17 +10,22 @@
   const api = useApi()
   let pages = $state<string[]>([])
   let failed = $state<string | null>(null)
+  let latest = 0
 
   $effect(() => {
     version
     const id = invoiceId
+    const request = ++latest
     api
       .invoicesPreview(id)
       .then((svgs) => {
+        if (request !== latest) return
         pages = svgs.map((svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)
         failed = null
       })
-      .catch((e) => (failed = String(e?.message ?? e)))
+      .catch((e) => {
+        if (request === latest) failed = String(e?.message ?? e)
+      })
   })
 </script>
 

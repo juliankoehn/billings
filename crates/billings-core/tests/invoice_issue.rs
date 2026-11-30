@@ -257,3 +257,28 @@ fn paid_date_cannot_precede_invoice_date() {
     }
     assert!(t.core.invoices().mark_paid(id, d(2026, 12, 1)).is_ok());
 }
+
+#[test]
+fn duplicate_of_cancelled_invoice_keeps_period() {
+    let t = setup();
+    let id = draft(&t, d(2026, 12, 1));
+    t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+    t.core.invoices().cancel(id, d(2026, 12, 2)).unwrap();
+    let copy = t.core.invoices().duplicate(id, d(2026, 12, 2)).unwrap();
+    let orig = t.core.invoices().get(id).unwrap();
+    assert_eq!(copy.service_time, orig.service_time);
+}
+
+#[test]
+fn issued_preview_uses_logo_from_issue_time() {
+    let t = setup();
+    let logo = t.dir.path().join("a.png");
+    std::fs::write(&logo, std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../apps/desktop/src-tauri/icons/32x32.png")).unwrap()).unwrap();
+    t.core.settings().set_logo(&logo).unwrap();
+    let id = draft(&t, d(2026, 12, 1));
+    let issued = t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+    assert!(issued.snapshot.as_ref().unwrap().logo.is_some());
+    std::fs::remove_file(t.dir.path().join("logo.png")).unwrap();
+    let pages = t.core.invoices().preview_svg(id).unwrap();
+    assert!(pages[0].contains("<image"), "logo missing from issued preview");
+}

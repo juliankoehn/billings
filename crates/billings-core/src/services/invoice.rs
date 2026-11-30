@@ -262,7 +262,11 @@ impl InvoiceService<'_> {
                 }
             }
         };
-        let logo = load_logo(self.core, &settings);
+        let logo = if draft {
+            load_logo(self.core, &settings)
+        } else {
+            snap.logo.as_ref().map(|l| (l.bytes(), l.format.clone()))
+        };
         crate::pdf::render_svg(&snap, logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())), draft)
     }
 
@@ -323,6 +327,11 @@ impl InvoiceService<'_> {
         let mut conn = self.core.conn();
         require_draft(&load_invoice(&conn, id)?)?;
         load_customer(&conn, input.customer_id)?;
+        if let ServiceTime::Period { from, to } = &input.service_time
+            && from > to
+        {
+            return Err(CoreError::invalid("serviceTime", "Leistungszeitraum endet vor seinem Beginn"));
+        }
         validate_lines(&input.lines, &load_settings(&conn)?.tax_rates)?;
         let tx = conn.transaction()?;
         tx.execute(
@@ -362,6 +371,7 @@ impl InvoiceService<'_> {
         let customer = load_customer(&conn, src.customer_id)?;
         let settings = load_settings(&conn)?;
         let service_time = match src.service_time {
+            st if src.status == InvoiceStatus::Cancelled => st,
             ServiceTime::Period { from, to } => {
                 let p = shift_period(Period { from, to });
                 ServiceTime::Period { from: p.from, to: p.to }

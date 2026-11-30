@@ -61,14 +61,18 @@ test("customer number format is configurable", async () => {
   expect(saved.customerNumberFormat).toBe("KD-{NNN}")
 })
 
-test("tax rates are edited one by one and accept decimals", async () => {
+test("tax rates are added and removed immediately with confirmation", async () => {
   const api = await open()
   const user = userEvent.setup()
   await user.click(screen.getByRole("tab", { name: "Steuer" }))
   await user.click(screen.getByRole("button", { name: "Steuersatz hinzufügen" }))
-  await user.type(screen.getByRole("textbox", { name: "Steuersatz 4" }), "7,5")
-  await user.click(screen.getByRole("button", { name: "Steuersatz 3 entfernen" }))
-  await user.click(screen.getByRole("button", { name: "Speichern" }))
-  const saved = api.calls.settingsSave.at(-1)![0] as { taxRates: string[] }
-  expect(saved.taxRates).toEqual(["19", "7", "7.5"])
+  const dialog = await screen.findByRole("dialog", { name: "Steuersatz hinzufügen" })
+  await user.type(within(dialog).getByRole("textbox", { name: "Satz in %" }), "7,5")
+  await user.click(within(dialog).getByRole("button", { name: "Hinzufügen" }))
+  await vi.waitFor(async () => expect((await api.settingsGet()).taxRates).toEqual(["19", "7", "0", "7.5"]))
+  await user.click(screen.getByRole("button", { name: "Steuersatz 0 % entfernen" }))
+  const confirm = await screen.findByRole("alertdialog", { name: "Steuersatz 0 % entfernen?" })
+  expect((await api.settingsGet()).taxRates).toContain("0")
+  await user.click(within(confirm).getByRole("button", { name: "Entfernen" }))
+  await vi.waitFor(async () => expect((await api.settingsGet()).taxRates).toEqual(["19", "7", "7.5"]))
 })

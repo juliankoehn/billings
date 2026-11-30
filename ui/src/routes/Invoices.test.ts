@@ -103,6 +103,7 @@ test("duplicating a draft saves pending edits first", async () => {
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Position hinzufügen" }))
   await user.type(screen.getByRole("textbox", { name: "Bezeichnung Position 1" }), "Frisch getippt")
+  await user.type(screen.getByRole("textbox", { name: "Einzelpreis Position 1" }), "10")
   await user.click(screen.getByRole("button", { name: "Duplizieren" }))
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
   const saved = api.calls.invoicesUpdateDraft.at(-1)![1] as { lines: { title: string }[] }
@@ -132,3 +133,49 @@ test("marking as paid asks for the payment date", async () => {
   expect(api.calls.invoicesMarkPaid[0][1]).toBe(iso)
   expect(await screen.findByText(`Bezahlt am ${formatDate(iso)}`)).toBeInTheDocument()
 })
+
+test("an empty price is an error, not a 0 € line", async () => {
+  const { api } = await openDraft()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Position hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Bezeichnung Position 1" }), "Ohne Preis")
+  expect(await screen.findByText("Preis fehlt")).toBeInTheDocument()
+  await new Promise((r) => setTimeout(r, 800))
+  expect(api.calls.invoicesUpdateDraft ?? []).toHaveLength(0)
+})
+
+test("line totals follow their line when reordering", async () => {
+  const { api, draft } = await openDraftWithLines()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Position 2 nach oben" }))
+  const rows = within(screen.getByRole("table", { name: "Positionen" })).getAllByRole("row").slice(1)
+  expect(within(rows[0]).getByRole("textbox", { name: "Bezeichnung Position 1" })).toHaveValue("Zwei")
+  expect(rows[0]).toHaveTextContent("200,00")
+  expect(rows[1]).toHaveTextContent("100,00")
+  void api
+  void draft
+})
+
+test("a deleted customer stays visible on its draft", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }, { companyName: "Other AG" }] })
+  const [customer] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(customer.id)
+  await api.customersDelete(customer.id)
+  window.location.hash = `#/invoices/${draft.id}`
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Kunde" })).toHaveTextContent("ACME GmbH"))
+})
+
+async function openDraftWithLines() {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
+  const [customer] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(customer.id)
+  const l = (title: string, price: string) => ({ articleId: null, title, description: "", quantity: "1", unitCode: "HUR", unitPrice: price, taxRate: "19" })
+  await api.invoicesUpdateDraft(draft.id, { ...draft, lines: [l("Eins", "100"), l("Zwei", "200")] })
+  window.location.hash = `#/invoices/${draft.id}`
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
+  await screen.findByDisplayValue("Zwei")
+  return { api, draft }
+}

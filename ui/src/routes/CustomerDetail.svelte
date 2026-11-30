@@ -102,7 +102,7 @@
   <h2 class="section">Rechnungen</h2>
   <InvoiceTable {invoices} {loaded} hideCustomer label={`Rechnungen von ${name}`} empty="Für diesen Kunden gibt es noch keine Rechnungen." onchanged={reload} />
 
-  <CustomerDialog bind:open={editOpen} {id} onsaved={reload} />
+  <CustomerDialog bind:open={editOpen} {id} onsaved={reload} ondeleted={() => router.navigate("#/customers")} />
 {/if}
 
 <style>

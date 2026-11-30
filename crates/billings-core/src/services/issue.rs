@@ -168,8 +168,9 @@ impl InvoiceService<'_> {
         let seq_year = seq.year.map_or(year, |y| y.max(year));
         let number = format_number(&settings.number_format, n, inv.invoice_date)?;
 
-        let snap = build_snapshot(inv, customer, settings, &number, cancels_number);
+        let mut snap = build_snapshot(inv, customer, settings, &number, cancels_number);
         let logo = load_logo(self.core, settings);
+        snap.logo = logo.as_ref().map(|(b, f)| crate::model::invoice::SnapshotLogo::new(b, f));
         let pdf = render_pdf(&snap, logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())), false)?;
 
         let rel = PathBuf::from("invoices").join(year.to_string()).join(format!("{}.pdf", file_name(&number)));

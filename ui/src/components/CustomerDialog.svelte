@@ -26,9 +26,10 @@
     open: boolean
     id: string | null
     onsaved: () => void
+    ondeleted?: () => void
   }
 
-  let { open = $bindable(), id, onsaved }: Props = $props()
+  let { open = $bindable(), id, onsaved, ondeleted }: Props = $props()
   const api = useApi()
   const errors = createErrors()
   const empty = (): CustomerInput => ({
@@ -79,7 +80,8 @@
     await api.customersDelete(id)
     toast("Kunde gelöscht")
     open = false
-    onsaved()
+    if (ondeleted) ondeleted()
+    else onsaved()
   }
 </script>
 
@@ -131,7 +133,7 @@
       <DialogClose type="button">Abbrechen</DialogClose>
       <Button type="submit" data-variant="solid" disabled={saving}>{id ? "Speichern" : "Kunde anlegen"}</Button>
       {#if id}
-        <AlertDialog onOpenChange={(open, details) => { if (!open) remove(details.returnValue) }}>
+        <AlertDialog container={document.body} onOpenChange={(open, details) => { if (!open) remove(details.returnValue) }}>
           <AlertDialogTrigger class="quiet-button delete">Kunde löschen</AlertDialogTrigger>
           <AlertDialogBackdrop />
           <AlertDialogContent>

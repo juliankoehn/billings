@@ -22,89 +22,89 @@ pub fn app_version() -> &'static str {
 }
 
 #[tauri::command]
-pub fn app_open_data_dir(app: tauri::AppHandle, core: State<Core>) -> R<()> {
+pub async fn app_open_data_dir(app: tauri::AppHandle, core: State<'_, Core>) -> R<()> {
     app.opener()
         .open_path(core.data_dir().to_string_lossy(), None::<&str>)
         .map_err(|e| CoreError::Io(e.to_string()))
 }
 
 #[tauri::command]
-pub fn settings_get(core: State<Core>) -> R<Settings> {
+pub async fn settings_get(core: State<'_, Core>) -> R<Settings> {
     core.settings().get()
 }
 
 #[tauri::command]
-pub fn settings_save(core: State<Core>, settings: Settings) -> R<Settings> {
+pub async fn settings_save(core: State<'_, Core>, settings: Settings) -> R<Settings> {
     core.settings().save(settings)
 }
 
 #[tauri::command]
-pub fn settings_set_logo(core: State<Core>, path: String) -> R<Settings> {
+pub async fn settings_set_logo(core: State<'_, Core>, path: String) -> R<Settings> {
     core.settings().set_logo(std::path::Path::new(&path))
 }
 
 #[tauri::command]
-pub fn sequence_get(core: State<Core>) -> R<NumberSequence> {
+pub async fn sequence_get(core: State<'_, Core>) -> R<NumberSequence> {
     core.settings().sequence()
 }
 
 #[tauri::command]
-pub fn sequence_set_next(core: State<Core>, next: u32) -> R<NumberSequence> {
+pub async fn sequence_set_next(core: State<'_, Core>, next: u32) -> R<NumberSequence> {
     core.settings().set_next_number(next)
 }
 
 #[tauri::command]
-pub fn customers_list(core: State<Core>, query: Option<String>) -> R<Vec<Customer>> {
+pub async fn customers_list(core: State<'_, Core>, query: Option<String>) -> R<Vec<Customer>> {
     core.customers().list(query)
 }
 
 #[tauri::command]
-pub fn customers_get(core: State<Core>, id: Uuid) -> R<Customer> {
+pub async fn customers_get(core: State<'_, Core>, id: Uuid) -> R<Customer> {
     core.customers().get(id)
 }
 
 #[tauri::command]
-pub fn customers_create(core: State<Core>, input: CustomerInput) -> R<Customer> {
+pub async fn customers_create(core: State<'_, Core>, input: CustomerInput) -> R<Customer> {
     core.customers().create(input)
 }
 
 #[tauri::command]
-pub fn customers_update(core: State<Core>, id: Uuid, input: CustomerInput) -> R<Customer> {
+pub async fn customers_update(core: State<'_, Core>, id: Uuid, input: CustomerInput) -> R<Customer> {
     core.customers().update(id, input)
 }
 
 #[tauri::command]
-pub fn customers_delete(core: State<Core>, id: Uuid) -> R<()> {
+pub async fn customers_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
     core.customers().delete(id)
 }
 
 #[tauri::command]
-pub fn invoices_list(core: State<Core>, status: Option<InvoiceStatus>) -> R<Vec<InvoiceSummary>> {
+pub async fn invoices_list(core: State<'_, Core>, status: Option<InvoiceStatus>) -> R<Vec<InvoiceSummary>> {
     core.invoices().list(status)
 }
 
 #[tauri::command]
-pub fn invoices_get(core: State<Core>, id: Uuid) -> R<Invoice> {
+pub async fn invoices_get(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
     core.invoices().get(id)
 }
 
 #[tauri::command]
-pub fn invoices_create_draft(core: State<Core>, customer_id: Uuid) -> R<Invoice> {
+pub async fn invoices_create_draft(core: State<'_, Core>, customer_id: Uuid) -> R<Invoice> {
     core.invoices().create_draft(customer_id, today())
 }
 
 #[tauri::command]
-pub fn invoices_update_draft(core: State<Core>, id: Uuid, input: DraftInput) -> R<Invoice> {
+pub async fn invoices_update_draft(core: State<'_, Core>, id: Uuid, input: DraftInput) -> R<Invoice> {
     core.invoices().update_draft(id, input)
 }
 
 #[tauri::command]
-pub fn invoices_delete_draft(core: State<Core>, id: Uuid) -> R<()> {
+pub async fn invoices_delete_draft(core: State<'_, Core>, id: Uuid) -> R<()> {
     core.invoices().delete_draft(id)
 }
 
 #[tauri::command]
-pub fn invoices_duplicate(core: State<Core>, id: Uuid) -> R<Invoice> {
+pub async fn invoices_duplicate(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
     core.invoices().duplicate(id, today())
 }
 
@@ -114,7 +114,7 @@ pub async fn invoices_preview(core: State<'_, Core>, id: Uuid) -> R<Vec<String>>
 }
 
 #[tauri::command]
-pub fn invoices_issue_check(core: State<Core>, id: Uuid) -> R<IssueCheck> {
+pub async fn invoices_issue_check(core: State<'_, Core>, id: Uuid) -> R<IssueCheck> {
     core.invoices().issue_check(id, today())
 }
 
@@ -124,12 +124,12 @@ pub async fn invoices_issue(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
 }
 
 #[tauri::command]
-pub fn invoices_mark_paid(core: State<Core>, id: Uuid, paid_on: NaiveDate) -> R<Invoice> {
+pub async fn invoices_mark_paid(core: State<'_, Core>, id: Uuid, paid_on: NaiveDate) -> R<Invoice> {
     core.invoices().mark_paid(id, paid_on)
 }
 
 #[tauri::command]
-pub fn invoices_mark_unpaid(core: State<Core>, id: Uuid) -> R<Invoice> {
+pub async fn invoices_mark_unpaid(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
     core.invoices().mark_unpaid(id)
 }
 
@@ -139,7 +139,7 @@ pub async fn invoices_cancel(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
 }
 
 #[tauri::command]
-pub fn invoices_open_pdf(app: tauri::AppHandle, core: State<Core>, id: Uuid) -> R<()> {
+pub async fn invoices_open_pdf(app: tauri::AppHandle, core: State<'_, Core>, id: Uuid) -> R<()> {
     let inv = core.invoices().get(id)?;
     let file = inv.pdf_file.ok_or_else(|| CoreError::invalid("pdfFile", "Rechnung ist noch nicht gestellt"))?;
     app.opener()
@@ -148,21 +148,21 @@ pub fn invoices_open_pdf(app: tauri::AppHandle, core: State<Core>, id: Uuid) -> 
 }
 
 #[tauri::command]
-pub fn articles_list(core: State<Core>) -> R<Vec<Article>> {
+pub async fn articles_list(core: State<'_, Core>) -> R<Vec<Article>> {
     core.articles().list()
 }
 
 #[tauri::command]
-pub fn articles_create(core: State<Core>, input: ArticleInput) -> R<Article> {
+pub async fn articles_create(core: State<'_, Core>, input: ArticleInput) -> R<Article> {
     core.articles().create(input)
 }
 
 #[tauri::command]
-pub fn articles_update(core: State<Core>, id: Uuid, input: ArticleInput) -> R<Article> {
+pub async fn articles_update(core: State<'_, Core>, id: Uuid, input: ArticleInput) -> R<Article> {
     core.articles().update(id, input)
 }
 
 #[tauri::command]
-pub fn articles_delete(core: State<Core>, id: Uuid) -> R<()> {
+pub async fn articles_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
     core.articles().delete(id)
 }

@@ -64,3 +64,15 @@ test("customer dashboard shows the customer's invoices and money", async () => {
   await user.click(screen.getByRole("button", { name: "Bearbeiten" }))
   expect(await screen.findByRole("dialog", { name: "Kunde bearbeiten" })).toBeInTheDocument()
 })
+
+test("deleting a customer from the edit dialog asks first", async () => {
+  const api = start("#/customers")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("link", { name: "ACME GmbH" }))
+  await user.click(await screen.findByRole("button", { name: "Bearbeiten" }))
+  const dialog = await screen.findByRole("dialog", { name: "Kunde bearbeiten" })
+  await user.click(await within(dialog).findByRole("button", { name: "Kunde löschen" }))
+  const confirm = await screen.findByRole("alertdialog", { name: "Kunde löschen?" })
+  await user.click(within(confirm).getByRole("button", { name: "Löschen" }))
+  await vi.waitFor(async () => expect((await api.customersList()).map((c) => c.companyName)).not.toContain("ACME GmbH"))
+})

@@ -147,6 +147,28 @@ pub struct InvoiceSnapshot {
     pub totals: Totals,
     pub tax_note: Option<String>,
     pub currency: String,
+    #[serde(default)]
+    pub logo: Option<SnapshotLogo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotLogo {
+    pub format: String,
+    pub data_base64: String,
+}
+
+impl SnapshotLogo {
+    pub fn new(bytes: &[u8], format: &str) -> Self {
+        use base64::Engine;
+        SnapshotLogo { format: format.into(), data_base64: base64::engine::general_purpose::STANDARD.encode(bytes) }
+    }
+
+    pub fn bytes(&self) -> Vec<u8> {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(&self.data_base64).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

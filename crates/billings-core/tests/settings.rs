@@ -63,3 +63,16 @@ fn open_sets_wal() {
     let t = common::core();
     assert_eq!(t.core.journal_mode().unwrap(), "wal");
 }
+
+#[test]
+fn backup_to_writes_consistent_copy() {
+    let t = common::core();
+    t.core.customers().create(common::customer_input("ACME GmbH")).unwrap();
+    let target = t.dir.path().join("backups/copy.sqlite3");
+    t.core.backup_to(&target).unwrap();
+    let copy = billings_core::Core::open(&t.dir.path().join("restored")).unwrap();
+    drop(copy);
+    std::fs::copy(&target, t.dir.path().join("restored/billings.sqlite3")).unwrap();
+    let restored = billings_core::Core::open(&t.dir.path().join("restored")).unwrap();
+    assert_eq!(restored.customers().list(None).unwrap().len(), 1);
+}

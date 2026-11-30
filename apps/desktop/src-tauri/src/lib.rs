@@ -1,13 +1,49 @@
-#[tauri::command]
-fn app_version() -> &'static str {
-    billings_core::version()
-}
+mod backup;
+mod commands;
+
+use billings_core::Core;
+use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![app_version])
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let core = Core::open(&data_dir)?;
+            if let Err(e) = backup::daily(&core, chrono::Local::now().date_naive(), 14) {
+                eprintln!("Backup fehlgeschlagen: {e}");
+            }
+            app.manage(core);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::app_version,
+            commands::app_open_data_dir,
+            commands::settings_get,
+            commands::settings_save,
+            commands::settings_set_logo,
+            commands::sequence_get,
+            commands::sequence_set_next,
+            commands::customers_list,
+            commands::customers_get,
+            commands::customers_create,
+            commands::customers_update,
+            commands::customers_delete,
+            commands::invoices_list,
+            commands::invoices_get,
+            commands::invoices_create_draft,
+            commands::invoices_update_draft,
+            commands::invoices_delete_draft,
+            commands::invoices_duplicate,
+            commands::invoices_preview_pdf,
+            commands::invoices_issue_check,
+            commands::invoices_issue,
+            commands::invoices_mark_paid,
+            commands::invoices_mark_unpaid,
+            commands::invoices_cancel,
+            commands::invoices_open_pdf,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -35,6 +35,17 @@ impl Core {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    pub fn backup_to(&self, target: &Path) -> Result<()> {
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        if target.exists() {
+            std::fs::remove_file(target)?;
+        }
+        self.conn().execute("VACUUM INTO ?1", [target.to_string_lossy()])?;
+        Ok(())
+    }
+
     pub fn journal_mode(&self) -> Result<String> {
         Ok(self.conn().pragma_query_value(None, "journal_mode", |r| r.get(0))?)
     }

@@ -1,0 +1,149 @@
+use base64::Engine;
+use billings_core::Core;
+use billings_core::error::CoreError;
+use billings_core::model::customer::{Customer, CustomerInput};
+use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
+use billings_core::model::settings::{NumberSequence, Settings};
+use billings_core::services::issue::IssueCheck;
+use chrono::NaiveDate;
+use tauri::State;
+use tauri_plugin_opener::OpenerExt;
+use uuid::Uuid;
+
+type R<T> = Result<T, CoreError>;
+
+fn today() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+#[tauri::command]
+pub fn app_version() -> &'static str {
+    billings_core::version()
+}
+
+#[tauri::command]
+pub fn app_open_data_dir(app: tauri::AppHandle, core: State<Core>) -> R<()> {
+    app.opener()
+        .open_path(core.data_dir().to_string_lossy(), None::<&str>)
+        .map_err(|e| CoreError::Io(e.to_string()))
+}
+
+#[tauri::command]
+pub fn settings_get(core: State<Core>) -> R<Settings> {
+    core.settings().get()
+}
+
+#[tauri::command]
+pub fn settings_save(core: State<Core>, settings: Settings) -> R<Settings> {
+    core.settings().save(settings)
+}
+
+#[tauri::command]
+pub fn settings_set_logo(core: State<Core>, path: String) -> R<Settings> {
+    core.settings().set_logo(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub fn sequence_get(core: State<Core>) -> R<NumberSequence> {
+    core.settings().sequence()
+}
+
+#[tauri::command]
+pub fn sequence_set_next(core: State<Core>, next: u32) -> R<NumberSequence> {
+    core.settings().set_next_number(next)
+}
+
+#[tauri::command]
+pub fn customers_list(core: State<Core>, query: Option<String>) -> R<Vec<Customer>> {
+    core.customers().list(query)
+}
+
+#[tauri::command]
+pub fn customers_get(core: State<Core>, id: Uuid) -> R<Customer> {
+    core.customers().get(id)
+}
+
+#[tauri::command]
+pub fn customers_create(core: State<Core>, input: CustomerInput) -> R<Customer> {
+    core.customers().create(input)
+}
+
+#[tauri::command]
+pub fn customers_update(core: State<Core>, id: Uuid, input: CustomerInput) -> R<Customer> {
+    core.customers().update(id, input)
+}
+
+#[tauri::command]
+pub fn customers_delete(core: State<Core>, id: Uuid) -> R<()> {
+    core.customers().delete(id)
+}
+
+#[tauri::command]
+pub fn invoices_list(core: State<Core>, status: Option<InvoiceStatus>) -> R<Vec<InvoiceSummary>> {
+    core.invoices().list(status)
+}
+
+#[tauri::command]
+pub fn invoices_get(core: State<Core>, id: Uuid) -> R<Invoice> {
+    core.invoices().get(id)
+}
+
+#[tauri::command]
+pub fn invoices_create_draft(core: State<Core>, customer_id: Uuid) -> R<Invoice> {
+    core.invoices().create_draft(customer_id, today())
+}
+
+#[tauri::command]
+pub fn invoices_update_draft(core: State<Core>, id: Uuid, input: DraftInput) -> R<Invoice> {
+    core.invoices().update_draft(id, input)
+}
+
+#[tauri::command]
+pub fn invoices_delete_draft(core: State<Core>, id: Uuid) -> R<()> {
+    core.invoices().delete_draft(id)
+}
+
+#[tauri::command]
+pub fn invoices_duplicate(core: State<Core>, id: Uuid) -> R<Invoice> {
+    core.invoices().duplicate(id, today())
+}
+
+#[tauri::command]
+pub async fn invoices_preview_pdf(core: State<'_, Core>, id: Uuid) -> R<String> {
+    let pdf = core.invoices().preview_pdf(id)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(pdf))
+}
+
+#[tauri::command]
+pub fn invoices_issue_check(core: State<Core>, id: Uuid) -> R<IssueCheck> {
+    core.invoices().issue_check(id, today())
+}
+
+#[tauri::command]
+pub async fn invoices_issue(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
+    core.invoices().issue(id, today())
+}
+
+#[tauri::command]
+pub fn invoices_mark_paid(core: State<Core>, id: Uuid, paid_on: NaiveDate) -> R<Invoice> {
+    core.invoices().mark_paid(id, paid_on)
+}
+
+#[tauri::command]
+pub fn invoices_mark_unpaid(core: State<Core>, id: Uuid) -> R<Invoice> {
+    core.invoices().mark_unpaid(id)
+}
+
+#[tauri::command]
+pub async fn invoices_cancel(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
+    core.invoices().cancel(id, today())
+}
+
+#[tauri::command]
+pub fn invoices_open_pdf(app: tauri::AppHandle, core: State<Core>, id: Uuid) -> R<()> {
+    let inv = core.invoices().get(id)?;
+    let file = inv.pdf_file.ok_or_else(|| CoreError::invalid("pdfFile", "Rechnung ist noch nicht gestellt"))?;
+    app.opener()
+        .open_path(core.data_dir().join(file).to_string_lossy(), None::<&str>)
+        .map_err(|e| CoreError::Io(e.to_string()))
+}

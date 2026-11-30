@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onDestroy } from "svelte"
+  import { onDestroy, untrack } from "svelte"
+  import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/svelte/toast"
   import Sidebar from "./components/Sidebar.svelte"
+  import { toast } from "./lib/toast"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
   import Customers from "./routes/Customers.svelte"
@@ -12,7 +14,7 @@
   }
 
   const props: Props = $props()
-  setApi(props.api)
+  setApi(untrack(() => props.api))
   const router = createRouter()
   setRouter(router)
   onDestroy(() => router.destroy())
@@ -30,6 +32,16 @@
     {/if}
   </main>
 </div>
+
+<ToastRegion toaster={toast}>
+  <Toast>
+    <div data-slot="stack">
+      <ToastTitle />
+      <ToastDescription />
+    </div>
+    <ToastClose aria-label="Schließen" />
+  </Toast>
+</ToastRegion>
 
 <style>
   .shell {

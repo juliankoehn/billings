@@ -1,0 +1,48 @@
+import { render, screen, within } from "@testing-library/svelte"
+import userEvent from "@testing-library/user-event"
+import { tick } from "svelte"
+import App from "../App.svelte"
+import { createFakeApi } from "../lib/api/fake"
+
+async function open(api = createFakeApi({ nextNumber: 43 })) {
+  window.location.hash = "#/settings"
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: "Einstellungen" })
+  await screen.findByRole("textbox", { name: "Firmenname" })
+  return api
+}
+
+test("saves the tax number", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Steuer" }))
+  await user.type(screen.getByRole("textbox", { name: "Steuernummer" }), "215/5555/1234")
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  await tick()
+  const saved = api.calls.settingsSave.at(-1)![0] as { company: { taxNumber: string } }
+  expect(saved.company.taxNumber).toBe("215/5555/1234")
+})
+
+test("shows the next invoice number and rejects a pattern without sequence", async () => {
+  await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  expect(await screen.findByText("Nächste Nummer: 2026-0043")).toBeInTheDocument()
+  const format = screen.getByRole("textbox", { name: "Nummernformat" })
+  await user.clear(format)
+  await user.type(format, "{{YYYY}")
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const field = format.closest("[data-slot=field]") as HTMLElement
+  expect(await within(field).findByText("Laufnummer {NNNN} fehlt")).toBeInTheDocument()
+  expect(format).toHaveAttribute("aria-invalid", "true")
+})
+
+test("small business switch is saved", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Steuer" }))
+  await user.click(screen.getByRole("switch", { name: "Kleinunternehmer (§ 19 UStG)" }))
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const saved = api.calls.settingsSave.at(-1)![0] as { smallBusiness: boolean }
+  expect(saved.smallBusiness).toBe(true)
+})

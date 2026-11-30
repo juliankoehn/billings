@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { isDesktop, isMac } from "../lib/desktop"
   import { useRouter } from "../lib/router.svelte"
   import NewInvoiceDialog from "./NewInvoiceDialog.svelte"
+  import WindowControls from "./WindowControls.svelte"
 
   const router = useRouter()
   const items = [
@@ -11,14 +13,15 @@
   ]
 </script>
 
-<header class="band">
+<header class="band" data-tauri-drag-region data-frame={isDesktop ? (isMac ? "mac" : "custom") : undefined}>
   <a class="mark" href="#/invoices"><span class="r" aria-hidden="true">R</span>Billings</a>
   <nav aria-label="Hauptnavigation">
     {#each items as item (item.href)}
       <a href={item.href} aria-current={item.match.includes(router.route.name) ? "page" : undefined}>{item.label}</a>
     {/each}
   </nav>
-  <div class="cta"><NewInvoiceDialog /></div>
+  <div class="cta" data-tauri-drag-region><NewInvoiceDialog /></div>
+  {#if isDesktop && !isMac}<WindowControls />{/if}
 </header>
 
 <style>
@@ -33,6 +36,12 @@
     gap: 2.5rem;
     padding-inline: max(2.5rem, calc((100% - 1320px) / 2));
     border-bottom: 1.5px solid var(--ink);
+  }
+  .band[data-frame="custom"] {
+    padding-inline-end: 0;
+  }
+  .band[data-frame="mac"] {
+    padding-inline-start: max(5.5rem, calc((100% - 1320px) / 2));
   }
   .mark {
     display: flex;
@@ -80,7 +89,8 @@
     outline-offset: -4px;
   }
   .cta {
-    margin-left: auto;
+    flex: 1;
+    justify-content: flex-end;
     display: flex;
     align-items: center;
   }

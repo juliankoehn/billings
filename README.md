@@ -1,26 +1,113 @@
-# Billings
+<p align="center">
+  <img src="docs/banner.svg" alt="Billings" width="100%">
+</p>
 
-Lokale Rechnungssoftware für Freiberufler in Deutschland. Desktop-App (Tauri 2) für Linux, macOS und Windows. Alle Daten liegen in einer SQLite-Datei auf dem eigenen Rechner.
+<p align="center">
+  <a href="https://github.com/juliankoehn/billings/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/juliankoehn/billings/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/juliankoehn/billings/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/juliankoehn/billings?color=141414&labelColor=FFCC00&label=Release"></a>
+  <img alt="Plattformen" src="https://img.shields.io/badge/Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-141414?labelColor=FFCC00&label=Desktop">
+  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-141414?labelColor=FFCC00">
+  <img alt="Rust" src="https://img.shields.io/badge/Rust-Core-141414?labelColor=FFCC00">
+  <img alt="Svelte 5" src="https://img.shields.io/badge/Svelte-5-141414?labelColor=FFCC00">
+</p>
 
-- Rechnungen nach §14 UStG als PDF/A-3 (DIN 5008), unveränderbar nach dem Stellen (GoBD), Storno mit eigener Nummer
-- Kunden mit Dashboard, Produkte mit festen Preisen, Duplizieren mit fortgeschriebenem Leistungszeitraum
-- Regelbesteuerung, Kleinunternehmer (§19), Reverse Charge, Drittland
-- Mehrere Zahlungswege mit GiroCode (EPC-QR) und PayPal-QR
-- Automatische, signierte Updates über GitHub Releases (nicht in Containern/Kubernetes)
+<p align="center">
+  <b>Kein Abo. Keine Cloud. Keine Ausreden.</b><br>
+  Billings schreibt deine Rechnungen lokal, rechnet auf den Cent genau und sperrt jede gestellte Rechnung wie ein Einschreiben.
+</p>
+
+---
+
+<p align="center">
+  <img src="docs/screenshots/invoices.png" alt="Rechnungsübersicht mit offenen, überfälligen und bezahlten Beträgen" width="100%">
+</p>
+
+## Warum Billings?
+
+Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist der Gegenentwurf: eine schnelle Desktop-App, deren Daten in **einer SQLite-Datei auf deinem Rechner** liegen. Gebaut für deutsche Freiberufler und kleine Firmen, die Rechnungen schreiben wollen, statt Software zu verwalten.
+
+| | |
+|---|---|
+| 💶 **Geld zuerst** | Offene, überfällige und bezahlte Beträge auf einen Blick. Überfälliges bleibt rot, bis es bezahlt ist. |
+| 🔒 **Gestellt ist gestellt** | Mit „Rechnung stellen“ bekommt sie ihre Nummer, wird als PDF/A-3 archiviert und gesperrt. Korrekturen nur per Storno – GoBD-konform. |
+| 🔁 **Monatsrechnung in 3 Klicks** | Duplizieren schiebt den Leistungszeitraum automatisch einen Monat weiter. |
+| 🧾 **Steuer korrekt** | Steuersatz je Position, Rundung je Satz nach EN 16931. Regelbesteuerung, §19-Kleinunternehmer, Reverse Charge und Drittland mit passenden Hinweisen. |
+| 📱 **Zahlen per Scan** | GiroCode (EPC-QR) und PayPal-QR direkt auf der Rechnung – Betrag, IBAN und Verwendungszweck sind vorausgefüllt. |
+| 🔄 **Aktualisiert sich selbst** | Signierte Updates über GitHub Releases. In Containern und Kubernetes bleibt der Updater aus. |
+
+## Ein Blick hinein
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/editor.png" alt="Rechnungseditor mit Produkten, Summen und Zahlungswegen"></td>
+    <td width="50%"><img src="docs/screenshots/customer.png" alt="Kunden-Dashboard mit Kennzahlen und Rechnungen"></td>
+  </tr>
+  <tr>
+    <td><b>Rechnungseditor</b><br>Produkte per Klick, deutsche Zahleneingabe (<code>1,5</code>, <code>1.234,50</code>), Autosave und Live-Vorschau.</td>
+    <td><b>Kunden-Dashboard</b><br>Offen, überfällig, Umsatz im Jahr – und „Letzte duplizieren“ für die Monatsrechnung.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/invoice-pdf.png" alt="Rechnung als PDF nach DIN 5008 mit GiroCode und PayPal-QR"></td>
+    <td><img src="docs/screenshots/products.png" alt="Produkte mit festen Preisen und Steuersätzen"></td>
+  </tr>
+  <tr>
+    <td><b>Das PDF</b><br>DIN 5008 Form B für Fensterumschläge, PDF/A-3b, alle Pflichtangaben nach §14 UStG.</td>
+    <td><b>Produkte</b><br>Stundensatz, Beirat, Hosting: einmal anlegen, mit festem Preis und Steuersatz.</td>
+  </tr>
+</table>
+
+## Funktionen
+
+- **Rechnungen**: Entwurf → gestellt → bezahlt (mit Zahlungsdatum) · Storno mit eigener Nummer, beide Dokumente verknüpft · lückenloser, frei formatierbarer Nummernkreis (`{YYYY}-{NNNN}`, optional jährlicher Neustart)
+- **Kunden**: GmbH, Freiberufler, Privat · automatische Kundennummern (`K-{NNNN}`) · eigenes Zahlungsziel, eigene Zahlungswege, Leitweg-ID für Behörden
+- **Zahlungswege**: beliebig viele Bankkonten und PayPal · pro Weg „standardmäßig auf der Rechnung“ · pro Kunde und pro Rechnung übersteuerbar
+- **Sicherheit der Daten**: tägliche Backups der Datenbank (14 Tage) · PDFs werden vor dem Festschreiben auf die Platte synchronisiert · Snapshot jeder Rechnung inkl. Logo – spätere Änderungen an Kunde oder Firma ändern nichts mehr
+- **Bedienung**: eigene Fensterleiste, Tastatur-freundlich, ruhige Übergänge (respektiert „Bewegung reduzieren“)
+
+## Installation
+
+Lade die passende Datei aus dem [neuesten Release](https://github.com/juliankoehn/billings/releases/latest):
+
+| System | Paket |
+|---|---|
+| Linux | `.AppImage` oder `.deb` |
+| macOS (Apple Silicon & Intel) | `.dmg` |
+| Windows | `.msi` oder `-setup.exe` |
+
+Danach hält sich Billings selbst aktuell. Wer das nicht möchte: `BILLINGS_NO_UPDATE=1` setzen.
 
 ## Entwicklung
 
 ```bash
 pnpm install
-pnpm dev            # Desktop-App mit Hot Reload
-cargo test --workspace
-pnpm --filter ui test
+pnpm dev                    # Desktop-App mit Hot Reload
+cargo test --workspace      # Fachlogik, PDF, Nummernkreis, Storno …
+pnpm --filter ui test       # Oberfläche
 ```
 
-Struktur: `crates/billings-core` (Fachlogik), `apps/desktop` (Tauri-Hülle), `ui` (Svelte 5 + ui-sdk). Design: `docs/superpowers/specs/2026-11-30-billings-design.md`.
+Unter Linux werden die WebKitGTK-Pakete benötigt (`libwebkit2gtk-4.1-dev`, `librsvg2-dev`, …), siehe [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+```
+crates/billings-core   Fachlogik: Berechnung, Nummernkreis, SQLite, PDF (Typst), GiroCode
+apps/desktop           Tauri-Hülle: übersetzt nur Befehle in Core-Aufrufe
+ui                     Svelte 5 + ui-sdk, eine Oberfläche für Desktop und (später) Web
+```
+
+Die Fachlogik kennt weder Tauri noch HTTP. Dieselbe Service-API trägt später auch eine Web-Variante und einen MCP-Server, damit sich Billings von Claude & Co. bedienen lässt.
 
 ## Releases
 
-Commits folgen Conventional Commits. Release Please pflegt einen Release-PR; nach dem Merge baut die Pipeline Linux-, macOS- und Windows-Pakete und veröffentlicht sie samt `latest.json` für den Updater.
+Commits folgen [Conventional Commits](https://www.conventionalcommits.org/). [Release Please](https://github.com/googleapis/release-please) pflegt einen Release-PR; nach dem Merge baut die Pipeline Linux-, macOS- und Windows-Pakete, signiert sie und veröffentlicht `latest.json` für den Updater. Dependabot hält Abhängigkeiten aktuell, Patch- und Minor-Updates werden nach grüner CI automatisch gemergt.
 
-Benötigte Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (leer erlaubt), optional `RELEASE_PLEASE_TOKEN` (damit CI auf Release-PRs läuft).
+Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` und `RELEASE_PLEASE_TOKEN` (damit die CI auch auf Release-PRs läuft).
+
+## Fahrplan
+
+- [ ] E-Rechnung: ZUGFeRD (EN 16931) im PDF/A-3 und XRechnung-Export
+- [ ] Wiederkehrende Rechnungen als automatische Entwürfe
+- [ ] Sync zwischen Rechnern über S3-kompatiblen Speicher
+- [ ] Web-Variante und MCP-Server
+
+---
+
+<p align="center"><sub>Gebaut mit Rust, Tauri, Typst und Svelte. Screenshots und PDF zeigen Beispieldaten.</sub></p>

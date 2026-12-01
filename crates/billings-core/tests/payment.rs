@@ -219,6 +219,20 @@ fn issuing_requires_a_payment_method() {
 #[ignore]
 fn write_payment_sample() {
     let (t, ..) = setup_with_methods();
+    let mut s = t.core.settings().get().unwrap();
+    s.company.name = "Beispiel Software GmbH".into();
+    s.company.managing_directors = "Erika Mustermann".into();
+    s.company.register_court = "Amtsgericht Köln".into();
+    s.company.register_number = "HRB 123456".into();
+    s.company.vat_id = "DE123456789".into();
+    s.company.email = "rechnung@example.com".into();
+    for m in &mut s.payment_methods {
+        m.account_holder = "Beispiel Software GmbH".into();
+        if m.paypal_me == "juliankoehn" {
+            m.paypal_me = "beispiel".into();
+        }
+    }
+    t.core.settings().save(s).unwrap();
     let c = t
         .core
         .customers()

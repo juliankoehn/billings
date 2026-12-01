@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.1.3](https://github.com/juliankoehn/billings/compare/v0.1.2...v0.1.3) (2026-12-01)
+
+
+### Features
+
+* **core:** design preview with sample invoice ([d0c11d3](https://github.com/juliankoehn/billings/commit/d0c11d343ee9e78253ea9a44bcf716915be2f616))
+* **core:** freeze design and letterhead in issued invoices ([f67749b](https://github.com/juliankoehn/billings/commit/f67749b429574eb883d6216130a213649d43b82d))
+* **core:** invoice design model and validation ([d3010b3](https://github.com/juliankoehn/billings/commit/d3010b3222ae0d260183c7d98e913064c097d8d5))
+* **core:** letterhead upload with PDF/A-safe conversion ([efcc085](https://github.com/juliankoehn/billings/commit/efcc085ada4da5912f0f00d3fb831cd4e9da1382))
+* expose design commands ([e684e9d](https://github.com/juliankoehn/billings/commit/e684e9d00e382e6f73011836b38781c9303edcae))
+* **pdf:** four invoice layouts with fonts, colors and table styles ([c3bfc19](https://github.com/juliankoehn/billings/commit/c3bfc19f2578076ca2453766bd6b42b0fbcff960))
+* **ui:** design tab with templates, controls and live preview ([cf274f7](https://github.com/juliankoehn/billings/commit/cf274f7a15f7f05c13ff456eaba9180d4b036647))
+
+
+### Bug Fixes
+
+* keep legacy layout for default design, protect letterhead from stale saves, harden uploads ([ea6a38d](https://github.com/juliankoehn/billings/commit/ea6a38dc6546cafb69a135af90d0a05ae9d16bb0))
+
 ## [0.1.2](https://github.com/juliankoehn/billings/compare/v0.1.1...v0.1.2) (2026-12-01)
 
 

@@ -100,7 +100,7 @@ fn validate_payment_methods(methods: &[PaymentMethod]) -> Result<()> {
     }
 }
 
-fn validate_design(d: &crate::model::design::InvoiceDesign) -> Result<()> {
+pub(crate) fn validate_design(d: &crate::model::design::InvoiceDesign) -> Result<()> {
     let mut issues = Vec::new();
     if !crate::model::design::is_hex_color(&d.accent) {
         issues.push(ValidationIssue::new(

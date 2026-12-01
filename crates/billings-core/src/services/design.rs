@@ -1,9 +1,10 @@
 use super::Core;
 use crate::error::{CoreError, Result};
-use crate::model::design::{AssetRef, LetterheadSlot};
+use crate::model::design::{AssetRef, InvoiceDesign, LetterheadSlot};
 use crate::model::settings::Settings;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 const MAX_LETTERHEAD_BYTES: u64 = 10 * 1024 * 1024;
 
@@ -93,5 +94,142 @@ impl DesignService<'_> {
             LetterheadSlot::Following => s.design.letterhead_following = None,
         }
         self.core.settings().save(s)
+    }
+}
+
+impl DesignService<'_> {
+    /// Beispielrechnung mit echten Firmendaten und dem übergebenen (ungespeicherten) Design.
+    fn sample_snapshot(
+        &self,
+        design: &InvoiceDesign,
+    ) -> Result<(
+        crate::model::invoice::InvoiceSnapshot,
+        Option<(Vec<u8>, String)>,
+    )> {
+        use crate::model::customer::{Customer, EInvoiceFormat};
+        use crate::model::invoice::{Invoice, InvoiceKind, InvoiceStatus, Line, ServiceTime};
+        use crate::tax::TaxMode;
+        use rust_decimal_macros::dec;
+
+        crate::services::settings::validate_design(design)?;
+        let mut settings = self.core.settings().get()?;
+        settings.design = design.clone();
+
+        let now = crate::model::now();
+        let today = chrono::Local::now().date_naive();
+        let customer = Customer {
+            id: Uuid::nil(),
+            customer_number: "K-0001".into(),
+            company_name: "Muster GmbH".into(),
+            contact_name: String::new(),
+            street: "Musterstraße 1".into(),
+            postal_code: "50667".into(),
+            city: "Köln".into(),
+            country: "DE".into(),
+            email: String::new(),
+            vat_id: String::new(),
+            leitweg_id: String::new(),
+            note: String::new(),
+            tax_mode: TaxMode::Domestic,
+            payment_days: None,
+            payment_method_ids: None,
+            e_invoice_format: EInvoiceFormat::default(),
+            created_at: now,
+            updated_at: now,
+        };
+        let line = |position: u32, title: &str, description: &str, qty, unit: &str, price| Line {
+            id: Uuid::nil(),
+            position,
+            article_id: None,
+            title: title.into(),
+            description: description.into(),
+            quantity: qty,
+            unit_code: unit.into(),
+            unit_price: price,
+            tax_rate: dec!(19),
+            net: crate::money::round2(qty * price),
+        };
+        let lines = vec![
+            line(
+                1,
+                "Beratung Softwarearchitektur",
+                "Workshop und Konzeptpapier",
+                dec!(8),
+                "HUR",
+                dec!(180),
+            ),
+            line(
+                2,
+                "Entwicklung Schnittstelle",
+                "",
+                dec!(12),
+                "HUR",
+                dec!(180),
+            ),
+            line(3, "Beirat", "", dec!(1), "MON", dec!(1500)),
+        ];
+        let totals = crate::calc::compute_totals(
+            &crate::services::invoice::calc_inputs(&lines),
+            TaxMode::Domestic,
+            settings.small_business,
+        );
+        let payment_days = settings.default_payment_days;
+        let inv = Invoice {
+            id: Uuid::nil(),
+            status: InvoiceStatus::Draft,
+            kind: InvoiceKind::Invoice,
+            number: None,
+            cancels_id: None,
+            cancelled_by_id: None,
+            customer_id: customer.id,
+            invoice_date: today,
+            service_time: ServiceTime::Date { date: today },
+            payment_days,
+            due_date: today + chrono::Days::new(payment_days.into()),
+            buyer_reference: String::new(),
+            order_reference: String::new(),
+            intro_text: settings.intro_text.clone(),
+            closing_text: settings.closing_text.clone(),
+            lines,
+            totals,
+            payment_method_ids: settings
+                .payment_methods
+                .iter()
+                .filter(|m| m.default_on)
+                .map(|m| m.id)
+                .collect(),
+            customer_name: customer.display_name(),
+            snapshot: None,
+            pdf_file: None,
+            pdf_sha256: None,
+            xml_file: None,
+            issued_at: None,
+            paid_on: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "2026-0001", None);
+        snap.e_invoice = None;
+        crate::services::invoice::attach_design(self.core, &settings, &mut snap);
+        let logo = crate::services::invoice::load_logo(self.core, &settings);
+        Ok((snap, logo))
+    }
+
+    pub fn preview(&self, design: &InvoiceDesign) -> Result<Vec<String>> {
+        let (snap, logo) = self.sample_snapshot(design)?;
+        crate::pdf::render_svg(
+            &snap,
+            logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())),
+            false,
+        )
+    }
+
+    pub fn preview_pdf(&self, design: &InvoiceDesign) -> Result<Vec<u8>> {
+        let (snap, logo) = self.sample_snapshot(design)?;
+        crate::pdf::render_pdf(
+            &snap,
+            logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())),
+            false,
+        )
     }
 }

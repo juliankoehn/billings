@@ -114,3 +114,74 @@ fn header_footer_off_requires_letterhead() {
     let saved = t.core.settings().save(s).unwrap();
     assert!(!saved.design.show_footer);
 }
+
+fn named_core() -> common::TestCore {
+    let t = common::core();
+    let mut s = t.core.settings().get().unwrap();
+    s.company.name = "Julian Köhn Software".into();
+    t.core.settings().save(s).unwrap();
+    t
+}
+
+#[test]
+fn preview_uses_unsaved_design() {
+    let t = named_core();
+    let before = t.core.settings().get().unwrap();
+    let classic = t.core.design().preview(&InvoiceDesign::default()).unwrap();
+    let modern = t
+        .core
+        .design()
+        .preview(&InvoiceDesign {
+            layout: Layout::Modern,
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(!classic.is_empty());
+    assert_ne!(classic, modern);
+    assert_eq!(t.core.settings().get().unwrap(), before);
+}
+
+#[test]
+fn preview_has_no_draft_watermark() {
+    let t = named_core();
+    let pages = t.core.design().preview(&InvoiceDesign::default()).unwrap();
+    assert!(!pages[0].contains("ENTWURF"));
+}
+
+#[test]
+fn preview_shows_company_name_and_sample_lines() {
+    let t = named_core();
+    // Typst-SVG enthält Text als Glyphen; die Beispielnummer steht im Dokumenttitel.
+    let pages = t.core.design().preview(&InvoiceDesign::default()).unwrap();
+    assert!(pages[0].starts_with("<svg"));
+    let pdf = t
+        .core
+        .design()
+        .preview_pdf(&InvoiceDesign::default())
+        .unwrap();
+    let text = pdf_extract::extract_text_from_mem(&pdf).unwrap();
+    for needle in [
+        "Julian Köhn Software",
+        "Muster GmbH",
+        "2026-0001",
+        "Beratung Softwarearchitektur",
+        "Workshop und Konzeptpapier",
+        "Entwicklung Schnittstelle",
+        "Beirat",
+    ] {
+        assert!(text.contains(needle), "{needle} missing");
+    }
+}
+
+#[test]
+fn preview_rejects_invalid_design() {
+    let t = named_core();
+    let bad = InvoiceDesign {
+        accent: "blau".into(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        t.core.design().preview(&bad),
+        Err(CoreError::Validation(_))
+    ));
+}

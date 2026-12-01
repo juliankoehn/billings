@@ -245,4 +245,6 @@ pub struct InvoiceSummary {
     pub gross_total: Decimal,
     pub due_date: NaiveDate,
     pub paid_on: Option<NaiveDate>,
+    pub related_id: Option<Uuid>,
+    pub related_number: Option<String>,
 }

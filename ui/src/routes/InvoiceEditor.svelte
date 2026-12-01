@@ -24,7 +24,7 @@
   import RLabel from "../components/RLabel.svelte"
   import StatusBadge from "../components/StatusBadge.svelte"
   import TextField from "../components/TextField.svelte"
-  import { useApi } from "../lib/api/client"
+  import { toApiError, useApi } from "../lib/api/client"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { DraftInput } from "../lib/api/generated/DraftInput"
@@ -57,6 +57,7 @@
   const errors = createErrors()
 
   let invoice = $state<Invoice | null>(null)
+  let related = $state<Invoice | null>(null)
   let customers = $state<Customer[]>([])
   let products = $state<Article[]>([])
   let settings = $state<Settings | null>(null)
@@ -96,6 +97,9 @@
 
   function load(inv: Invoice) {
     invoice = inv
+    const relatedId = inv.cancelledById ?? inv.cancelsId
+    if (relatedId) api.invoicesGet(relatedId).then((r) => (related = r))
+    else related = null
     customerId = inv.customerId
     invoiceDate = inv.invoiceDate
     if (inv.serviceTime.type === "period") {
@@ -279,6 +283,14 @@
     if (returnValue === "today") issue(true)
   }
 
+  async function openPdf(invoiceId: string) {
+    try {
+      await api.invoicesOpenPdf(invoiceId)
+    } catch (e) {
+      toast("PDF konnte nicht geöffnet werden", { description: toApiError(e).message })
+    }
+  }
+
   async function duplicate() {
     if (!readOnly && !(await flush())) {
       toast("Bitte zuerst die markierten Eingaben korrigieren")
@@ -342,7 +354,7 @@
     </div>
     <div class="actions">
       {#if readOnly}
-        <Button onclick={() => api.invoicesOpenPdf(id)}>PDF öffnen</Button>
+        <Button onclick={() => openPdf(id)}>PDF öffnen</Button>
         {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
         {#if invoice.kind === "invoice" && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}
         {#if invoice.status === "paid"}<Button onclick={markUnpaid}>Zahlung zurücknehmen</Button>{/if}
@@ -368,6 +380,24 @@
   </header>
 
   {#if invoice.paidOn}<p class="muted">Bezahlt am {formatDate(invoice.paidOn)}</p>{/if}
+
+  {#if related && invoice.status === "cancelled"}
+    <div class="linked" role="note">
+      <a href={`#/invoices/${related.id}`}>
+        <RLabel number={related.number} />
+        <span>Storniert durch Stornorechnung {related.number} vom {formatDate(related.invoiceDate)}</span>
+      </a>
+      <Button onclick={() => openPdf(related!.id)}>Storno-PDF öffnen</Button>
+    </div>
+  {:else if related && invoice.kind === "cancellation"}
+    <div class="linked" role="note">
+      <a href={`#/invoices/${related.id}`}>
+        <RLabel number={related.number} cancelled />
+        <span>Storno zu Rechnung {related.number} vom {formatDate(related.invoiceDate)}</span>
+      </a>
+      <Button onclick={() => openPdf(related!.id)}>Original-PDF öffnen</Button>
+    </div>
+  {/if}
 
   <div class="layout">
     <form class="editor" onsubmit={(e) => e.preventDefault()}>
@@ -591,6 +621,27 @@
 {/if}
 
 <style>
+  .linked {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    border: var(--frame);
+    background: var(--paper);
+    padding: 0.75rem 1rem;
+    margin-bottom: 1.25rem;
+  }
+  .linked a {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .linked a:hover span {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
   .title {
     display: flex;
     align-items: center;

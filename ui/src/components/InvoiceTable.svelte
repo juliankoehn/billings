@@ -57,7 +57,10 @@
           break
         }
         case "pdf":
-          await api.invoicesOpenPdf(inv.id)
+          await api.invoicesOpenPdf(inv.id).catch((e) => toast("PDF konnte nicht geöffnet werden", { description: toApiError(e).message }))
+          break
+        case "related":
+          if (inv.relatedId) router.navigate(`#/invoices/${inv.relatedId}`)
           break
         case "paid":
           paidTarget = inv
@@ -107,7 +110,13 @@
             <RLabel number={inv.number} overdue={isOverdue(inv, today)} cancelled={inv.status === "cancelled"} />
           </a>
         </td>
-        {#if !hideCustomer}<td>{inv.customerName}{#if inv.kind === "cancellation"}<span class="muted">{" · Storno"}</span>{/if}</td>{/if}
+        {#if !hideCustomer}
+          <td>
+            {inv.customerName}
+            {#if inv.kind === "cancellation" && inv.relatedNumber}<span class="muted">{` · Storno zu ${inv.relatedNumber}`}</span>
+            {:else if inv.status === "cancelled" && inv.relatedNumber}<span class="muted">{` · storniert durch ${inv.relatedNumber}`}</span>{/if}
+          </td>
+        {/if}
         <td>{formatDate(inv.invoiceDate)}</td>
         <td>{inv.status === "paid" && inv.paidOn ? `bez. ${formatDate(inv.paidOn)}` : inv.status === "draft" ? "—" : formatDate(inv.dueDate)}</td>
         <td class="num amount-cell">{formatMoney(inv.grossTotal)}</td>
@@ -119,6 +128,7 @@
               <MenuItem value="open">Öffnen</MenuItem>
               {#if inv.kind === "invoice"}<MenuItem value="duplicate">Duplizieren</MenuItem>{/if}
               {#if inv.status !== "draft"}<MenuItem value="pdf">PDF öffnen</MenuItem>{/if}
+              {#if inv.relatedId}<MenuItem value="related">{inv.kind === "cancellation" ? "Zur Originalrechnung" : "Zur Stornorechnung"}</MenuItem>{/if}
               {#if inv.kind === "invoice" && inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
               {#if inv.kind === "invoice" && (inv.status === "issued" || inv.status === "paid")}<MenuItem value="cancel">Stornieren</MenuItem>{/if}
             </MenuContent>

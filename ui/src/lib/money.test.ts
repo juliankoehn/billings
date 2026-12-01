@@ -10,7 +10,7 @@ test("sums decimal strings exactly", () => {
 import { overview } from "./invoices"
 
 test("cancellation invoices never count as open or overdue", () => {
-  const base = { customerId: "c", customerName: "ACME", invoiceDate: "2026-11-01", paidOn: null }
+  const base = { customerId: "c", customerName: "ACME", invoiceDate: "2026-11-01", paidOn: null, relatedId: null, relatedNumber: null }
   const o = overview(
     [
       { ...base, id: "1", status: "cancelled", kind: "invoice", number: "2026-0001", grossTotal: "1190.00", dueDate: "2026-11-15" },

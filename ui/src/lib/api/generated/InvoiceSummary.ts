@@ -2,4 +2,4 @@
 import type { InvoiceKind } from "./InvoiceKind";
 import type { InvoiceStatus } from "./InvoiceStatus";
 
-export type InvoiceSummary = { id: string, customerId: string, status: InvoiceStatus, kind: InvoiceKind, number: string | null, customerName: string, invoiceDate: string, grossTotal: string, dueDate: string, paidOn: string | null, };
+export type InvoiceSummary = { id: string, customerId: string, status: InvoiceStatus, kind: InvoiceKind, number: string | null, customerName: string, invoiceDate: string, grossTotal: string, dueDate: string, paidOn: string | null, relatedId: string | null, relatedNumber: string | null, };

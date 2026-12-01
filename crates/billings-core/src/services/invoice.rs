@@ -351,7 +351,14 @@ impl InvoiceService<'_> {
             if status.is_some_and(|s| s != inv.status) {
                 continue;
             }
+            let related_id = inv.cancelled_by_id.or(inv.cancels_id);
+            let related_number = match related_id {
+                Some(rid) => load_invoice(&conn, rid)?.number,
+                None => None,
+            };
             out.push(InvoiceSummary {
+                related_id,
+                related_number,
                 id: inv.id,
                 customer_id: inv.customer_id,
                 status: inv.status,

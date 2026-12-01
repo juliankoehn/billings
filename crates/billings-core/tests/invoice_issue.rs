@@ -457,3 +457,18 @@ fn issued_preview_uses_logo_from_issue_time() {
         "logo missing from issued preview"
     );
 }
+
+#[test]
+fn list_links_invoice_and_cancellation() {
+    let t = setup();
+    let id = draft(&t, d(2026, 12, 1));
+    t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+    let storno = t.core.invoices().cancel(id, d(2026, 12, 2)).unwrap();
+    let list = t.core.invoices().list(None).unwrap();
+    let orig = list.iter().find(|i| i.id == id).unwrap();
+    let st = list.iter().find(|i| i.id == storno.id).unwrap();
+    assert_eq!(orig.related_id, Some(storno.id));
+    assert_eq!(orig.related_number.as_deref(), Some("2026-0044"));
+    assert_eq!(st.related_id, Some(id));
+    assert_eq!(st.related_number.as_deref(), Some("2026-0043"));
+}

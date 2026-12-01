@@ -179,3 +179,23 @@ async function openDraftWithLines() {
   await screen.findByDisplayValue("Zwei")
   return { api, draft }
 }
+
+test("cancelling links invoice and cancellation both ways", async () => {
+  const { api } = await openDraft(complete)
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Jetzt stellen" }))
+  await screen.findByRole("heading", { level: 1, name: "Rechnung 2026-0043" })
+  await user.click(screen.getByRole("button", { name: "Stornieren" }))
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Stornieren" }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Stornorechnung 2026-0044" })).toBeInTheDocument()
+  await user.click(screen.getByRole("link", { name: /Storno zu Rechnung 2026-0043/ }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Rechnung 2026-0043" })).toBeInTheDocument()
+  expect(screen.getByRole("link", { name: /Storniert durch Stornorechnung 2026-0044/ })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Storno-PDF öffnen" }))
+  expect(api.calls.invoicesOpenPdf.at(-1)![0]).not.toBe(api.calls.invoicesIssue[0][0])
+  window.location.hash = "#/invoices"
+  const table = await screen.findByRole("table", { name: "Rechnungen" })
+  expect(await within(table).findByText(/storniert durch 2026-0044/)).toBeInTheDocument()
+})

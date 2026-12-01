@@ -202,6 +202,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         .map(refresh)
         .filter((i) => !status || i.status === status)
         .map((i) => ({
+          relatedId: i.cancelledById ?? i.cancelsId,
+          relatedNumber: invoices.get(i.cancelledById ?? i.cancelsId ?? "")?.number ?? null,
           id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
           invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
         }))
@@ -297,8 +299,25 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesCancel(invoiceId) {
       track("invoicesCancel", [invoiceId])
       const inv = get(invoiceId)
+      const storno: Invoice = {
+        ...structuredClone(inv),
+        id: id(),
+        kind: "cancellation",
+        status: "issued",
+        number: `2026-${String(sequence.nextNumber).padStart(4, "0")}`,
+        cancelsId: inv.id,
+        cancelledById: null,
+        paymentDays: 0,
+        paidOn: null,
+        lines: inv.lines.map((l) => ({ ...l, quantity: String(-Number(l.quantity)), net: String(-Number(l.net)) })),
+        totals: { ...inv.totals, netTotal: String(-Number(inv.totals.netTotal)), taxTotal: String(-Number(inv.totals.taxTotal)), grossTotal: String(-Number(inv.totals.grossTotal)) },
+      }
+      storno.pdfFile = `invoices/2026/${storno.number}.pdf`
+      sequence = { ...sequence, nextNumber: sequence.nextNumber + 1 }
+      invoices.set(storno.id, storno)
       inv.status = "cancelled"
-      return structuredClone(inv)
+      inv.cancelledById = storno.id
+      return structuredClone(storno)
     },
     async invoicesOpenPdf(invoiceId) {
       track("invoicesOpenPdf", [invoiceId])

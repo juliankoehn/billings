@@ -154,7 +154,7 @@ fn third_country_omits_vat_ids() {
         xml.contains("<ram:SellerTradeParty><ram:ID>215/5555/1234</ram:ID>"),
         "BR-CO-26 needs a seller id"
     );
-    assert!(xml.contains("<ram:CategoryCode>O</ram:CategoryCode><ram:RateApplicablePercent>0</ram:RateApplicablePercent>"), "BR-DE-14");
+    assert!(xml.contains("<ram:CategoryCode>O</ram:CategoryCode><ram:ExemptionReasonCode>VATEX-EU-O</ram:ExemptionReasonCode><ram:RateApplicablePercent>0</ram:RateApplicablePercent>"), "BR-DE-14");
 }
 
 #[test]

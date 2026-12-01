@@ -22,6 +22,14 @@ export function createTauriApi(): BillingsApi {
       const path = await open({ multiple: false, filters: [{ name: "Logo", extensions: ["png", "jpg", "jpeg", "svg"] }] })
       return typeof path === "string" ? path : null
     },
+    settingsClearLogo: () => call("settings_clear_logo"),
+    designPreview: (design) => call("design_preview", { design }),
+    designSetLetterhead: (slot, path) => call("design_set_letterhead", { slot, path }),
+    designClearLetterhead: (slot) => call("design_clear_letterhead", { slot }),
+    pickLetterheadFile: async () => {
+      const path = await open({ multiple: false, filters: [{ name: "Briefpapier", extensions: ["pdf", "png", "jpg", "jpeg"] }] })
+      return typeof path === "string" ? path : null
+    },
     sequenceGet: () => call("sequence_get"),
     sequenceSetNext: (next) => call("sequence_set_next", { next }),
     customersList: (query) => call("customers_list", { query: query ?? null }),

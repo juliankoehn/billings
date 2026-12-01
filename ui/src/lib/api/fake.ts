@@ -43,6 +43,18 @@ export function defaultSettings(): Settings {
     nextCustomerNumber: 1,
     paymentMethods: [],
     zugferd: true,
+    design: {
+      layout: "classic",
+      accent: "#1e4078",
+      font: "sourceSans3",
+      logoPosition: "right",
+      logoHeightMm: 20,
+      tableStyle: "lines",
+      showHeader: true,
+      showFooter: true,
+      letterheadFirst: null,
+      letterheadFollowing: null,
+    },
   }
 }
 
@@ -169,8 +181,44 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       track("settingsSave", [s])
       if (!/\{N+\}/.test(s.numberFormat))
         throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "numberFormat", message: "Laufnummer {NNNN} fehlt" }] })
+      const d = s.design
+      const issues = []
+      if (!/^#[0-9a-fA-F]{6}$/.test(d.accent)) issues.push({ field: "design.accent", message: "Farbe als Hexwert angeben, z. B. #1e4078" })
+      if (d.logoHeightMm < 10 || d.logoHeightMm > 35) issues.push({ field: "design.logoHeightMm", message: "Logo-Höhe zwischen 10 und 35 mm" })
+      if (!d.letterheadFirst && !d.showHeader)
+        issues.push({ field: "design.showHeader", message: "Kopfbereich kann nur mit eigenem Briefpapier ausgeblendet werden" })
+      if (!d.letterheadFirst && !d.showFooter)
+        issues.push({ field: "design.showFooter", message: "Fußzeile kann nur mit eigenem Briefpapier ausgeblendet werden" })
+      if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
       settings = structuredClone(s)
       return structuredClone(settings)
+    },
+    async settingsClearLogo() {
+      settings.logoFile = null
+      return structuredClone(settings)
+    },
+    async designPreview(design) {
+      track("designPreview", [design])
+      // Testdouble: die echte Vorschau rendert billings-core; hier nur ein markiertes SVG.
+      return [`<svg xmlns="http://www.w3.org/2000/svg" data-layout="${design.layout}" data-accent="${design.accent}" data-font="${design.font}" viewBox="0 0 595 842"><rect width="595" height="842" fill="white"/></svg>`]
+    },
+    async designSetLetterhead(slot, path) {
+      track("designSetLetterhead", [slot, path])
+      const ref = { sha256: "fake", format: "png" }
+      if (slot === "first") settings.design.letterheadFirst = ref
+      else settings.design.letterheadFollowing = ref
+      return structuredClone(settings)
+    },
+    async designClearLetterhead(slot) {
+      if (slot === "first") {
+        settings.design.letterheadFirst = null
+        settings.design.showHeader = true
+        settings.design.showFooter = true
+      } else settings.design.letterheadFollowing = null
+      return structuredClone(settings)
+    },
+    async pickLetterheadFile() {
+      return "/tmp/briefpapier.pdf"
     },
     async settingsSetLogo(path) {
       settings.logoFile = `logo.${path.split(".").pop()}`

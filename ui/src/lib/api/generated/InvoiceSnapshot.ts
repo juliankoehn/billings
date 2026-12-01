@@ -7,6 +7,7 @@ import type { InvoiceDesign } from "./InvoiceDesign";
 import type { InvoiceKind } from "./InvoiceKind";
 import type { Line } from "./Line";
 import type { ServiceTime } from "./ServiceTime";
+import type { SnapshotLetterheads } from "./SnapshotLetterheads";
 import type { SnapshotLogo } from "./SnapshotLogo";
 import type { SnapshotPayment } from "./SnapshotPayment";
 import type { Totals } from "./Totals";
@@ -15,4 +16,8 @@ export type InvoiceSnapshot = { seller: Company, bank: BankAccount, smallBusines
 /**
  * Beim Stellen eingefrorenes Rechnungsdesign; fehlt bei alten Rechnungen (= Standard).
  */
-design: InvoiceDesign | null, payments: Array<SnapshotPayment>, eInvoice: EInvoiceFormat | null, };
+design: InvoiceDesign | null, 
+/**
+ * Beim Stellen eingebettetes Briefpapier (konvertierte Bytes), unabhängig von Dateien im Datenordner.
+ */
+letterheads: SnapshotLetterheads | null, payments: Array<SnapshotPayment>, eInvoice: EInvoiceFormat | null, };

@@ -2,6 +2,7 @@ use billings_core::Core;
 use billings_core::error::CoreError;
 use billings_core::model::article::{Article, ArticleInput};
 use billings_core::model::customer::{Customer, CustomerInput};
+use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
 use billings_core::model::settings::{NumberSequence, Settings};
 use billings_core::services::issue::IssueCheck;
@@ -54,6 +55,31 @@ pub async fn settings_save(core: State<'_, Core>, settings: Settings) -> R<Setti
 #[tauri::command]
 pub async fn settings_set_logo(core: State<'_, Core>, path: String) -> R<Settings> {
     core.settings().set_logo(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub async fn settings_clear_logo(core: State<'_, Core>) -> R<Settings> {
+    core.settings().clear_logo()
+}
+
+#[tauri::command]
+pub async fn design_preview(core: State<'_, Core>, design: InvoiceDesign) -> R<Vec<String>> {
+    core.design().preview(&design)
+}
+
+#[tauri::command]
+pub async fn design_set_letterhead(
+    core: State<'_, Core>,
+    slot: LetterheadSlot,
+    path: String,
+) -> R<Settings> {
+    core.design()
+        .set_letterhead(slot, std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub async fn design_clear_letterhead(core: State<'_, Core>, slot: LetterheadSlot) -> R<Settings> {
+    core.design().clear_letterhead(slot)
 }
 
 #[tauri::command]

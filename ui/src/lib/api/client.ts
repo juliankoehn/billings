@@ -11,6 +11,8 @@ import type { InvoiceStatus } from "./generated/InvoiceStatus"
 import type { InvoiceSummary } from "./generated/InvoiceSummary"
 import type { IssueCheck } from "./generated/IssueCheck"
 import type { NumberSequence } from "./generated/NumberSequence"
+import type { InvoiceDesign } from "./generated/InvoiceDesign"
+import type { LetterheadSlot } from "./generated/LetterheadSlot"
 import type { Settings } from "./generated/Settings"
 import type { ValidationIssue } from "./generated/ValidationIssue"
 
@@ -22,6 +24,11 @@ export interface BillingsApi {
   settingsSave(settings: Settings): Promise<Settings>
   settingsSetLogo(path: string): Promise<Settings>
   pickLogoFile(): Promise<string | null>
+  settingsClearLogo(): Promise<Settings>
+  designPreview(design: InvoiceDesign): Promise<string[]>
+  designSetLetterhead(slot: LetterheadSlot, path: string): Promise<Settings>
+  designClearLetterhead(slot: LetterheadSlot): Promise<Settings>
+  pickLetterheadFile(): Promise<string | null>
   sequenceGet(): Promise<NumberSequence>
   sequenceSetNext(next: number): Promise<NumberSequence>
   customersList(query?: string): Promise<Customer[]>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Fläche: Billings-Gelb, Tintenkante unten wie im Banner -->
+  <defs>
+    <clipPath id="body"><rect x="64" y="64" width="896" height="896" rx="200"/></clipPath>
+  </defs>
+  <g clip-path="url(#body)">
+    <rect x="64" y="64" width="896" height="896" fill="#FFCC00"/>
+    <rect x="64" y="900" width="896" height="60" fill="#141414"/>
+  </g>
+  <!-- Rechnungsblatt mit Eselsohr -->
+  <path d="M300 200 H612 L724 312 V800 H300 Z" fill="#FFFFFF" stroke="#141414" stroke-width="32" stroke-linejoin="miter"/>
+  <path d="M612 200 V312 H724" fill="none" stroke="#141414" stroke-width="32" stroke-linejoin="miter"/>
+  <!-- R-Stempel oben links -->
+  <rect x="360" y="262" width="104" height="104" fill="#141414"/>
+  <path d="M390 342 V286 H420 A19 19 0 0 1 420 324 H390 M416 324 L438 342" fill="none" stroke="#FFCC00" stroke-width="15" stroke-linecap="butt" stroke-linejoin="miter"/>
+  <!-- Positionen -->
+  <rect x="360" y="440" width="304" height="28" fill="#141414"/>
+  <rect x="360" y="510" width="232" height="28" fill="#141414"/>
+  <rect x="360" y="580" width="268" height="28" fill="#141414"/>
+  <!-- Summe, doppelt unterstrichen -->
+  <rect x="480" y="666" width="184" height="16" fill="#141414"/>
+  <rect x="480" y="700" width="184" height="16" fill="#141414"/>
+</svg>

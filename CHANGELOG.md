@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.4](https://github.com/juliankoehn/billings/compare/v0.1.3...v0.1.4) (2026-12-01)
+
+
+### Features
+
+* **desktop:** draw a rounded window frame on Linux ([429d0c6](https://github.com/juliankoehn/billings/commit/429d0c6fab7795490e1bc38c68f3ef68021dee2e))
+* **ui:** show installed version in settings info tab ([83d2165](https://github.com/juliankoehn/billings/commit/83d2165190a614b42d008b423ac2c3b0972377a8))
+* **ui:** show update progress and block closing during install ([091012f](https://github.com/juliankoehn/billings/commit/091012fe10fa3e2854b8752c2772177fe6caa839))
+
+
+### Bug Fixes
+
+* **ci:** verify AppImage tools and the built AppImage ([6e47bef](https://github.com/juliankoehn/billings/commit/6e47bef1351d206c41214d45f2e9978af909e813))
+
 ## [0.1.3](https://github.com/juliankoehn/billings/compare/v0.1.2...v0.1.3) (2026-12-01)
 
 

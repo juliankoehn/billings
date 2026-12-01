@@ -1,0 +1,16 @@
+{
+  "app": {
+    "windows": [
+      {
+        "title": "Billings",
+        "width": 1400,
+        "height": 900,
+        "minWidth": 1000,
+        "minHeight": 650,
+        "decorations": false,
+        "shadow": true,
+        "transparent": true
+      }
+    ]
+  }
+}

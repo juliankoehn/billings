@@ -684,7 +684,7 @@
   }
   .layout > :global(.preview) {
     position: sticky;
-    top: calc(64px + 1rem);
+    top: 1rem;
   }
   @media (max-width: 1600px) {
     .layout {

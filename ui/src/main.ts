@@ -11,11 +11,14 @@ import { mount } from "svelte"
 import App from "./App.svelte"
 import type { BillingsApi } from "./lib/api/client"
 import { createTauriApi } from "./lib/api/tauri"
+import { initWindowFrame } from "./lib/desktop"
 
 async function pickApi(): Promise<BillingsApi> {
   if ("__TAURI_INTERNALS__" in window || !import.meta.env.DEV) return createTauriApi()
   const { createSampleApi } = await import("./lib/api/sample")
   return createSampleApi()
 }
+
+void initWindowFrame()
 
 pickApi().then((api) => mount(App, { target: document.getElementById("app")!, props: { api } }))

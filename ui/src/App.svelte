@@ -64,7 +64,10 @@
 
 <style>
   .shell {
-    min-height: calc(100vh - 64px);
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-gutter: stable;
   }
   main {
     max-width: 1320px;

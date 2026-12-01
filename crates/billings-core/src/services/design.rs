@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
+type Logo = (Vec<u8>, String);
+
 const MAX_LETTERHEAD_BYTES: u64 = 10 * 1024 * 1024;
 
 pub struct DesignService<'a> {
@@ -102,10 +104,7 @@ impl DesignService<'_> {
     fn sample_snapshot(
         &self,
         design: &InvoiceDesign,
-    ) -> Result<(
-        crate::model::invoice::InvoiceSnapshot,
-        Option<(Vec<u8>, String)>,
-    )> {
+    ) -> Result<(crate::model::invoice::InvoiceSnapshot, Option<Logo>)> {
         use crate::model::customer::{Customer, EInvoiceFormat};
         use crate::model::invoice::{Invoice, InvoiceKind, InvoiceStatus, Line, ServiceTime};
         use crate::tax::TaxMode;

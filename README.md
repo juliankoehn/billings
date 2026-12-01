@@ -57,11 +57,18 @@ Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist de
   </tr>
 </table>
 
+### Dein Briefpapier
+
+<img src="docs/screenshots/invoice-designs.png" alt="Vier Rechnungsvorlagen: Klassisch, Modern, Minimal und Kompakt">
+
+Vier Vorlagen – **Klassisch**, **Modern**, **Minimal**, **Kompakt** – mit Akzentfarbe, fünf eingebetteten Schriften, Logo-Position und -Größe und drei Tabellenstilen. Eigenes Briefpapier (PDF, PNG oder JPG) liegt hinter der Rechnung; Kopf und Fuß lassen sich dann ausblenden. Alles mit Live-Vorschau unter *Einstellungen → Design*. Gestellte Rechnungen behalten ihr Aussehen.
+
 ## Funktionen
 
 - **Rechnungen**: Entwurf → gestellt → bezahlt (mit Zahlungsdatum) · Storno mit eigener Nummer, beide Dokumente verknüpft · lückenloser, frei formatierbarer Nummernkreis (`{YYYY}-{NNNN}`, optional jährlicher Neustart)
 - **Kunden**: GmbH, Freiberufler, Privat · automatische Kundennummern (`K-{NNNN}`) · eigenes Zahlungsziel, eigene Zahlungswege, Leitweg-ID für Behörden
 - **E-Rechnung**: ZUGFeRD/Factur-X im Profil EN 16931, eingebettet in jedes PDF/A-3 (abschaltbar) · XRechnung 3.0 pro Kunde mit Leitweg-ID, zusätzlich als XML archiviert · jede Pipeline prüft mit KoSIT-Validator und Mustang (`scripts/validate-einvoice.sh`)
+- **Design**: vier Vorlagen, Farbe, Schrift, Logo, Tabellenstil · eigenes Briefpapier für Seite 1 und Folgeseiten, PDF wird beim Hochladen PDF/A-tauglich umgewandelt · Design und Briefpapier werden beim Stellen eingefroren
 - **Zahlungswege**: beliebig viele Bankkonten und PayPal · pro Weg „standardmäßig auf der Rechnung“ · pro Kunde und pro Rechnung übersteuerbar
 - **Sicherheit der Daten**: tägliche Backups der Datenbank (14 Tage) · PDFs werden vor dem Festschreiben auf die Platte synchronisiert · Snapshot jeder Rechnung inkl. Logo – spätere Änderungen an Kunde oder Firma ändern nichts mehr
 - **Bedienung**: eigene Fensterleiste, Tastatur-freundlich, ruhige Übergänge (respektiert „Bewegung reduzieren“)
@@ -106,6 +113,7 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 ## Fahrplan
 
 - [x] E-Rechnung: ZUGFeRD (EN 16931) im PDF/A-3 und XRechnung 3.0
+- [x] Rechnungsdesign: Vorlagen, Branding und eigenes Briefpapier
 - [ ] E-Rechnungen empfangen und lesen
 - [ ] Mahnwesen, Angebote, Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe

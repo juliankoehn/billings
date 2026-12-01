@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.2](https://github.com/juliankoehn/billings/compare/v0.1.1...v0.1.2) (2026-12-01)
+
+
+### Features
+
+* format and check IBAN while typing ([7923b02](https://github.com/juliankoehn/billings/commit/7923b02e93bba401500e06dc8c34cfbd24cc3922))
+* save issued PDFs via file dialog (editor and list) ([200c84f](https://github.com/juliankoehn/billings/commit/200c84f27f76100012ede0004e6be52fa074b514))
+* yellow app icon matching the Billings brand ([fc35e68](https://github.com/juliankoehn/billings/commit/fc35e68209e6a14bd1e9ddc5474c4eaa8e45119e))
+
 ## [0.1.1](https://github.com/juliankoehn/billings/compare/v0.1.0...v0.1.1) (2026-12-01)
 
 

@@ -32,6 +32,7 @@ Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist de
 | 🔒 **Gestellt ist gestellt** | Mit „Rechnung stellen“ bekommt sie ihre Nummer, wird als PDF/A-3 archiviert und gesperrt. Korrekturen nur per Storno – GoBD-konform. |
 | 🔁 **Monatsrechnung in 3 Klicks** | Duplizieren schiebt den Leistungszeitraum automatisch einen Monat weiter. |
 | 🧾 **Steuer korrekt** | Steuersatz je Position, Rundung je Satz nach EN 16931. Regelbesteuerung, §19-Kleinunternehmer, Reverse Charge und Drittland mit passenden Hinweisen. |
+| 📨 **E-Rechnung inklusive** | Jedes PDF trägt ZUGFeRD (EN 16931) in sich, für Behörden gibt es XRechnung 3.0 – geprüft mit dem offiziellen KoSIT-Validator. |
 | 📱 **Zahlen per Scan** | GiroCode (EPC-QR) und PayPal-QR direkt auf der Rechnung – Betrag, IBAN und Verwendungszweck sind vorausgefüllt. |
 | 🔄 **Aktualisiert sich selbst** | Signierte Updates über GitHub Releases. In Containern und Kubernetes bleibt der Updater aus. |
 
@@ -60,6 +61,7 @@ Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist de
 
 - **Rechnungen**: Entwurf → gestellt → bezahlt (mit Zahlungsdatum) · Storno mit eigener Nummer, beide Dokumente verknüpft · lückenloser, frei formatierbarer Nummernkreis (`{YYYY}-{NNNN}`, optional jährlicher Neustart)
 - **Kunden**: GmbH, Freiberufler, Privat · automatische Kundennummern (`K-{NNNN}`) · eigenes Zahlungsziel, eigene Zahlungswege, Leitweg-ID für Behörden
+- **E-Rechnung**: ZUGFeRD/Factur-X im Profil EN 16931, eingebettet in jedes PDF/A-3 (abschaltbar) · XRechnung 3.0 pro Kunde mit Leitweg-ID, zusätzlich als XML archiviert · jede Pipeline prüft mit KoSIT-Validator und Mustang (`scripts/validate-einvoice.sh`)
 - **Zahlungswege**: beliebig viele Bankkonten und PayPal · pro Weg „standardmäßig auf der Rechnung“ · pro Kunde und pro Rechnung übersteuerbar
 - **Sicherheit der Daten**: tägliche Backups der Datenbank (14 Tage) · PDFs werden vor dem Festschreiben auf die Platte synchronisiert · Snapshot jeder Rechnung inkl. Logo – spätere Änderungen an Kunde oder Firma ändern nichts mehr
 - **Bedienung**: eigene Fensterleiste, Tastatur-freundlich, ruhige Übergänge (respektiert „Bewegung reduzieren“)
@@ -103,7 +105,9 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 
 ## Fahrplan
 
-- [ ] E-Rechnung: ZUGFeRD (EN 16931) im PDF/A-3 und XRechnung-Export
+- [x] E-Rechnung: ZUGFeRD (EN 16931) im PDF/A-3 und XRechnung 3.0
+- [ ] E-Rechnungen empfangen und lesen
+- [ ] Mahnwesen, Angebote, Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe
 - [ ] Sync zwischen Rechnern über S3-kompatiblen Speicher
 - [ ] Web-Variante und MCP-Server

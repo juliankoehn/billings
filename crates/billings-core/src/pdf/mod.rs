@@ -159,6 +159,7 @@ pub fn build_snapshot(
         currency: "EUR".into(),
         logo: None,
         design: None,
+        letterheads: None,
         payments: payments(inv, settings, number),
         e_invoice: match customer.e_invoice_format {
             EInvoiceFormat::Xrechnung => Some(EInvoiceFormat::Xrechnung),
@@ -200,6 +201,20 @@ fn compile(
         "qrs".into(),
         typst::foundations::Array::from(qrs.as_slice()).into_value(),
     );
+    if let Some(lh) = &snap.letterheads {
+        for (key, asset) in [
+            ("letterhead_first", &lh.first),
+            ("letterhead_following", &lh.following),
+        ] {
+            if let Some(a) = asset {
+                inputs.insert(key.into(), Bytes::new(a.bytes()).into_value());
+                inputs.insert(
+                    format!("{key}_format").as_str().into(),
+                    a.format.as_str().into_value(),
+                );
+            }
+        }
+    }
     if let Some((bytes, format)) = logo {
         inputs.insert("logo".into(), Bytes::new(bytes.to_vec()).into_value());
         inputs.insert("logo_format".into(), format.into_value());

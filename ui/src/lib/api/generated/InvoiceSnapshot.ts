@@ -3,6 +3,7 @@ import type { BankAccount } from "./BankAccount";
 import type { Company } from "./Company";
 import type { Customer } from "./Customer";
 import type { EInvoiceFormat } from "./EInvoiceFormat";
+import type { InvoiceDesign } from "./InvoiceDesign";
 import type { InvoiceKind } from "./InvoiceKind";
 import type { Line } from "./Line";
 import type { ServiceTime } from "./ServiceTime";
@@ -10,4 +11,8 @@ import type { SnapshotLogo } from "./SnapshotLogo";
 import type { SnapshotPayment } from "./SnapshotPayment";
 import type { Totals } from "./Totals";
 
-export type InvoiceSnapshot = { seller: Company, bank: BankAccount, smallBusiness: boolean, buyer: Customer, number: string, kind: InvoiceKind, cancelsNumber: string | null, invoiceDate: string, serviceTime: ServiceTime, dueDate: string, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<Line>, unitLabels: { [key in string]: string }, totals: Totals, taxNote: string | null, currency: string, logo: SnapshotLogo | null, payments: Array<SnapshotPayment>, eInvoice: EInvoiceFormat | null, };
+export type InvoiceSnapshot = { seller: Company, bank: BankAccount, smallBusiness: boolean, buyer: Customer, number: string, kind: InvoiceKind, cancelsNumber: string | null, invoiceDate: string, serviceTime: ServiceTime, dueDate: string, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<Line>, unitLabels: { [key in string]: string }, totals: Totals, taxNote: string | null, currency: string, logo: SnapshotLogo | null, 
+/**
+ * Beim Stellen eingefrorenes Rechnungsdesign; fehlt bei alten Rechnungen (= Standard).
+ */
+design: InvoiceDesign | null, payments: Array<SnapshotPayment>, eInvoice: EInvoiceFormat | null, };

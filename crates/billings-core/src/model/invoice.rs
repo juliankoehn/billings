@@ -158,6 +158,9 @@ pub struct InvoiceSnapshot {
     /// Beim Stellen eingefrorenes Rechnungsdesign; fehlt bei alten Rechnungen (= Standard).
     #[serde(default)]
     pub design: Option<crate::model::design::InvoiceDesign>,
+    /// Beim Stellen eingebettetes Briefpapier (konvertierte Bytes), unabhängig von Dateien im Datenordner.
+    #[serde(default)]
+    pub letterheads: Option<SnapshotLetterheads>,
     #[serde(default)]
     pub payments: Vec<SnapshotPayment>,
     #[serde(default)]
@@ -184,6 +187,14 @@ pub struct SnapshotPayment {
 pub struct SnapshotLogo {
     pub format: String,
     pub data_base64: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotLetterheads {
+    pub first: Option<SnapshotLogo>,
+    pub following: Option<SnapshotLogo>,
 }
 
 impl SnapshotLogo {

@@ -493,3 +493,155 @@ fn issued_pdf_can_be_exported_to_a_chosen_path() {
         "Rechnung-2026-0043.pdf"
     );
 }
+
+mod design {
+    use super::*;
+    use base64::Engine;
+    use billings_core::model::design::{FontChoice, Layout, LetterheadSlot};
+    use billings_core::model::invoice::InvoiceSnapshot;
+    use std::path::PathBuf;
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures")).join(name)
+    }
+
+    fn set_design(t: &TestCore, layout: Layout, font: FontChoice) {
+        let mut s = t.core.settings().get().unwrap();
+        s.design.layout = layout;
+        s.design.font = font;
+        t.core.settings().save(s).unwrap();
+    }
+
+    fn asset_b64(t: &TestCore, slot: LetterheadSlot) -> String {
+        let s = t.core.settings().get().unwrap();
+        let r = match slot {
+            LetterheadSlot::First => s.design.letterhead_first,
+            LetterheadSlot::Following => s.design.letterhead_following,
+        }
+        .unwrap();
+        let bytes = t.core.design().load_asset(&r).unwrap();
+        base64::engine::general_purpose::STANDARD.encode(&bytes)[..60].to_string()
+    }
+
+    fn long_draft(t: &TestCore) -> Uuid {
+        let id = draft(t, d(2026, 12, 1));
+        let inv = t.core.invoices().get(id).unwrap();
+        let lines = (1..=40)
+            .map(|i| line(&format!("Position {i}"), dec!(1), dec!(100), dec!(19)))
+            .collect();
+        t.core
+            .invoices()
+            .update_draft(id, common::draft_input(&inv, lines))
+            .unwrap()
+            .id
+    }
+
+    #[test]
+    fn issued_invoice_keeps_design_after_settings_change() {
+        let t = setup();
+        set_design(&t, Layout::Modern, FontChoice::Lato);
+        let id = draft(&t, d(2026, 12, 1));
+        let issued = t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+        let before = t.core.invoices().preview_svg(id).unwrap();
+        assert_eq!(
+            issued.snapshot.unwrap().design.unwrap().layout,
+            Layout::Modern
+        );
+        set_design(&t, Layout::Minimal, FontChoice::LibreBaskerville);
+        assert_eq!(t.core.invoices().preview_svg(id).unwrap(), before);
+    }
+
+    #[test]
+    fn draft_preview_follows_current_design() {
+        let t = setup();
+        let id = draft(&t, d(2026, 12, 1));
+        let classic = t.core.invoices().preview_svg(id).unwrap();
+        set_design(&t, Layout::Modern, FontChoice::SourceSans3);
+        assert_ne!(t.core.invoices().preview_svg(id).unwrap(), classic);
+    }
+
+    #[test]
+    fn old_snapshot_without_design_renders() {
+        let t = setup();
+        let id = draft(&t, d(2026, 12, 1));
+        let issued = t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+        let mut v = serde_json::to_value(issued.snapshot.unwrap()).unwrap();
+        v.as_object_mut().unwrap().remove("design");
+        v.as_object_mut().unwrap().remove("letterheads");
+        let snap: InvoiceSnapshot = serde_json::from_value(v).unwrap();
+        assert!(snap.design.is_none() && snap.letterheads.is_none());
+        billings_core::pdf::render_pdf(&snap, None, false).unwrap();
+    }
+
+    #[test]
+    fn letterhead_pages() {
+        let t = setup();
+        t.core
+            .design()
+            .set_letterhead(LetterheadSlot::First, &fixture("letterhead-rgb.jpg"))
+            .unwrap();
+        let first = asset_b64(&t, LetterheadSlot::First);
+        let id = long_draft(&t);
+        let pages = t.core.invoices().preview_svg(id).unwrap();
+        assert!(pages.len() >= 2, "expected several pages");
+        assert!(
+            pages.iter().all(|p| p.contains(&first)),
+            "first letterhead on all pages"
+        );
+
+        t.core
+            .design()
+            .set_letterhead(LetterheadSlot::Following, &fixture("letterhead-cmyk.jpg"))
+            .unwrap();
+        let following = asset_b64(&t, LetterheadSlot::Following);
+        let pages = t.core.invoices().preview_svg(id).unwrap();
+        assert!(pages[0].contains(&first) && !pages[0].contains(&following));
+        assert!(pages[1].contains(&following) && !pages[1].contains(&first));
+    }
+
+    #[test]
+    fn issued_pdf_with_letterhead_is_pdfa_and_zugferd() {
+        let t = setup();
+        t.core
+            .design()
+            .set_letterhead(LetterheadSlot::First, &fixture("letterhead.pdf"))
+            .unwrap();
+        let id = draft(&t, d(2026, 12, 1));
+        let issued = t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+        let snap = issued.snapshot.unwrap();
+        assert!(snap.letterheads.unwrap().first.is_some());
+        let pdf = std::fs::read(t.dir.path().join(issued.pdf_file.unwrap())).unwrap();
+        let raw = String::from_utf8_lossy(&pdf);
+        assert!(raw.contains("pdfaid:part>3") || raw.contains("pdfaid:part=\"3\""));
+        assert!(raw.contains("factur-x.xml"));
+    }
+
+    #[test]
+    fn issued_preview_survives_deleted_asset_file() {
+        let t = setup();
+        t.core
+            .design()
+            .set_letterhead(LetterheadSlot::First, &fixture("letterhead-rgb.jpg"))
+            .unwrap();
+        let first = asset_b64(&t, LetterheadSlot::First);
+        let id = draft(&t, d(2026, 12, 1));
+        t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+        std::fs::remove_dir_all(t.dir.path().join("assets")).unwrap();
+        let pages = t.core.invoices().preview_svg(id).unwrap();
+        assert!(pages[0].contains(&first));
+    }
+
+    #[test]
+    fn cancellation_freezes_current_design() {
+        let t = setup();
+        let id = draft(&t, d(2026, 12, 1));
+        t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+        set_design(&t, Layout::Compact, FontChoice::Barlow);
+        let storno = t.core.invoices().cancel(id, d(2026, 12, 2)).unwrap();
+        assert_eq!(storno.kind, InvoiceKind::Cancellation);
+        assert_eq!(
+            storno.snapshot.unwrap().design.unwrap().layout,
+            Layout::Compact
+        );
+    }
+}

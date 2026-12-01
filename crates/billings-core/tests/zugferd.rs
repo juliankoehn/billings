@@ -179,4 +179,28 @@ fn write_zugferd_sample() {
         format!("{out}/zugferd-xrechnung.pdf"),
     )
     .unwrap();
+
+    // Gestaltetes Design mit konvertiertem PDF-Briefpapier muss ebenso gültig bleiben.
+    t.core
+        .design()
+        .set_letterhead(
+            billings_core::model::design::LetterheadSlot::First,
+            std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/letterhead.pdf"
+            )),
+        )
+        .unwrap();
+    let mut s = t.core.settings().get().unwrap();
+    s.design.layout = billings_core::model::design::Layout::Modern;
+    s.design.font = billings_core::model::design::FontChoice::IbmPlexSans;
+    s.design.accent = "#0f766e".into();
+    s.design.show_footer = false;
+    t.core.settings().save(s).unwrap();
+    let inv = issue(&t, EInvoiceFormat::Zugferd, "");
+    std::fs::copy(
+        t.dir.path().join(inv.pdf_file.unwrap()),
+        format!("{out}/zugferd-designed.pdf"),
+    )
+    .unwrap();
 }

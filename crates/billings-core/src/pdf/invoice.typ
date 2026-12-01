@@ -76,10 +76,25 @@
   place(center + horizon, rotate(-35deg, text(size: 110pt, weight: "bold", fill: rgb("#e6e6e6"), "ENTWURF")))
 }
 
+// Eigenes Briefpapier: Seite 1 und Folgeseiten (ohne Folgeseiten-Variante gilt Seite 1 überall).
+#let lh-first = sys.inputs.at("letterhead_first", default: none)
+#let lh-following = sys.inputs.at("letterhead_following", default: none)
+#let letterhead = context {
+  let first = counter(page).get().first() == 1
+  let (data, fmt) = if not first and lh-following != none {
+    (lh-following, sys.inputs.letterhead_following_format)
+  } else if lh-first != none {
+    (lh-first, sys.inputs.letterhead_first_format)
+  } else { (none, none) }
+  if data != none {
+    place(top + left, image(data, format: fmt, width: 100%, height: 100%, fit: "contain"))
+  }
+}
+
 #set page(
   paper: "a4",
   margin: (top: 20mm, bottom: 38mm, left: 25mm, right: 20mm),
-  background: { marks; watermark },
+  background: { letterhead; marks; watermark },
   footer: footer,
   footer-descent: 8mm,
 )

@@ -5,6 +5,7 @@
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import type { PaymentKind } from "../lib/api/generated/PaymentKind"
   import type { PaymentMethod } from "../lib/api/generated/PaymentMethod"
+  import IbanField from "./IbanField.svelte"
   import TextField from "./TextField.svelte"
 
   interface Props {
@@ -46,7 +47,9 @@
     event.preventDefault()
     saving = true
     try {
-      if (await onsave($state.snapshot(draft))) open = false
+      const method = $state.snapshot(draft)
+      if (method.kind === "bank") method.iban = method.iban.replace(/[\s-]/g, "").toUpperCase()
+      if (await onsave(method)) open = false
     } finally {
       saving = false
     }
@@ -66,7 +69,7 @@
       <TextField label="Bezeichnung" bind:value={draft.label} error={errors("label")} placeholder={kind === "bank" ? "z. B. Hauptkonto" : "PayPal"} class="wide" />
       {#if kind === "bank"}
         <TextField label="Kontoinhaber" bind:value={draft.accountHolder} error={errors("accountHolder")} class="wide" />
-        <TextField label="IBAN" bind:value={draft.iban} error={errors("iban")} class="wide" />
+        <IbanField bind:value={draft.iban} error={errors("iban")} class="wide" />
         <TextField label="BIC" bind:value={draft.bic} />
         <TextField label="Bank" bind:value={draft.bankName} />
       {:else}

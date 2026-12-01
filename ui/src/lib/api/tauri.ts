@@ -14,6 +14,7 @@ export function createTauriApi(): BillingsApi {
   return {
     appUpdateAllowed: () => call("app_update_allowed"),
     appOpenDataDir: () => call("app_open_data_dir"),
+    paymentCheckIban: (iban) => call("payment_check_iban", { iban }),
     settingsGet: () => call("settings_get"),
     settingsSave: (settings) => call("settings_save", { settings }),
     settingsSetLogo: (path) => call("settings_set_logo", { path }),

@@ -149,6 +149,19 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       return false
     },
     async appOpenDataDir() {},
+    async paymentCheckIban(iban) {
+      // Testdouble: nur DE-Länge und Prüfsumme; die echte Prüfung liegt in billings-core.
+      const compact = iban.replace(/[\s-]/g, "").toUpperCase()
+      const formatted = compact.replace(/(.{4})(?=.)/g, "$1 ")
+      const base = { formatted, compact, country: compact.startsWith("DE") ? "Deutschland" : null }
+      if (!compact) return { ...base, state: "empty", message: null }
+      if (compact.length < 22) return { ...base, state: "incomplete", message: `Noch ${22 - compact.length} Stellen` }
+      const digits = (compact.slice(4) + compact.slice(0, 4)).replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55))
+      const valid = compact.length === 22 && BigInt(digits) % 97n === 1n
+      return valid
+        ? { ...base, state: "valid", message: null }
+        : { ...base, state: "invalid", message: "Prüfsumme stimmt nicht – vermutlich ein Tippfehler" }
+    },
     async settingsGet() {
       return structuredClone(settings)
     },

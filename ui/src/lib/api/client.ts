@@ -6,6 +6,7 @@ import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
 import type { ErrorPayload } from "./generated/ErrorPayload"
 import type { Invoice } from "./generated/Invoice"
+import type { IbanCheck } from "./generated/IbanCheck"
 import type { InvoiceStatus } from "./generated/InvoiceStatus"
 import type { InvoiceSummary } from "./generated/InvoiceSummary"
 import type { IssueCheck } from "./generated/IssueCheck"
@@ -16,6 +17,7 @@ import type { ValidationIssue } from "./generated/ValidationIssue"
 export interface BillingsApi {
   appUpdateAllowed(): Promise<boolean>
   appOpenDataDir(): Promise<void>
+  paymentCheckIban(iban: string): Promise<IbanCheck>
   settingsGet(): Promise<Settings>
   settingsSave(settings: Settings): Promise<Settings>
   settingsSetLogo(path: string): Promise<Settings>

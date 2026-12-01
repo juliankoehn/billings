@@ -37,6 +37,11 @@ pub async fn app_open_data_dir(app: tauri::AppHandle, core: State<'_, Core>) -> 
 }
 
 #[tauri::command]
+pub fn payment_check_iban(iban: String) -> billings_core::payment::IbanCheck {
+    billings_core::payment::check_iban(&iban)
+}
+
+#[tauri::command]
 pub async fn settings_get(core: State<'_, Core>) -> R<Settings> {
     core.settings().get()
 }

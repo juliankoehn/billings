@@ -4,7 +4,7 @@ use crate::model::settings::{NumberSequence, Settings};
 use crate::model::settings::{PaymentKind, PaymentMethod};
 use crate::model::{now, ts};
 use crate::numbering::validate_pattern;
-use crate::payment::validate_iban;
+use crate::payment::{IbanState, check_iban};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
@@ -60,8 +60,16 @@ fn validate_payment_methods(methods: &[PaymentMethod]) -> Result<()> {
         }
         match m.kind {
             PaymentKind::Bank => {
-                if !validate_iban(&m.iban) {
-                    issues.push(ValidationIssue::new(f("iban"), "IBAN ist ungültig"));
+                let check = check_iban(&m.iban);
+                let message = match (check.state, check.message) {
+                    (IbanState::Valid, _) => None,
+                    (IbanState::Empty, _) => Some("IBAN fehlt".to_string()),
+                    (IbanState::Incomplete, Some(m)) => Some(format!("IBAN unvollständig – {m}")),
+                    (_, Some(m)) => Some(m),
+                    (_, None) => Some("IBAN ist ungültig".to_string()),
+                };
+                if let Some(message) = message {
+                    issues.push(ValidationIssue::new(f("iban"), message));
                 }
                 if m.account_holder.trim().is_empty() {
                     issues.push(ValidationIssue::new(

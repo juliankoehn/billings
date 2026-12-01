@@ -24,6 +24,7 @@ pub fn run() {
             commands::app_version,
             commands::app_update_allowed,
             commands::app_open_data_dir,
+            commands::payment_check_iban,
             commands::settings_get,
             commands::settings_save,
             commands::settings_set_logo,

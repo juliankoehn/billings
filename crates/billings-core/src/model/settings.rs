@@ -136,6 +136,7 @@ pub struct Settings {
     pub next_customer_number: u32,
     pub payment_methods: Vec<PaymentMethod>,
     pub zugferd: bool,
+    pub design: crate::model::design::InvoiceDesign,
 }
 
 impl Default for Settings {
@@ -167,6 +168,7 @@ impl Default for Settings {
             next_customer_number: 1,
             payment_methods: Vec::new(),
             zugferd: true,
+            design: Default::default(),
         }
     }
 }

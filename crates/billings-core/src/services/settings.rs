@@ -100,6 +100,41 @@ fn validate_payment_methods(methods: &[PaymentMethod]) -> Result<()> {
     }
 }
 
+fn validate_design(d: &crate::model::design::InvoiceDesign) -> Result<()> {
+    let mut issues = Vec::new();
+    if !crate::model::design::is_hex_color(&d.accent) {
+        issues.push(ValidationIssue::new(
+            "design.accent",
+            "Farbe als Hexwert angeben, z. B. #1e4078",
+        ));
+    }
+    if !(10..=35).contains(&d.logo_height_mm) {
+        issues.push(ValidationIssue::new(
+            "design.logoHeightMm",
+            "Logo-Höhe zwischen 10 und 35 mm",
+        ));
+    }
+    if d.letterhead_first.is_none() {
+        if !d.show_header {
+            issues.push(ValidationIssue::new(
+                "design.showHeader",
+                "Kopfbereich kann nur mit eigenem Briefpapier ausgeblendet werden",
+            ));
+        }
+        if !d.show_footer {
+            issues.push(ValidationIssue::new(
+                "design.showFooter",
+                "Fußzeile kann nur mit eigenem Briefpapier ausgeblendet werden",
+            ));
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
+}
+
 pub(crate) fn load_sequence(conn: &Connection) -> Result<NumberSequence> {
     Ok(conn.query_row(
         "SELECT next_number, year FROM number_sequence WHERE id = 1",
@@ -128,6 +163,7 @@ pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Set
     {
         validate_pattern(&settings.number_format)?;
         validate_payment_methods(&settings.payment_methods)?;
+        validate_design(&settings.design)?;
         validate_pattern(&settings.customer_number_format).map_err(|_| {
             CoreError::invalid(
                 "customerNumberFormat",

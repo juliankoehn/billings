@@ -19,7 +19,7 @@ typst-pdf = "0.15"
 typst-layout = "0.15"
 typst-svg = "0.15"
 typst-as-lib = "0.18"
-sha2 = "0.10"
+sha2 = "0.11"
 hex = "0.4"
 base64 = "0.23"
 qrcode = { version = "0.15", default-features = false, features = ["svg"] }

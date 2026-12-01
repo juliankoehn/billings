@@ -15,6 +15,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # svelte-check supports TypeScript ^5 || ^6 only; lift once it supports 7.
+      - dependency-name: typescript
+        versions: [">=7"]
     groups:
       npm-minor:
         update-types: [minor, patch]

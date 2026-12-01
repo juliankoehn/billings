@@ -13,7 +13,11 @@ mod tests {
 
     fn run(vars: &[(&str, &str)], files: &[&str]) -> bool {
         self_update_allowed(
-            |k| vars.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()),
+            |k| {
+                vars.iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| v.to_string())
+            },
             |p| files.contains(&p),
         )
     }

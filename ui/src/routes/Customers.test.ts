@@ -58,7 +58,7 @@ test("customer dashboard shows the customer's invoices and money", async () => {
   const user = userEvent.setup()
   await user.click(await screen.findByRole("link", { name: "ACME GmbH" }))
   expect(await screen.findByRole("heading", { level: 1, name: "ACME GmbH" })).toBeInTheDocument()
-  const table = await screen.findByRole("table", { name: "Rechnungen von ACME GmbH" })
+  const table = await screen.findByRole("table", { name: "Vorgänge von ACME GmbH" })
   await vi.waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(2))
   expect(screen.getByRole("region", { name: "Kundenübersicht" })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Bearbeiten" }))

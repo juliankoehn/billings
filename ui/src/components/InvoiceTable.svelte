@@ -28,7 +28,7 @@
     onchanged: () => void
   }
 
-  const { invoices, loaded, label = "Rechnungen", empty = "Noch keine Rechnungen.", hideCustomer = false, onchanged }: Props = $props()
+  const { invoices, loaded, label = "Vorgänge", empty = "Noch keine Vorgänge.", hideCustomer = false, onchanged }: Props = $props()
   const api = useApi()
   const router = useRouter()
   const today = todayIso()

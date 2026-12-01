@@ -8,7 +8,7 @@
   import { todayIso } from "../lib/format"
   import { count, overview } from "../lib/invoices"
 
-  type Filter = "all" | "draft" | "issued" | "paid"
+  type Filter = "all" | "draft" | "issued" | "paid" | "cancellation"
 
   const api = useApi()
   let invoices = $state<InvoiceSummary[]>([])
@@ -26,11 +26,17 @@
 
   const o = $derived(overview(invoices, today))
   const paid = $derived(o.paidIn(today.slice(0, 7)))
-  const visible = $derived(filter === "all" ? invoices : invoices.filter((i) => i.status === filter))
+  const visible = $derived(
+    filter === "all"
+      ? invoices
+      : filter === "cancellation"
+        ? invoices.filter((i) => i.kind === "cancellation")
+        : invoices.filter((i) => i.status === filter && i.kind === "invoice"),
+  )
 </script>
 
 <header class="page-header">
-  <h1>Rechnungen</h1>
+  <h1>Vorgänge</h1>
 </header>
 
 <MoneyStrip
@@ -49,12 +55,13 @@
 />
 
 <div class="toolbar">
-  <SegmentedControl aria-label="Rechnungen filtern" bind:value={filter as string | null}>
+  <SegmentedControl aria-label="Vorgänge filtern" bind:value={filter as string | null}>
     <SegmentedControlIndicator />
     <SegmentedControlItem value="all">Alle</SegmentedControlItem>
     <SegmentedControlItem value="draft">Entwürfe</SegmentedControlItem>
     <SegmentedControlItem value="issued">Offen</SegmentedControlItem>
     <SegmentedControlItem value="paid">Bezahlt</SegmentedControlItem>
+    <SegmentedControlItem value="cancellation">Stornos</SegmentedControlItem>
   </SegmentedControl>
 </div>
 
@@ -62,7 +69,7 @@
   invoices={visible}
   {loaded}
   onchanged={reload}
-  empty={filter === "all" ? "Noch keine Rechnungen. Lege oben rechts mit „Neue Rechnung“ die erste an." : "Keine Rechnungen in diesem Filter."}
+  empty={filter === "all" ? "Noch keine Vorgänge. Lege oben rechts mit „Neue Rechnung“ die erste Rechnung an." : "Keine Vorgänge in diesem Filter."}
 />
 
 <style>

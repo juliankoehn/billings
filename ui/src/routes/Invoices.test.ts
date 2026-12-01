@@ -76,7 +76,7 @@ test("duplicate from the list opens a new draft", async () => {
   window.location.hash = "#/invoices"
   render(App, { props: { api } })
   const user = userEvent.setup()
-  const table = await screen.findByRole("table", { name: "Rechnungen" })
+  const table = await screen.findByRole("table", { name: "Vorgänge" })
   await user.click(await within(table).findByRole("button", { name: "Aktionen für Entwurf ACME GmbH" }))
   await user.click(await screen.findByRole("menuitem", { name: "Duplizieren" }))
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
@@ -196,6 +196,21 @@ test("cancelling links invoice and cancellation both ways", async () => {
   await user.click(screen.getByRole("button", { name: "Storno-PDF öffnen" }))
   expect(api.calls.invoicesOpenPdf.at(-1)![0]).not.toBe(api.calls.invoicesIssue[0][0])
   window.location.hash = "#/invoices"
-  const table = await screen.findByRole("table", { name: "Rechnungen" })
+  const table = await screen.findByRole("table", { name: "Vorgänge" })
   expect(await within(table).findByText(/storniert durch 2026-0044/)).toBeInTheDocument()
+})
+
+test("the list can be filtered to cancellations", async () => {
+  const { api } = await openDraft(complete)
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Jetzt stellen" }))
+  await screen.findByRole("heading", { level: 1, name: "Rechnung 2026-0043" })
+  await api.invoicesCancel(api.calls.invoicesIssue[0][0] as string)
+  window.location.hash = "#/invoices"
+  const table = await screen.findByRole("table", { name: "Vorgänge" })
+  await user.click(screen.getByRole("radio", { name: "Stornos" }))
+  await vi.waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(2))
+  expect(within(table).getByText(/Storno zu 2026-0043/)).toBeInTheDocument()
 })

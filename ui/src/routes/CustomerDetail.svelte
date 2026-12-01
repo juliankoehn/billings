@@ -99,8 +99,8 @@
 
   {#if customer.note}<p class="note"><span class="label-caps">Notiz</span> {customer.note}</p>{/if}
 
-  <h2 class="section">Rechnungen</h2>
-  <InvoiceTable {invoices} {loaded} hideCustomer label={`Rechnungen von ${name}`} empty="Für diesen Kunden gibt es noch keine Rechnungen." onchanged={reload} />
+  <h2 class="section">Vorgänge</h2>
+  <InvoiceTable {invoices} {loaded} hideCustomer label={`Vorgänge von ${name}`} empty="Für diesen Kunden gibt es noch keine Vorgänge." onchanged={reload} />
 
   <CustomerDialog bind:open={editOpen} {id} onsaved={reload} ondeleted={() => router.navigate("#/customers")} />
 {/if}

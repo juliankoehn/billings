@@ -1,0 +1,42 @@
+# Changelog
+
+## [0.1.1](https://github.com/juliankoehn/billings/compare/v0.1.0...v0.1.1) (2026-12-01)
+
+
+### Features
+
+* **core:** articles catalog service and commands ([be84716](https://github.com/juliankoehn/billings/commit/be84716a40b3301df12b414b721c8d6eacaade1b))
+* **core:** automatic customer numbers with configurable format ([2d95a67](https://github.com/juliankoehn/billings/commit/2d95a6728a2ee4b9b6fa1c68448b7d70d2a3570c))
+* **core:** decimal totals with per-rate tax rounding and EN16931 categories ([f9d2e14](https://github.com/juliankoehn/billings/commit/f9d2e14ba6fd85c848e35310c1b36edb8f3cbf0a))
+* **core:** DIN 5008 invoice PDF/A-3b via typst ([9164b10](https://github.com/juliankoehn/billings/commit/9164b1084c832c64e51661280bd49e476a1cdcbb))
+* **core:** EN 16931 / XRechnung 3.0 CII generator, validated with KoSIT ([adb3c09](https://github.com/juliankoehn/billings/commit/adb3c09ef67763cc663f3e08f2323eac6fa4f302))
+* **core:** invoice drafts and duplication ([0bee1c8](https://github.com/juliankoehn/billings/commit/0bee1c81b32cad08bac2a6199aadb6b87ac28851))
+* **core:** invoice number patterns and monthly period shifting ([f683589](https://github.com/juliankoehn/billings/commit/f6835898625385ca45cdcb5b6ca19bbacb0cf20a))
+* **core:** issue invoices atomically, paid status and cancellations ([40c657c](https://github.com/juliankoehn/billings/commit/40c657c6be9e54520c31d7e9f39ed529b977e69e))
+* **core:** multiple payment methods with GiroCode and PayPal QR on invoices ([4e9eab4](https://github.com/juliankoehn/billings/commit/4e9eab4bee33c48ecafcea4f756ca61b76e1d38c))
+* **core:** sqlite store, settings and customers ([c20aec9](https://github.com/juliankoehn/billings/commit/c20aec92fc5ec4935551e561906aded425350624))
+* **desktop:** custom title bar in the top band with own window controls ([1ff0ab8](https://github.com/juliankoehn/billings/commit/1ff0ab8068e13c5f6ea60f109ce6d72c6cc56dc3))
+* **desktop:** signed self-update via GitHub releases, disabled in containers and Kubernetes ([b1dbbe2](https://github.com/juliankoehn/billings/commit/b1dbbe2f16e303859c4af17db5d6800523852e49))
+* **desktop:** tauri commands and daily backups ([ba51e28](https://github.com/juliankoehn/billings/commit/ba51e289613159a1d9cefd4cc128d6e172f5a460))
+* E-Rechnung – ZUGFeRD (EN 16931) embedded in PDF/A-3, XRechnung 3.0 per customer, validated in CI with KoSIT and Mustang ([3e0038b](https://github.com/juliankoehn/billings/commit/3e0038bbeef4ffcb3c3fb3e7b9798a7bc0bb0529))
+* link invoices and their cancellations, open storno PDF, surface PDF open errors ([ad85f70](https://github.com/juliankoehn/billings/commit/ad85f70928e06cac6c3b735860e60ee21de61b24))
+* record payment date when marking invoices as paid ([a8a0e6b](https://github.com/juliankoehn/billings/commit/a8a0e6b3d6e34324ba779d00ec72e3460aa03fe7))
+* **ui:** api client, router, layout and german formatting ([bc4de68](https://github.com/juliankoehn/billings/commit/bc4de682cd0ed38be3df5233899b5d5132561dbe))
+* **ui:** customers ([166cef4](https://github.com/juliankoehn/billings/commit/166cef404350b71e74af2f09569bad63cba0f76b))
+* **ui:** edit tax rates one by one (allows 7,5 %) ([12c1e36](https://github.com/juliankoehn/billings/commit/12c1e36f233b178bbbabdc6cb6a89387a05951ca))
+* **ui:** Einschreiben redesign with top nav, dialogs for products and customers, customer dashboard ([80d2ad7](https://github.com/juliankoehn/billings/commit/80d2ad7e5a5583851f40886e2a834cd54a5fe9ca))
+* **ui:** invoice list, editor with live preview and issuing ([311f3b3](https://github.com/juliankoehn/billings/commit/311f3b379f2a3ccbd25bd569b8bbeb5f5a29dd77))
+* **ui:** motion (dialogs, popups, page transitions), bundled fonts, sample dev data ([8ae2fd2](https://github.com/juliankoehn/billings/commit/8ae2fd250abe345670d8706e270f301c4396a404))
+* **ui:** payment methods in settings, per customer and per invoice ([9efa897](https://github.com/juliankoehn/billings/commit/9efa897a3a0ab14b520c477a0f907ed7aa7a18c3))
+* **ui:** products catalog and product picker in invoice editor ([22aba4f](https://github.com/juliankoehn/billings/commit/22aba4faecc988dfd49f6eb751bf3c3ef947a3f7))
+* **ui:** rename invoices section to Vorgänge, add cancellation filter ([845317a](https://github.com/juliankoehn/billings/commit/845317a59de951719d45b5ba77c68752e8c30bb3))
+* **ui:** settings page ([5e42299](https://github.com/juliankoehn/billings/commit/5e4229977add6ac54a7ae3de603043f91aa8c62f))
+
+
+### Bug Fixes
+
+* **core:** storno minus signs, rate column only for domestic, 0% exemption note, yearly reset by later year only, fsync archived PDF ([b50ada4](https://github.com/juliankoehn/billings/commit/b50ada4b1fb04f77191e5e22268993eb1724c64b))
+* remaining review minors (empty price, period check, keyed line nets, preview sequencing, frozen logo, CSP, async commands, deleted customer, storno duplicate), immediate tax rate management with confirmation ([2434866](https://github.com/juliankoehn/billings/commit/24348664581cf4c3980b0610f3543a0c679d464f))
+* **ui:** editor layout, dev preview with sample data ([1bc72fb](https://github.com/juliankoehn/billings/commit/1bc72fbe02b72c6331fcd7877e060dfc59ddcf5d))
+* **ui:** stop issuing on failed save, flush edits before leaving, storno not counted as open, 0.500 parsing; settings for customer numbers and 0% note; preview without inner scrollbar ([069eca2](https://github.com/juliankoehn/billings/commit/069eca212bbc129148635523181488c9897585c0))
+* **ui:** vite client types ([3c3bd20](https://github.com/juliankoehn/billings/commit/3c3bd20090ae65822469049ac7988e7b01312d04))

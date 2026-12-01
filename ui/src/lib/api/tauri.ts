@@ -12,6 +12,7 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
 
 export function createTauriApi(): BillingsApi {
   return {
+    appUpdateAllowed: () => call("app_update_allowed"),
     appOpenDataDir: () => call("app_open_data_dir"),
     settingsGet: () => call("settings_get"),
     settingsSave: (settings) => call("settings_save", { settings }),

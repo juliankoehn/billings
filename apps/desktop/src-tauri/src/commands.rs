@@ -22,6 +22,14 @@ pub fn app_version() -> &'static str {
 }
 
 #[tauri::command]
+pub fn app_update_allowed() -> bool {
+    crate::environment::self_update_allowed(
+        |k| std::env::var(k).ok(),
+        |p| std::path::Path::new(p).exists(),
+    )
+}
+
+#[tauri::command]
 pub async fn app_open_data_dir(app: tauri::AppHandle, core: State<'_, Core>) -> R<()> {
     app.opener()
         .open_path(core.data_dir().to_string_lossy(), None::<&str>)

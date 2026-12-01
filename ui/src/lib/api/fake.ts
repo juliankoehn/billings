@@ -144,6 +144,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   }
 
   const api: BillingsApi = {
+    async appUpdateAllowed() {
+      return false
+    },
     async appOpenDataDir() {},
     async settingsGet() {
       return structuredClone(settings)

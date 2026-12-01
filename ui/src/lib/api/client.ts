@@ -14,6 +14,7 @@ import type { Settings } from "./generated/Settings"
 import type { ValidationIssue } from "./generated/ValidationIssue"
 
 export interface BillingsApi {
+  appUpdateAllowed(): Promise<boolean>
   appOpenDataDir(): Promise<void>
   settingsGet(): Promise<Settings>
   settingsSave(settings: Settings): Promise<Settings>

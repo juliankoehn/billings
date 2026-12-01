@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, untrack } from "svelte"
-  import { Toast, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/svelte/toast"
+  import { onDestroy, onMount, untrack } from "svelte"
+  import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/svelte/toast"
   import TopNav from "./components/TopNav.svelte"
   import { toast } from "./lib/toast"
+  import { startAutoUpdate } from "./lib/updater"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
   import CustomerDetail from "./routes/CustomerDetail.svelte"
@@ -21,6 +22,7 @@
   const router = createRouter()
   setRouter(router)
   onDestroy(() => router.destroy())
+  onMount(() => void startAutoUpdate(untrack(() => props.api)))
 </script>
 
 <TopNav />
@@ -50,6 +52,7 @@
       <ToastTitle />
       <ToastDescription />
     </div>
+    <ToastAction data-variant="solid" />
     <ToastClose aria-label="Schließen" />
   </Toast>
 </ToastRegion>

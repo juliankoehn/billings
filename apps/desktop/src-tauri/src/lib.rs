@@ -1,5 +1,6 @@
 mod backup;
 mod commands;
+mod environment;
 
 use billings_core::Core;
 use tauri::Manager;
@@ -8,6 +9,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let core = Core::open(&data_dir)?;
@@ -19,6 +22,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app_version,
+            commands::app_update_allowed,
             commands::app_open_data_dir,
             commands::settings_get,
             commands::settings_save,

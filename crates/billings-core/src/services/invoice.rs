@@ -308,6 +308,39 @@ impl InvoiceService<'_> {
         )
     }
 
+    pub fn suggested_file_name(&self, id: Uuid) -> Result<String> {
+        let inv = load_invoice(&self.core.conn(), id)?;
+        let prefix = if inv.kind == InvoiceKind::Cancellation {
+            "Stornorechnung"
+        } else {
+            "Rechnung"
+        };
+        let number = inv.number.unwrap_or_else(|| "Entwurf".into());
+        let safe: String = number
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        Ok(format!("{prefix}-{safe}.pdf"))
+    }
+
+    pub fn export_pdf(&self, id: Uuid, target: &std::path::Path) -> Result<()> {
+        let inv = load_invoice(&self.core.conn(), id)?;
+        let file = inv.pdf_file.ok_or_else(|| {
+            CoreError::invalid("pdfFile", "Nur gestellte Rechnungen haben ein PDF")
+        })?;
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::copy(self.core.data_dir().join(file), target)?;
+        Ok(())
+    }
+
     pub fn preview_svg(&self, id: Uuid) -> Result<Vec<String>> {
         let (snap, draft, settings) = {
             let conn = self.core.conn();

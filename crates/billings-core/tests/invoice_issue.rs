@@ -472,3 +472,24 @@ fn list_links_invoice_and_cancellation() {
     assert_eq!(st.related_id, Some(id));
     assert_eq!(st.related_number.as_deref(), Some("2026-0043"));
 }
+
+#[test]
+fn issued_pdf_can_be_exported_to_a_chosen_path() {
+    let t = setup();
+    let id = draft(&t, d(2026, 12, 1));
+    let target = t.dir.path().join("export/Rechnung-2026-0043.pdf");
+    assert!(matches!(
+        t.core.invoices().export_pdf(id, &target),
+        Err(CoreError::Validation(_))
+    ));
+    let issued = t.core.invoices().issue(id, d(2026, 12, 1)).unwrap();
+    t.core.invoices().export_pdf(id, &target).unwrap();
+    assert_eq!(
+        std::fs::read(&target).unwrap(),
+        std::fs::read(t.dir.path().join(issued.pdf_file.unwrap())).unwrap()
+    );
+    assert_eq!(
+        t.core.invoices().suggested_file_name(id).unwrap(),
+        "Rechnung-2026-0043.pdf"
+    );
+}

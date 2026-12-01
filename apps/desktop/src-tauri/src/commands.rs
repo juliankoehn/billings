@@ -198,3 +198,14 @@ pub async fn invoices_reveal_xml(app: tauri::AppHandle, core: State<'_, Core>, i
         .reveal_item_in_dir(core.data_dir().join(file))
         .map_err(|e| CoreError::Io(e.to_string()))
 }
+
+#[tauri::command]
+pub async fn invoices_pdf_file_name(core: State<'_, Core>, id: Uuid) -> R<String> {
+    core.invoices().suggested_file_name(id)
+}
+
+#[tauri::command]
+pub async fn invoices_export_pdf(core: State<'_, Core>, id: Uuid, target: String) -> R<()> {
+    core.invoices()
+        .export_pdf(id, std::path::Path::new(&target))
+}

@@ -214,3 +214,18 @@ test("the list can be filtered to cancellations", async () => {
   await vi.waitFor(() => expect(within(table).getAllByRole("row")).toHaveLength(2))
   expect(within(table).getByText(/Storno zu 2026-0043/)).toBeInTheDocument()
 })
+
+test("an issued invoice can be saved as PDF from editor and list", async () => {
+  const { api } = await openDraft(complete)
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Jetzt stellen" }))
+  await user.click(await screen.findByRole("button", { name: "PDF speichern unter…" }))
+  expect(await screen.findByText("PDF gespeichert")).toBeInTheDocument()
+  window.location.hash = "#/invoices"
+  const table = await screen.findByRole("table", { name: "Vorgänge" })
+  await user.click(await within(table).findByRole("button", { name: "Aktionen für 2026-0043 ACME GmbH" }))
+  await user.click(await screen.findByRole("menuitem", { name: "PDF speichern unter…" }))
+  await vi.waitFor(() => expect(api.calls.invoicesSavePdfAs).toHaveLength(2))
+})

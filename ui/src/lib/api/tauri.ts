@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
-import { open } from "@tauri-apps/plugin-dialog"
+import { open, save } from "@tauri-apps/plugin-dialog"
 import { type BillingsApi, toApiError } from "./client"
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -42,6 +42,13 @@ export function createTauriApi(): BillingsApi {
     invoicesCancel: (id) => call("invoices_cancel", { id }),
     invoicesOpenPdf: (id) => call("invoices_open_pdf", { id }),
     invoicesRevealXml: (id) => call("invoices_reveal_xml", { id }),
+    invoicesSavePdfAs: async (id) => {
+      const defaultPath = await call<string>("invoices_pdf_file_name", { id })
+      const target = await save({ defaultPath, filters: [{ name: "PDF", extensions: ["pdf"] }] })
+      if (!target) return null
+      await call("invoices_export_pdf", { id, target })
+      return target
+    },
     articlesList: () => call("articles_list"),
     articlesCreate: (input) => call("articles_create", { input }),
     articlesUpdate: (id, input) => call("articles_update", { id, input }),

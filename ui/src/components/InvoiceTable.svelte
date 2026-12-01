@@ -59,6 +59,11 @@
         case "pdf":
           await api.invoicesOpenPdf(inv.id).catch((e) => toast("PDF konnte nicht geöffnet werden", { description: toApiError(e).message }))
           break
+        case "save": {
+          const target = await api.invoicesSavePdfAs(inv.id)
+          if (target) toast("PDF gespeichert", { description: target })
+          break
+        }
         case "related":
           if (inv.relatedId) router.navigate(`#/invoices/${inv.relatedId}`)
           break
@@ -128,6 +133,7 @@
               <MenuItem value="open">Öffnen</MenuItem>
               {#if inv.kind === "invoice"}<MenuItem value="duplicate">Duplizieren</MenuItem>{/if}
               {#if inv.status !== "draft"}<MenuItem value="pdf">PDF öffnen</MenuItem>{/if}
+              {#if inv.status !== "draft"}<MenuItem value="save">PDF speichern unter…</MenuItem>{/if}
               {#if inv.relatedId}<MenuItem value="related">{inv.kind === "cancellation" ? "Zur Originalrechnung" : "Zur Stornorechnung"}</MenuItem>{/if}
               {#if inv.kind === "invoice" && inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
               {#if inv.kind === "invoice" && (inv.status === "issued" || inv.status === "paid")}<MenuItem value="cancel">Stornieren</MenuItem>{/if}

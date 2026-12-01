@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "billings-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "billings-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "billings-core",
  "chrono",

@@ -48,6 +48,8 @@ pub fn run() {
             commands::invoices_cancel,
             commands::invoices_open_pdf,
             commands::invoices_reveal_xml,
+            commands::invoices_pdf_file_name,
+            commands::invoices_export_pdf,
             commands::articles_list,
             commands::articles_create,
             commands::articles_update,

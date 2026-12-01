@@ -283,6 +283,15 @@
     if (returnValue === "today") issue(true)
   }
 
+  async function savePdf(invoiceId: string) {
+    try {
+      const target = await api.invoicesSavePdfAs(invoiceId)
+      if (target) toast("PDF gespeichert", { description: target })
+    } catch (e) {
+      toast("PDF konnte nicht gespeichert werden", { description: toApiError(e).message })
+    }
+  }
+
   async function openPdf(invoiceId: string) {
     try {
       await api.invoicesOpenPdf(invoiceId)
@@ -355,6 +364,7 @@
     <div class="actions">
       {#if readOnly}
         <Button onclick={() => openPdf(id)}>PDF öffnen</Button>
+        <Button onclick={() => savePdf(id)}>PDF speichern unter…</Button>
         {#if invoice.xmlFile}<Button onclick={() => api.invoicesRevealXml(id).catch((e) => toast("XML nicht gefunden", { description: toApiError(e).message }))}>E-Rechnung (XML) zeigen</Button>{/if}
         {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
         {#if invoice.kind === "invoice" && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}

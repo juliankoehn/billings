@@ -326,6 +326,10 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesRevealXml(invoiceId) {
       track("invoicesRevealXml", [invoiceId])
     },
+    async invoicesSavePdfAs(invoiceId) {
+      track("invoicesSavePdfAs", [invoiceId])
+      return `/home/test/Rechnung-${get(invoiceId).number}.pdf`
+    },
     async articlesList() {
       return [...articles.values()].sort((a, b) => a.title.localeCompare(b.title))
     },

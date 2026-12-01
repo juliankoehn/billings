@@ -15,11 +15,26 @@ use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards};
 
 static TEMPLATE: &str = include_str!("invoice.typ");
-static FONTS: [&[u8]; 4] = [
+static FONTS: [&[u8]; 19] = [
     include_bytes!("../../assets/fonts/SourceSans3-Regular.otf"),
     include_bytes!("../../assets/fonts/SourceSans3-Semibold.otf"),
     include_bytes!("../../assets/fonts/SourceSans3-Bold.otf"),
     include_bytes!("../../assets/fonts/SourceSans3-It.otf"),
+    include_bytes!("../../assets/fonts/IBMPlexSans-Regular.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexSans-Italic.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexSans-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexSans-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Barlow-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Barlow-Italic.ttf"),
+    include_bytes!("../../assets/fonts/Barlow-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Barlow-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Lato-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Lato-Italic.ttf"),
+    include_bytes!("../../assets/fonts/Lato-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Lato-Bold.ttf"),
+    include_bytes!("../../assets/fonts/LibreBaskerville-Regular.ttf"),
+    include_bytes!("../../assets/fonts/LibreBaskerville-Italic.ttf"),
+    include_bytes!("../../assets/fonts/LibreBaskerville-Bold.ttf"),
 ];
 
 fn engine() -> &'static TypstEngine<TypstTemplateMainFile> {
@@ -117,6 +132,7 @@ pub fn build_snapshot(
         tax_note,
         currency: "EUR".into(),
         logo: None,
+        design: None,
         payments: payments(inv, settings, number),
         e_invoice: match customer.e_invoice_format {
             EInvoiceFormat::Xrechnung => Some(EInvoiceFormat::Xrechnung),
@@ -135,6 +151,12 @@ fn compile(
     let data = serde_json::to_string(&document::render_data(snap, draft))?;
     let mut inputs = Dict::new();
     inputs.insert("data".into(), data.into_value());
+    let design = snap.design.clone().unwrap_or_default();
+    inputs.insert("font".into(), design.font.family().into_value());
+    inputs.insert(
+        "design".into(),
+        serde_json::to_string(&design)?.into_value(),
+    );
     if let Some(xml) = xml {
         inputs.insert(
             "xml".into(),

@@ -155,6 +155,9 @@ pub struct InvoiceSnapshot {
     pub currency: String,
     #[serde(default)]
     pub logo: Option<SnapshotLogo>,
+    /// Beim Stellen eingefrorenes Rechnungsdesign; fehlt bei alten Rechnungen (= Standard).
+    #[serde(default)]
+    pub design: Option<crate::model::design::InvoiceDesign>,
     #[serde(default)]
     pub payments: Vec<SnapshotPayment>,
     #[serde(default)]

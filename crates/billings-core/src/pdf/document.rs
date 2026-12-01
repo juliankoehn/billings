@@ -209,6 +209,10 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     if !buyer.vat_id.is_empty() {
         info.push(["Ihre USt-IdNr.".into(), buyer.vat_id.clone()]);
     }
+    let footer_hidden = s.design.as_ref().is_some_and(|d| !d.show_footer);
+    if footer_hidden && !seller.tax_number.is_empty() {
+        info.push(["Unsere Steuernr.".into(), seller.tax_number.clone()]);
+    }
     if !seller.vat_id.is_empty() {
         info.push(["Unsere USt-IdNr.".into(), seller.vat_id.clone()]);
     }

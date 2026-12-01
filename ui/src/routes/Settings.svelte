@@ -15,6 +15,7 @@
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs"
   import { onMount } from "svelte"
+  import DesignPanel from "../components/design/DesignPanel.svelte"
   import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
@@ -48,6 +49,8 @@
       const current = await api.settingsGet()
       settings.taxRates = current.taxRates
       settings.paymentMethods = current.paymentMethods
+      settings.design = current.design
+      settings.logoFile = current.logoFile
       settings = await api.settingsSave($state.snapshot(settings))
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
       toast("Einstellungen gespeichert")
@@ -58,16 +61,6 @@
     }
   }
 
-  async function chooseLogo() {
-    const path = await api.pickLogoFile()
-    if (!path) return
-    try {
-      settings = await api.settingsSetLogo(path)
-      toast("Logo übernommen")
-    } catch (e) {
-      errors.take(e)
-    }
-  }
 </script>
 
 <header class="page-header">
@@ -82,6 +75,7 @@
         <TabsTab value="payment">Zahlung</TabsTab>
         <TabsTab value="tax">Steuer</TabsTab>
         <TabsTab value="invoice">Rechnung</TabsTab>
+        <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
       </TabsList>
 
@@ -196,11 +190,11 @@
           </Field>
           <TextField label="Einleitungstext" bind:value={settings.introText} multiline class="wide" />
           <TextField label="Schlusstext" bind:value={settings.closingText} multiline class="wide" />
-          <div class="wide logo-row">
-            <span>Logo: {settings.logoFile ?? "keins"}</span>
-            <Button type="button" onclick={chooseLogo}>Logo wählen…</Button>
-          </div>
         </div>
+      </TabsPanel>
+
+      <TabsPanel value="design">
+        <DesignPanel />
       </TabsPanel>
 
       <TabsPanel value="data">
@@ -209,7 +203,7 @@
       </TabsPanel>
     </Tabs>
 
-    {#if tab !== "payment" && tab !== "data"}
+    {#if tab !== "payment" && tab !== "data" && tab !== "design"}
       <div class="actions">
         <Button type="submit" data-variant="solid" disabled={saving}>Speichern</Button>
       </div>
@@ -236,11 +230,6 @@
   .preview {
     margin: 0;
     color: var(--ui-muted-foreground);
-  }
-  .logo-row {
-    display: flex;
-    align-items: center;
-    gap: 1rem;
   }
   .actions {
     margin-top: 1rem;

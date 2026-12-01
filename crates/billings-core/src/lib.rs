@@ -2,6 +2,7 @@ pub mod calc;
 pub mod db;
 pub mod einvoice;
 pub mod error;
+pub mod letterhead;
 pub mod model;
 pub mod money;
 pub mod numbering;

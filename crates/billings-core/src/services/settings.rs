@@ -213,6 +213,12 @@ impl SettingsService<'_> {
         self.save(s)
     }
 
+    pub fn clear_logo(&self) -> Result<Settings> {
+        let mut s = self.get()?;
+        s.logo_file = None;
+        self.save(s)
+    }
+
     pub fn sequence(&self) -> Result<NumberSequence> {
         load_sequence(&self.core.conn())
     }

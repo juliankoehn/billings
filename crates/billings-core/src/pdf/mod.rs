@@ -37,6 +37,32 @@ static FONTS: [&[u8]; 19] = [
     include_bytes!("../../assets/fonts/LibreBaskerville-Bold.ttf"),
 ];
 
+const LETTERHEAD_CHECK: &str = r#"#set document(title: "Briefpapier", date: datetime(year: 2026, month: 1, day: 1))
+#set page(paper: "a4", margin: 0pt)
+#image(sys.inputs.img, format: sys.inputs.fmt, width: 100%, height: 100%, fit: "contain")
+"#;
+
+/// Prüft, ob ein Briefpapier-Asset in einem PDF/A-3b-Export verwendbar ist.
+pub(crate) fn check_letterhead(bytes: &[u8], format: &str) -> Result<()> {
+    static CHECK: OnceLock<TypstEngine<TypstTemplateMainFile>> = OnceLock::new();
+    let engine = CHECK.get_or_init(|| TypstEngine::builder().main_file(LETTERHEAD_CHECK).build());
+    let mut inputs = Dict::new();
+    inputs.insert("img".into(), Bytes::new(bytes.to_vec()).into_value());
+    inputs.insert("fmt".into(), format.into_value());
+    let doc: PagedDocument = engine
+        .compile_with_input(inputs)
+        .output
+        .map_err(|e| CoreError::Pdf(format!("Briefpapier lässt sich nicht setzen ({e:?})")))?;
+    let options = PdfOptions {
+        standards: PdfStandards::new(&[PdfStandard::A_3b])
+            .map_err(|e| CoreError::Pdf(format!("{e:?}")))?,
+        ..Default::default()
+    };
+    typst_pdf::pdf(&doc, &options)
+        .map(|_| ())
+        .map_err(|e| CoreError::Pdf(format!("nicht PDF/A-tauglich ({e:?})")))
+}
+
 fn engine() -> &'static TypstEngine<TypstTemplateMainFile> {
     static ENGINE: OnceLock<TypstEngine<TypstTemplateMainFile>> = OnceLock::new();
     ENGINE.get_or_init(|| {

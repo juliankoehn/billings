@@ -1,5 +1,6 @@
 pub mod article;
 pub mod customer;
+pub mod design;
 pub mod invoice;
 pub mod issue;
 pub mod settings;
@@ -55,6 +56,10 @@ impl Core {
         Ok(self
             .conn()
             .pragma_query_value(None, "journal_mode", |r| r.get(0))?)
+    }
+
+    pub fn design(&self) -> design::DesignService<'_> {
+        design::DesignService { core: self }
     }
 
     pub fn settings(&self) -> settings::SettingsService<'_> {

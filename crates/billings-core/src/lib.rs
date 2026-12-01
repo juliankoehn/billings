@@ -1,5 +1,6 @@
 pub mod calc;
 pub mod db;
+pub mod einvoice;
 pub mod error;
 pub mod model;
 pub mod money;

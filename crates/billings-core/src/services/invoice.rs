@@ -35,7 +35,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at, payment_methods";
+    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file";
 
 struct Header {
     inv: Invoice,
@@ -75,6 +75,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             snapshot: None,
             pdf_file: r.get(15)?,
             pdf_sha256: r.get(16)?,
+            xml_file: r.get(22)?,
             issued_at: r
                 .get::<_, Option<String>>(17)?
                 .map(|s| parse_ts(&s))

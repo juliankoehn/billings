@@ -155,6 +155,13 @@
           <p class="preview wide">Nächste Nummer: {preview}</p>
           <Field class="wide">
             <label class="switch-row">
+              <Switch bind:checked={settings.zugferd}><SwitchThumb /></Switch>
+              E-Rechnung (ZUGFeRD) in jede Rechnung einbetten
+            </label>
+            <FieldDescription>Das PDF enthält zusätzlich die strukturierte Rechnung nach EN 16931. Buchhaltungsprogramme lesen sie automatisch aus, für Menschen bleibt es ein normales PDF.</FieldDescription>
+          </Field>
+          <Field class="wide">
+            <label class="switch-row">
               <Switch bind:checked={settings.yearlyReset}><SwitchThumb /></Switch>
               Laufnummer jedes Jahr neu bei 1 beginnen
             </label>

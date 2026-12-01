@@ -157,6 +157,8 @@ pub struct InvoiceSnapshot {
     pub logo: Option<SnapshotLogo>,
     #[serde(default)]
     pub payments: Vec<SnapshotPayment>,
+    #[serde(default)]
+    pub e_invoice: Option<crate::model::customer::EInvoiceFormat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -224,6 +226,7 @@ pub struct Invoice {
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,
+    pub xml_file: Option<String>,
     pub issued_at: Option<DateTime<Utc>>,
     pub paid_on: Option<NaiveDate>,
     pub created_at: DateTime<Utc>,

@@ -4,7 +4,9 @@ use super::invoice::{
 };
 use super::settings::{load_sequence, load_settings};
 use crate::calc::compute_totals;
+use crate::einvoice::{Profile, cii_xml};
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::customer::EInvoiceFormat;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::invoice::*;
 use crate::model::settings::Settings;
@@ -45,6 +47,7 @@ fn customer_input(c: &Customer) -> CustomerInput {
         tax_mode: c.tax_mode,
         payment_days: c.payment_days,
         payment_method_ids: c.payment_method_ids.clone(),
+        e_invoice_format: c.e_invoice_format,
     }
 }
 
@@ -82,6 +85,32 @@ fn mandatory_issues(
             "company.vatId",
             "Eigene USt-IdNr. ist bei Reverse Charge Pflicht",
         ));
+    }
+    if customer.e_invoice_format == EInvoiceFormat::Xrechnung {
+        if inv.buyer_reference.trim().is_empty() {
+            issues.push(ValidationIssue::new(
+                "buyerReference",
+                "XRechnung braucht eine Leitweg-ID bzw. Käuferreferenz",
+            ));
+        }
+        if customer.email.trim().is_empty() {
+            issues.push(ValidationIssue::new(
+                "customer.email",
+                "XRechnung braucht die E-Mail-Adresse des Kunden",
+            ));
+        }
+        if co.email.trim().is_empty() {
+            issues.push(ValidationIssue::new(
+                "company.email",
+                "XRechnung braucht deine E-Mail-Adresse (Einstellungen → Firma)",
+            ));
+        }
+        if co.phone.trim().is_empty() {
+            issues.push(ValidationIssue::new(
+                "company.phone",
+                "XRechnung braucht deine Telefonnummer (Einstellungen → Firma)",
+            ));
+        }
     }
     let zero_rated = inv
         .totals
@@ -170,20 +199,46 @@ fn file_name(number: &str) -> String {
         .collect()
 }
 
-struct WrittenFile(Option<PathBuf>);
+struct WrittenFile(Vec<PathBuf>);
 
 impl WrittenFile {
     fn keep(mut self) {
-        self.0 = None;
+        self.0.clear();
     }
 }
 
 impl Drop for WrittenFile {
     fn drop(&mut self) {
-        if let Some(p) = self.0.take() {
+        for p in self.0.drain(..) {
             let _ = std::fs::remove_file(p);
         }
     }
+}
+
+fn write_durable(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+    if path.exists() {
+        return Err(CoreError::Io(format!(
+            "Datei existiert bereits: {}",
+            path.display()
+        )));
+    }
+    let tmp = path.with_extension("tmp");
+    let written = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)?;
+        if let Some(dir) = path.parent().and_then(|p| std::fs::File::open(p).ok()) {
+            let _ = dir.sync_all();
+        }
+        Ok(())
+    })();
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e.into());
+    }
+    Ok(())
 }
 
 impl InvoiceService<'_> {
@@ -248,34 +303,34 @@ impl InvoiceService<'_> {
             )));
         }
         std::fs::create_dir_all(abs.parent().unwrap())?;
-        let tmp = abs.with_extension("pdf.tmp");
-        let written = (|| -> std::io::Result<()> {
-            use std::io::Write;
-            let mut f = std::fs::File::create(&tmp)?;
-            f.write_all(&pdf)?;
-            f.sync_all()?;
-            std::fs::rename(&tmp, &abs)?;
-            if let Ok(dir) = std::fs::File::open(abs.parent().unwrap()) {
-                let _ = dir.sync_all();
+        write_durable(&abs, &pdf)?;
+        let mut guard = WrittenFile(vec![abs]);
+        let xml_rel = match snap.e_invoice {
+            Some(format) => {
+                let profile = match format {
+                    EInvoiceFormat::Xrechnung => Profile::XRechnung,
+                    EInvoiceFormat::Zugferd => Profile::En16931,
+                };
+                let xml_rel = rel.with_extension("xml");
+                let xml_abs = self.core.data_dir().join(&xml_rel);
+                write_durable(&xml_abs, cii_xml(&snap, profile).as_bytes())?;
+                guard.0.push(xml_abs);
+                Some(xml_rel.to_string_lossy().replace('\\', "/"))
             }
-            Ok(())
-        })();
-        if let Err(e) = written {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.into());
-        }
-        let guard = WrittenFile(Some(abs));
+            None => None,
+        };
 
         let changed = conn.execute(
             "UPDATE invoices SET status = 'issued', number = ?2, snapshot = ?3, pdf_file = ?4, pdf_sha256 = ?5,
-             issued_at = ?6, updated_at = ?6 WHERE id = ?1 AND status = 'draft'",
+             issued_at = ?6, updated_at = ?6, xml_file = ?7 WHERE id = ?1 AND status = 'draft'",
             params![
                 inv.id.to_string(),
                 number,
                 serde_json::to_string(&snap)?,
                 rel.to_string_lossy().replace('\\', "/"),
                 hex::encode(Sha256::digest(&pdf)),
-                ts(now())
+                ts(now()),
+                xml_rel
             ],
         )?;
         if changed != 1 {

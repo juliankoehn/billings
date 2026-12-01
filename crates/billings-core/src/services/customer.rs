@@ -13,7 +13,7 @@ pub struct CustomerService<'a> {
 }
 
 const COLUMNS: &str = "id, customer_number, company_name, contact_name, street, postal_code, city, country, \
-    email, vat_id, leitweg_id, note, tax_mode, payment_days, created_at, updated_at, payment_methods";
+    email, vat_id, leitweg_id, note, tax_mode, payment_days, created_at, updated_at, payment_methods, e_invoice_format";
 
 fn tax_mode_str(m: TaxMode) -> &'static str {
     match m {
@@ -49,6 +49,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Customer> {
         payment_days: r.get(13)?,
         created_at: parse_ts(&r.get::<_, String>(14)?)?,
         updated_at: parse_ts(&r.get::<_, String>(15)?)?,
+        e_invoice_format: crate::model::customer::EInvoiceFormat::parse(&r.get::<_, String>(17)?),
         payment_method_ids: r
             .get::<_, Option<String>>(16)?
             .map(|j| serde_json::from_str(&j))
@@ -149,7 +150,7 @@ impl CustomerService<'_> {
             save_settings(&conn, settings)?;
         }
         conn.execute(
-            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16)"),
+            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17)"),
             params![
                 id.to_string(),
                 input.customer_number,
@@ -166,7 +167,8 @@ impl CustomerService<'_> {
                 tax_mode_str(input.tax_mode),
                 input.payment_days,
                 t,
-                input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?
+                input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?,
+                input.e_invoice_format.as_str()
             ],
         )?;
         load_customer(&conn, id)
@@ -180,7 +182,7 @@ impl CustomerService<'_> {
         conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
              city=?7, country=?8, email=?9, vat_id=?10, leitweg_id=?11, note=?12, tax_mode=?13, payment_days=?14,
-             updated_at=?15, payment_methods=?16 WHERE id=?1",
+             updated_at=?15, payment_methods=?16, e_invoice_format=?17 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_number,
@@ -197,7 +199,8 @@ impl CustomerService<'_> {
                 tax_mode_str(input.tax_mode),
                 input.payment_days,
                 ts(now()),
-                input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?
+                input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?,
+                input.e_invoice_format.as_str()
             ],
         )?;
         load_customer(&conn, id)

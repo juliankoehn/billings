@@ -20,6 +20,7 @@
   import TextField from "./TextField.svelte"
   import { useApi } from "../lib/api/client"
   import type { CustomerInput } from "../lib/api/generated/CustomerInput"
+  import type { EInvoiceFormat } from "../lib/api/generated/EInvoiceFormat"
   import type { TaxMode } from "../lib/api/generated/TaxMode"
   import { countries, taxModeLabels } from "../lib/countries"
   import { createErrors } from "../lib/errors.svelte"
@@ -37,7 +38,7 @@
   const errors = createErrors()
   const empty = (): CustomerInput => ({
     customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
-    email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null,
+    email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd",
   })
 
   let input = $state<CustomerInput>(empty())
@@ -132,7 +133,15 @@
       </NumberInput>
       <FieldDescription>Leer lassen für den Standard aus den Einstellungen.</FieldDescription>
     </Field>
-    <TextField label="Leitweg-ID" bind:value={input.leitwegId} description="Nur für Rechnungen an Behörden (XRechnung)." />
+    <TextField label="Leitweg-ID" bind:value={input.leitwegId} description="Für Rechnungen an Behörden (XRechnung)." />
+    <Field class="wide">
+      <FieldLabel>E-Rechnung</FieldLabel>
+      <RadioGroup value={input.eInvoiceFormat} onValueChange={(v) => { if (v) input.eInvoiceFormat = v as EInvoiceFormat }} class="radio-row">
+        <label><Radio value="zugferd"><RadioIndicator /></Radio>ZUGFeRD im PDF (Standard)</label>
+        <label><Radio value="xrechnung"><RadioIndicator /></Radio>XRechnung (Behörden, Leitweg-ID nötig)</label>
+      </RadioGroup>
+      <FieldDescription>XRechnung legt zusätzlich eine XML-Datei für Behördenportale ab.</FieldDescription>
+    </Field>
     <Field class="wide">
       <FieldLabel>Zahlungswege</FieldLabel>
       <RadioGroup

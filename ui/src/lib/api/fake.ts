@@ -42,6 +42,7 @@ export function defaultSettings(): Settings {
     customerNumberFormat: "K-{NNNN}",
     nextCustomerNumber: 1,
     paymentMethods: [],
+    zugferd: true,
   }
 }
 
@@ -116,7 +117,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     createCustomer({
       customerNumber: "", companyName: "", contactName: "", street: "Hauptstraße 1", postalCode: "10115",
       city: "Berlin", country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic",
-      paymentDays: null, paymentMethodIds: null, ...c,
+      paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd", ...c,
     })
   }
 
@@ -220,7 +221,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         paymentMethodIds: c.paymentMethodIds ?? settings.paymentMethods.filter((m) => m.defaultOn).map((m) => m.id), buyerReference: "",
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
-        customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, issuedAt: null, paidOn: null,
+        customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, xmlFile: null, issuedAt: null, paidOn: null,
         createdAt: today, updatedAt: today,
       }
       invoices.set(inv.id, inv)
@@ -321,6 +322,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async invoicesOpenPdf(invoiceId) {
       track("invoicesOpenPdf", [invoiceId])
+    },
+    async invoicesRevealXml(invoiceId) {
+      track("invoicesRevealXml", [invoiceId])
     },
     async articlesList() {
       return [...articles.values()].sort((a, b) => a.title.localeCompare(b.title))

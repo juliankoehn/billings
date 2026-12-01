@@ -3,7 +3,7 @@ mod document;
 pub use document::{country_name, fmt_date, fmt_decimal, fmt_iban, fmt_money};
 
 use crate::error::{CoreError, Result};
-use crate::model::customer::Customer;
+use crate::model::customer::{Customer, EInvoiceFormat};
 use crate::model::invoice::{Invoice, InvoiceSnapshot};
 use crate::model::settings::Settings;
 use crate::tax::TaxMode;
@@ -118,6 +118,11 @@ pub fn build_snapshot(
         currency: "EUR".into(),
         logo: None,
         payments: payments(inv, settings, number),
+        e_invoice: match customer.e_invoice_format {
+            EInvoiceFormat::Xrechnung => Some(EInvoiceFormat::Xrechnung),
+            EInvoiceFormat::Zugferd if settings.zugferd => Some(EInvoiceFormat::Zugferd),
+            EInvoiceFormat::Zugferd => None,
+        },
     }
 }
 
@@ -125,10 +130,17 @@ fn compile(
     snap: &InvoiceSnapshot,
     logo: Option<(&[u8], &str)>,
     draft: bool,
+    xml: Option<&str>,
 ) -> Result<PagedDocument> {
     let data = serde_json::to_string(&document::render_data(snap, draft))?;
     let mut inputs = Dict::new();
     inputs.insert("data".into(), data.into_value());
+    if let Some(xml) = xml {
+        inputs.insert(
+            "xml".into(),
+            Bytes::new(xml.as_bytes().to_vec()).into_value(),
+        );
+    }
     let qrs: Vec<typst::foundations::Value> = snap
         .payments
         .iter()
@@ -155,13 +167,79 @@ pub fn render_pdf(
     logo: Option<(&[u8], &str)>,
     draft: bool,
 ) -> Result<Vec<u8>> {
-    let doc = compile(snap, logo, draft)?;
+    let profile = match (draft, snap.e_invoice) {
+        (false, Some(EInvoiceFormat::Xrechnung)) => Some(crate::einvoice::Profile::XRechnung),
+        (false, Some(EInvoiceFormat::Zugferd)) => Some(crate::einvoice::Profile::En16931),
+        _ => None,
+    };
+    let xml = profile.map(|p| crate::einvoice::cii_xml(snap, p));
+    let doc = compile(snap, logo, draft, xml.as_deref())?;
     let options = PdfOptions {
         standards: PdfStandards::new(&[PdfStandard::A_3b])
             .map_err(|e| CoreError::Pdf(format!("{e:?}")))?,
         ..Default::default()
     };
-    typst_pdf::pdf(&doc, &options).map_err(|e| CoreError::Pdf(format!("{e:?}")))
+    let pdf = typst_pdf::pdf(&doc, &options).map_err(|e| CoreError::Pdf(format!("{e:?}")))?;
+    match profile {
+        Some(p) => factur_x_xmp(pdf, p.factur_x_level()),
+        None => Ok(pdf),
+    }
+}
+
+const FX_NS: &str = "urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#";
+
+fn factur_x_xmp(pdf: Vec<u8>, level: &str) -> Result<Vec<u8>> {
+    let err = |e: &dyn std::fmt::Display| CoreError::Pdf(format!("XMP: {e}"));
+    let mut doc = lopdf::Document::load_mem(&pdf).map_err(|e| err(&e))?;
+    let meta_ref = doc
+        .catalog()
+        .and_then(|c| c.get(b"Metadata"))
+        .and_then(|m| m.as_reference())
+        .map_err(|e| err(&e))?;
+    let stream = doc
+        .get_object_mut(meta_ref)
+        .and_then(|o| o.as_stream_mut())
+        .map_err(|e| err(&e))?;
+    let content = stream
+        .decompressed_content()
+        .unwrap_or_else(|_| stream.content.clone());
+    let xmp = String::from_utf8(content).map_err(|e| err(&e))?;
+    let property = |name: &str, desc: &str| {
+        format!(
+            r#"<rdf:li rdf:parseType="Resource"><pdfaProperty:name>{name}</pdfaProperty:name><pdfaProperty:valueType>Text</pdfaProperty:valueType><pdfaProperty:category>external</pdfaProperty:category><pdfaProperty:description>{desc}</pdfaProperty:description></rdf:li>"#
+        )
+    };
+    let schema = format!(
+        r#"<rdf:li rdf:parseType="Resource"><pdfaSchema:schema>Factur-X PDFA Extension Schema</pdfaSchema:schema><pdfaSchema:namespaceURI>{FX_NS}</pdfaSchema:namespaceURI><pdfaSchema:prefix>fx</pdfaSchema:prefix><pdfaSchema:property><rdf:Seq>{}{}{}{}</rdf:Seq></pdfaSchema:property></rdf:li>"#,
+        property("DocumentFileName", "The name of the embedded XML document"),
+        property(
+            "DocumentType",
+            "The type of the hybrid document in capital letters, e.g. INVOICE or ORDER"
+        ),
+        property(
+            "Version",
+            "The actual version of the standard applying to the embedded XML document"
+        ),
+        property(
+            "ConformanceLevel",
+            "The conformance level of the embedded XML document"
+        ),
+    );
+    let description = format!(
+        r#"<rdf:Description rdf:about="" xmlns:fx="{FX_NS}"><fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>{level}</fx:ConformanceLevel></rdf:Description>"#
+    );
+    let bag_end = "</rdf:Bag></pdfaExtension:schemas>";
+    if !xmp.contains(bag_end) || !xmp.contains("</rdf:RDF>") {
+        return Err(CoreError::Pdf("XMP: unerwartetes Format".into()));
+    }
+    let xmp = xmp
+        .replacen(bag_end, &format!("{schema}{bag_end}"), 1)
+        .replacen("</rdf:RDF>", &format!("{description}</rdf:RDF>"), 1);
+    stream.set_plain_content(xmp.into_bytes());
+    stream.dict.remove(b"Filter");
+    let mut out = Vec::new();
+    doc.save_to(&mut out).map_err(|e| err(&e))?;
+    Ok(out)
 }
 
 pub fn render_svg(
@@ -169,7 +247,7 @@ pub fn render_svg(
     logo: Option<(&[u8], &str)>,
     draft: bool,
 ) -> Result<Vec<String>> {
-    let doc = compile(snap, logo, draft)?;
+    let doc = compile(snap, logo, draft, None)?;
     let options = typst_svg::SvgOptions::default();
     Ok(doc
         .pages()

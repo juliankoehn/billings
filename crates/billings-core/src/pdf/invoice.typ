@@ -1,4 +1,13 @@
 #let d = json(bytes(sys.inputs.data))
+#if "xml" in sys.inputs {
+  pdf.attach(
+    "factur-x.xml",
+    sys.inputs.xml,
+    relationship: "alternative",
+    mime-type: "text/xml",
+    description: "Factur-X/ZUGFeRD-Rechnung",
+  )
+}
 #let logo = sys.inputs.at("logo", default: none)
 #let accent = rgb("#1e4078")
 #let muted = rgb("#555555")

@@ -5,4 +5,4 @@ import type { PaymentMethod } from "./PaymentMethod";
 import type { TaxNotes } from "./TaxNotes";
 import type { Unit } from "./Unit";
 
-export type Settings = { company: Company, bank: BankAccount, smallBusiness: boolean, taxRates: string[], units: Array<Unit>, notes: TaxNotes, numberFormat: string, yearlyReset: boolean, defaultPaymentDays: number, introText: string, closingText: string, logoFile: string | null, customerNumberFormat: string, nextCustomerNumber: number, paymentMethods: Array<PaymentMethod>, };
+export type Settings = { company: Company, bank: BankAccount, smallBusiness: boolean, taxRates: string[], units: Array<Unit>, notes: TaxNotes, numberFormat: string, yearlyReset: boolean, defaultPaymentDays: number, introText: string, closingText: string, logoFile: string | null, customerNumberFormat: string, nextCustomerNumber: number, paymentMethods: Array<PaymentMethod>, zugferd: boolean, };

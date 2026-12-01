@@ -135,6 +135,7 @@ pub struct Settings {
     pub customer_number_format: String,
     pub next_customer_number: u32,
     pub payment_methods: Vec<PaymentMethod>,
+    pub zugferd: bool,
 }
 
 impl Default for Settings {
@@ -165,6 +166,7 @@ impl Default for Settings {
             customer_number_format: "K-{NNNN}".into(),
             next_customer_number: 1,
             payment_methods: Vec::new(),
+            zugferd: true,
         }
     }
 }

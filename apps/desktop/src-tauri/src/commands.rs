@@ -187,3 +187,14 @@ pub async fn articles_update(core: State<'_, Core>, id: Uuid, input: ArticleInpu
 pub async fn articles_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
     core.articles().delete(id)
 }
+
+#[tauri::command]
+pub async fn invoices_reveal_xml(app: tauri::AppHandle, core: State<'_, Core>, id: Uuid) -> R<()> {
+    let inv = core.invoices().get(id)?;
+    let file = inv.xml_file.ok_or_else(|| {
+        CoreError::invalid("xmlFile", "Für diese Rechnung gibt es keine E-Rechnung")
+    })?;
+    app.opener()
+        .reveal_item_in_dir(core.data_dir().join(file))
+        .map_err(|e| CoreError::Io(e.to_string()))
+}

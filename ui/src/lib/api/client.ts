@@ -40,6 +40,7 @@ export interface BillingsApi {
   invoicesMarkUnpaid(id: string): Promise<Invoice>
   invoicesCancel(id: string): Promise<Invoice>
   invoicesOpenPdf(id: string): Promise<void>
+  invoicesRevealXml(id: string): Promise<void>
   articlesList(): Promise<Article[]>
   articlesCreate(input: ArticleInput): Promise<Article>
   articlesUpdate(id: string, input: ArticleInput): Promise<Article>

@@ -57,3 +57,28 @@ test("a customer can override the default payment methods", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Kunde anlegen" }))
   await vi.waitFor(() => expect(api.calls.customersCreate?.[0]?.[0]).toMatchObject({ paymentMethodIds: ["pp"] }))
 })
+
+test("e-invoice: settings switch and XRechnung per customer", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
+  window.location.hash = "#/settings"
+  const view = render(App, { props: { api } })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("tab", { name: "Rechnung" }))
+  const sw = screen.getByRole("switch", { name: "E-Rechnung (ZUGFeRD) in jede Rechnung einbetten" })
+  expect(sw).toBeChecked()
+  await user.click(sw)
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  expect((api.calls.settingsSave.at(-1)![0] as { zugferd: boolean }).zugferd).toBe(false)
+  view.unmount()
+
+  window.location.hash = "#/customers/new"
+  render(App, { props: { api } })
+  const dialog = await screen.findByRole("dialog", { name: "Neuer Kunde" })
+  await user.type(await within(dialog).findByRole("textbox", { name: "Firmenname" }), "Stadt Musterhausen")
+  await user.type(within(dialog).getByRole("textbox", { name: "Straße und Hausnummer" }), "Rathausplatz 1")
+  await user.type(within(dialog).getByRole("textbox", { name: "PLZ" }), "12345")
+  await user.type(within(dialog).getByRole("textbox", { name: "Ort" }), "Musterhausen")
+  await user.click(within(dialog).getByRole("radio", { name: /XRechnung/ }))
+  await user.click(within(dialog).getByRole("button", { name: "Kunde anlegen" }))
+  await vi.waitFor(() => expect(api.calls.customersCreate?.[0]?.[0]).toMatchObject({ eInvoiceFormat: "xrechnung" }))
+})

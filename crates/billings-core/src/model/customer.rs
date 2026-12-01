@@ -5,6 +5,32 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum EInvoiceFormat {
+    #[default]
+    Zugferd,
+    Xrechnung,
+}
+
+impl EInvoiceFormat {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            EInvoiceFormat::Zugferd => "zugferd",
+            EInvoiceFormat::Xrechnung => "xrechnung",
+        }
+    }
+
+    pub fn parse(s: &str) -> Self {
+        if s == "xrechnung" {
+            EInvoiceFormat::Xrechnung
+        } else {
+            EInvoiceFormat::Zugferd
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -24,6 +50,8 @@ pub struct Customer {
     pub tax_mode: TaxMode,
     pub payment_days: Option<u32>,
     pub payment_method_ids: Option<Vec<Uuid>>,
+    #[serde(default)]
+    pub e_invoice_format: EInvoiceFormat,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -56,6 +84,7 @@ pub struct CustomerInput {
     pub tax_mode: TaxMode,
     pub payment_days: Option<u32>,
     pub payment_method_ids: Option<Vec<Uuid>>,
+    pub e_invoice_format: EInvoiceFormat,
 }
 
 impl CustomerInput {

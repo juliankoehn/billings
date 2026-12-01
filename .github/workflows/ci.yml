@@ -59,3 +59,24 @@ jobs:
         run: pnpm --filter ui test
       - name: Build
         run: pnpm --filter ui build
+
+  einvoice:
+    name: E-Rechnung (KoSIT + Mustang)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Validate generated e-invoices
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EINVOICE_TOOLS: ${{ runner.temp }}/einvoice-tools
+        run: ./scripts/validate-einvoice.sh

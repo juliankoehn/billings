@@ -1,25 +1,30 @@
 import { relaunch } from "@tauri-apps/plugin-process"
 import { check } from "@tauri-apps/plugin-updater"
 import type { BillingsApi } from "./api/client"
-import { isDesktop } from "./desktop"
-import { toast } from "./toast"
+import { appWindow, isDesktop } from "./desktop"
+import { runUpdate, type UpdateState } from "./update.svelte"
 
 const SIX_HOURS = 6 * 60 * 60 * 1000
 
-async function run() {
-  const update = await check()
-  if (!update) return
-  await update.downloadAndInstall()
-  toast(`Update auf Version ${update.version} installiert`, {
-    description: "Wird beim nächsten Start aktiv.",
-    action: { label: "Jetzt neu starten", onAction: () => void relaunch() },
-  })
+// Every close request is refused while the guard is up, so Tauri never needs the destroy permission.
+async function guardClose(): Promise<() => void> {
+  return appWindow().onCloseRequested((event) => event.preventDefault())
 }
 
-export async function startAutoUpdate(api: BillingsApi) {
+export function restartApp() {
+  void relaunch()
+}
+
+export async function startAutoUpdate(api: BillingsApi, state: UpdateState) {
   if (!isDesktop || import.meta.env.DEV) return
   if (!(await api.appUpdateAllowed().catch(() => false))) return
-  const attempt = () => run().catch((e) => console.warn("Update-Prüfung fehlgeschlagen", e))
+  let timer: ReturnType<typeof setInterval> | undefined
+  const phase = () => state.phase.kind
+  const attempt = async () => {
+    if (phase() !== "idle") return
+    await runUpdate(check, state, guardClose).catch((e) => console.warn("Update fehlgeschlagen", e))
+    if (phase() === "ready") clearInterval(timer)
+  }
   await attempt()
-  setInterval(attempt, SIX_HOURS)
+  if (phase() !== "ready") timer = setInterval(() => void attempt(), SIX_HOURS)
 }

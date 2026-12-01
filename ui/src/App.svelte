@@ -3,7 +3,9 @@
   import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/svelte/toast"
   import TopNav from "./components/TopNav.svelte"
   import { toast } from "./lib/toast"
-  import { startAutoUpdate } from "./lib/updater"
+  import UpdateNotice from "./components/UpdateNotice.svelte"
+  import { createUpdateState } from "./lib/update.svelte"
+  import { restartApp, startAutoUpdate } from "./lib/updater"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
   import CustomerDetail from "./routes/CustomerDetail.svelte"
@@ -22,7 +24,8 @@
   const router = createRouter()
   setRouter(router)
   onDestroy(() => router.destroy())
-  onMount(() => void startAutoUpdate(untrack(() => props.api)))
+  const update = createUpdateState()
+  onMount(() => void startAutoUpdate(untrack(() => props.api), update))
 </script>
 
 <TopNav />
@@ -45,6 +48,8 @@
     {/if}
   </main>
 </div>
+
+<UpdateNotice state={update} onRestart={restartApp} />
 
 <ToastRegion toaster={toast}>
   <Toast>

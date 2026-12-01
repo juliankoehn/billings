@@ -15,6 +15,7 @@
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs"
   import { onMount } from "svelte"
+  import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
   import { useApi } from "../lib/api/client"
@@ -29,6 +30,7 @@
   let nextNumber = $state<number | null>(1)
   let savedNext = 1
   let saving = $state(false)
+  let tab = $state<string | null>("company")
 
   onMount(async () => {
     settings = await api.settingsGet()
@@ -45,6 +47,7 @@
     try {
       const current = await api.settingsGet()
       settings.taxRates = current.taxRates
+      settings.paymentMethods = current.paymentMethods
       settings = await api.settingsSave($state.snapshot(settings))
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
       toast("Einstellungen gespeichert")
@@ -73,10 +76,10 @@
 
 {#if settings}
   <form onsubmit={save}>
-    <Tabs defaultValue="company">
+    <Tabs bind:value={tab}>
       <TabsList aria-label="Bereiche der Einstellungen">
         <TabsTab value="company">Firma</TabsTab>
-        <TabsTab value="bank">Bank</TabsTab>
+        <TabsTab value="payment">Zahlung</TabsTab>
         <TabsTab value="tax">Steuer</TabsTab>
         <TabsTab value="invoice">Rechnung</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
@@ -99,13 +102,8 @@
         </div>
       </TabsPanel>
 
-      <TabsPanel value="bank">
-        <div class="grid">
-          <TextField label="Kontoinhaber" bind:value={settings.bank.accountHolder} />
-          <TextField label="Bank" bind:value={settings.bank.bankName} />
-          <TextField label="IBAN" bind:value={settings.bank.iban} error={errors.for("bank.iban")} />
-          <TextField label="BIC" bind:value={settings.bank.bic} />
-        </div>
+      <TabsPanel value="payment">
+        <PaymentMethods bind:methods={settings.paymentMethods} />
       </TabsPanel>
 
       <TabsPanel value="tax">
@@ -204,9 +202,11 @@
       </TabsPanel>
     </Tabs>
 
-    <div class="actions">
-      <Button type="submit" disabled={saving}>Speichern</Button>
-    </div>
+    {#if tab !== "payment" && tab !== "data"}
+      <div class="actions">
+        <Button type="submit" data-variant="solid" disabled={saving}>Speichern</Button>
+      </div>
+    {/if}
   </form>
 {/if}
 

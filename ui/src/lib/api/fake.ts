@@ -41,6 +41,7 @@ export function defaultSettings(): Settings {
     logoFile: null,
     customerNumberFormat: "K-{NNNN}",
     nextCustomerNumber: 1,
+    paymentMethods: [],
   }
 }
 
@@ -115,7 +116,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     createCustomer({
       customerNumber: "", companyName: "", contactName: "", street: "Hauptstraße 1", postalCode: "10115",
       city: "Berlin", country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic",
-      paymentDays: null, ...c,
+      paymentDays: null, paymentMethodIds: null, ...c,
     })
   }
 
@@ -210,7 +211,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       const inv: Invoice = {
         id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null,
         customerId, invoiceDate: today, serviceTime: { type: "period", from: "2026-11-01", to: "2026-11-30" },
-        paymentDays: c.paymentDays ?? settings.defaultPaymentDays, dueDate: today, buyerReference: "",
+        paymentDays: c.paymentDays ?? settings.defaultPaymentDays, dueDate: today,
+        paymentMethodIds: c.paymentMethodIds ?? settings.paymentMethods.filter((m) => m.defaultOn).map((m) => m.id), buyerReference: "",
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
         customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, issuedAt: null, paidOn: null,
@@ -258,6 +260,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       if (!settings.company.taxNumber && !settings.company.vatId)
         issues.push({ field: "company.taxNumber", message: "Steuernummer oder USt-IdNr. fehlt in den Einstellungen" })
       if (!inv.lines.length) issues.push({ field: "lines", message: "Die Rechnung hat keine Positionen" })
+      if (settings.paymentMethods.length && !inv.paymentMethodIds.length)
+        issues.push({ field: "paymentMethods", message: "Kein Zahlungsweg ausgewählt" })
       return { issues, invoiceDateInPast: inv.invoiceDate < today, earlierThanLastIssued: null }
     },
     async invoicesIssue(invoiceId) {

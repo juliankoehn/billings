@@ -4,6 +4,10 @@ import { defaultSettings, createFakeApi } from "./fake"
 export async function createSampleApi() {
   const settings = defaultSettings()
   settings.company = { ...settings.company, name: "Beispiel Software", street: "Musterweg 5", postalCode: "50667", city: "Köln", taxNumber: "215/5555/1234" }
+  settings.paymentMethods = [
+    { id: "pm-bank", kind: "bank", label: "Hauptkonto", accountHolder: "Beispiel Software", iban: "DE02120300000000202051", bic: "BYLADEM1001", bankName: "Beispielbank", paypalMe: "", showQr: true, defaultOn: true },
+    { id: "pm-paypal", kind: "paypal", label: "PayPal", accountHolder: "", iban: "", bic: "", bankName: "", paypalMe: "beispiel", showQr: true, defaultOn: false },
+  ]
   const api = createFakeApi({
     nextNumber: 40,
     settings,

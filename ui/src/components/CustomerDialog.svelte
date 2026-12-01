@@ -14,6 +14,9 @@
   import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/svelte/radio"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
+  import { onMount } from "svelte"
+  import type { PaymentMethod } from "../lib/api/generated/PaymentMethod"
+  import PaymentChoice from "./PaymentChoice.svelte"
   import TextField from "./TextField.svelte"
   import { useApi } from "../lib/api/client"
   import type { CustomerInput } from "../lib/api/generated/CustomerInput"
@@ -34,11 +37,13 @@
   const errors = createErrors()
   const empty = (): CustomerInput => ({
     customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
-    email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null,
+    email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null,
   })
 
   let input = $state<CustomerInput>(empty())
   let loaded = $state(false)
+  let methods = $state<PaymentMethod[]>([])
+  onMount(async () => (methods = (await api.settingsGet()).paymentMethods))
   let saving = $state(false)
 
   $effect(() => {
@@ -128,6 +133,22 @@
       <FieldDescription>Leer lassen für den Standard aus den Einstellungen.</FieldDescription>
     </Field>
     <TextField label="Leitweg-ID" bind:value={input.leitwegId} description="Nur für Rechnungen an Behörden (XRechnung)." />
+    <Field class="wide">
+      <FieldLabel>Zahlungswege</FieldLabel>
+      <RadioGroup
+        value={input.paymentMethodIds === null ? "default" : "custom"}
+        onValueChange={(v) => {
+          input.paymentMethodIds = v === "custom" ? methods.filter((m) => m.defaultOn).map((m) => m.id) : null
+        }}
+        class="radio-row"
+      >
+        <label><Radio value="default"><RadioIndicator /></Radio>Standard aus den Einstellungen</label>
+        <label><Radio value="custom"><RadioIndicator /></Radio>Eigene Auswahl</label>
+      </RadioGroup>
+    </Field>
+    {#if input.paymentMethodIds !== null}
+      <div class="wide"><PaymentChoice {methods} bind:selected={input.paymentMethodIds} legend="Zahlungswege für diesen Kunden" /></div>
+    {/if}
     <TextField label="Notiz" bind:value={input.note} multiline class="wide" />
     <div class="dialog-actions wide">
       <DialogClose type="button">Abbrechen</DialogClose>

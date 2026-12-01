@@ -19,6 +19,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { onDestroy, onMount, untrack } from "svelte"
   import PaidDialog from "../components/PaidDialog.svelte"
+  import PaymentChoice from "../components/PaymentChoice.svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
   import RLabel from "../components/RLabel.svelte"
   import StatusBadge from "../components/StatusBadge.svelte"
@@ -71,6 +72,7 @@
   let introText = $state("")
   let closingText = $state("")
   let lines = $state<LineDraft[]>([])
+  let paymentMethodIds = $state<string[]>([])
   let nextKey = 1
   let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
@@ -109,6 +111,7 @@
     orderReference = inv.orderReference
     introText = inv.introText
     closingText = inv.closingText
+    paymentMethodIds = inv.paymentMethodIds
     lines = inv.lines.map((l) => ({
       key: registerNet(l.net),
       articleId: l.articleId,
@@ -165,6 +168,7 @@
       orderReference,
       introText,
       closingText,
+      paymentMethodIds: [...paymentMethodIds],
       lines: lines.map((l, i) => ({
         articleId: l.articleId,
         title: l.title,
@@ -199,7 +203,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines])
+    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)
@@ -522,6 +526,9 @@
           <TextField label="Ihre Referenz / Leitweg-ID" bind:value={buyerReference} disabled={readOnly} />
           <TextField label="Bestellnummer des Kunden" bind:value={orderReference} disabled={readOnly} />
         </div>
+        <PaymentChoice methods={settings.paymentMethods} bind:selected={paymentMethodIds} legend="Zahlungswege auf dieser Rechnung" disabled={readOnly} />
+        {#if errors.for("paymentMethods")}<p class="error" role="alert">{errors.for("paymentMethods")}</p>{/if}
+
         <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
 
         {#if !readOnly}

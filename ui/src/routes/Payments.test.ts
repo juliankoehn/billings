@@ -1,0 +1,59 @@
+import { render, screen, within } from "@testing-library/svelte"
+import userEvent from "@testing-library/user-event"
+import App from "../App.svelte"
+import { createFakeApi } from "../lib/api/fake"
+
+const bank = (id: string, label: string, defaultOn: boolean) => ({
+  id, kind: "bank" as const, label, accountHolder: "Julian", iban: "DE02120300000000202051", bic: "", bankName: "Testbank",
+  paypalMe: "", showQr: true, defaultOn,
+})
+const paypal = { id: "pp", kind: "paypal" as const, label: "PayPal", accountHolder: "", iban: "", bic: "", bankName: "", paypalMe: "juliankoehn", showQr: true, defaultOn: false }
+
+test("adds a bank account in settings and saves it immediately", async () => {
+  const api = createFakeApi()
+  window.location.hash = "#/settings"
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("tab", { name: "Zahlung" }))
+  await user.click(screen.getByRole("button", { name: "Bankkonto hinzufügen" }))
+  const dialog = await screen.findByRole("dialog", { name: "Bankkonto hinzufügen" })
+  await user.type(within(dialog).getByRole("textbox", { name: "Bezeichnung" }), "Hauptkonto")
+  await user.type(within(dialog).getByRole("textbox", { name: "Kontoinhaber" }), "Julian Köhn")
+  await user.type(within(dialog).getByRole("textbox", { name: "IBAN" }), "DE02 1203 0000 0000 2020 51")
+  await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
+  await vi.waitFor(async () => expect((await api.settingsGet()).paymentMethods).toHaveLength(1))
+  const saved = (await api.settingsGet()).paymentMethods[0]
+  expect(saved).toMatchObject({ kind: "bank", label: "Hauptkonto", iban: "DE02 1203 0000 0000 2020 51", defaultOn: true, showQr: true })
+  expect(await screen.findByText("Hauptkonto")).toBeInTheDocument()
+})
+
+test("invoice editor lets you choose the payment methods for this invoice", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }], settings: { paymentMethods: [bank("b1", "Hauptkonto", true), paypal] } })
+  const [customer] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(customer.id)
+  expect(draft.paymentMethodIds).toEqual(["b1"])
+  window.location.hash = `#/invoices/${draft.id}`
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  const group = await screen.findByRole("group", { name: "Zahlungswege auf dieser Rechnung" })
+  expect(within(group).getByRole("checkbox", { name: /Hauptkonto/ })).toBeChecked()
+  await user.click(within(group).getByRole("checkbox", { name: /PayPal/ }))
+  await vi.waitFor(() => expect((api.calls.invoicesUpdateDraft?.at(-1)?.[1] as { paymentMethodIds: string[] })?.paymentMethodIds).toEqual(["b1", "pp"]), { timeout: 3000 })
+})
+
+test("a customer can override the default payment methods", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }], settings: { paymentMethods: [bank("b1", "Hauptkonto", true), paypal] } })
+  window.location.hash = "#/customers/new"
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  const dialog = await screen.findByRole("dialog", { name: "Neuer Kunde" })
+  await user.type(await within(dialog).findByRole("textbox", { name: "Firmenname" }), "PayPal Kunde")
+  await user.type(within(dialog).getByRole("textbox", { name: "Straße und Hausnummer" }), "Weg 1")
+  await user.type(within(dialog).getByRole("textbox", { name: "PLZ" }), "50667")
+  await user.type(within(dialog).getByRole("textbox", { name: "Ort" }), "Köln")
+  await user.click(within(dialog).getByRole("radio", { name: "Eigene Auswahl" }))
+  await user.click(within(dialog).getByRole("checkbox", { name: /Hauptkonto/ }))
+  await user.click(within(dialog).getByRole("checkbox", { name: /PayPal/ }))
+  await user.click(within(dialog).getByRole("button", { name: "Kunde anlegen" }))
+  await vi.waitFor(() => expect(api.calls.customersCreate?.[0]?.[0]).toMatchObject({ paymentMethodIds: ["pp"] }))
+})

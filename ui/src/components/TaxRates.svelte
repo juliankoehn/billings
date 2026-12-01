@@ -29,7 +29,7 @@
 
   async function persist(next: string[]) {
     const current = await api.settingsGet()
-    const saved = await api.settingsSave({ ...current, taxRates: next })
+    const saved = await api.settingsSave({ ...current, taxRates: $state.snapshot(next) })
     rates = saved.taxRates
   }
 

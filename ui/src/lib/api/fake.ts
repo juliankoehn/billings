@@ -91,6 +91,7 @@ export interface FakeSeed {
   customers?: Partial<CustomerInput>[]
   nextNumber?: number
   today?: string
+  version?: string
 }
 
 export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Record<string, unknown[][]> } {
@@ -157,6 +158,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   }
 
   const api: BillingsApi = {
+    async appVersion() {
+      return seed.version ?? "0.0.0"
+    },
     async appUpdateAllowed() {
       return false
     },

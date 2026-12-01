@@ -32,10 +32,14 @@
   let savedNext = 1
   let saving = $state(false)
   let tab = $state<string | null>("company")
+  let version = $state<string | null>(null)
+  let autoUpdate = $state(false)
 
   onMount(async () => {
     settings = await api.settingsGet()
     nextNumber = savedNext = (await api.sequenceGet()).nextNumber
+    version = await api.appVersion().catch(() => null)
+    autoUpdate = await api.appUpdateAllowed().catch(() => false)
   })
 
   const preview = $derived(settings ? formatNumberPreview(settings.numberFormat, nextNumber ?? 1) : "")
@@ -77,6 +81,7 @@
         <TabsTab value="invoice">Rechnung</TabsTab>
         <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
+        <TabsTab value="info">Info</TabsTab>
       </TabsList>
 
       <TabsPanel value="company">
@@ -201,9 +206,21 @@
         <p>Alle Daten liegen lokal auf diesem Rechner. Täglich wird automatisch eine Sicherung angelegt.</p>
         <Button type="button" onclick={() => api.appOpenDataDir()}>Datenordner öffnen</Button>
       </TabsPanel>
+
+      <TabsPanel value="info">
+        <div class="about">
+          <h2>Billings</h2>
+          <p class="version">{version ? `Version ${version}` : "Version unbekannt"}</p>
+          <p class="preview">
+            {autoUpdate
+              ? "Updates werden automatisch geladen und beim nächsten Start aktiv."
+              : "Updates kommen über die Paketverwaltung, mit der Billings installiert wurde."}
+          </p>
+        </div>
+      </TabsPanel>
     </Tabs>
 
-    {#if tab !== "payment" && tab !== "data" && tab !== "design"}
+    {#if tab !== "payment" && tab !== "data" && tab !== "design" && tab !== "info"}
       <div class="actions">
         <Button type="submit" data-variant="solid" disabled={saving}>Speichern</Button>
       </div>
@@ -233,5 +250,16 @@
   }
   .actions {
     margin-top: 1rem;
+  }
+  .about {
+    padding-block: 1rem;
+  }
+  .about h2 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+  .version {
+    margin: 0.25rem 0 0.75rem;
+    font-variant-numeric: tabular-nums;
   }
 </style>

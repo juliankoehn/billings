@@ -17,6 +17,7 @@ import type { Settings } from "./generated/Settings"
 import type { ValidationIssue } from "./generated/ValidationIssue"
 
 export interface BillingsApi {
+  appVersion(): Promise<string>
   appUpdateAllowed(): Promise<boolean>
   appOpenDataDir(): Promise<void>
   paymentCheckIban(iban: string): Promise<IbanCheck>

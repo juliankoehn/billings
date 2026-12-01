@@ -76,3 +76,10 @@ test("tax rates are added and removed immediately with confirmation", async () =
   await user.click(within(confirm).getByRole("button", { name: "Entfernen" }))
   await vi.waitFor(async () => expect((await api.settingsGet()).taxRates).toEqual(["19", "7", "7.5"]))
 })
+
+test("info tab shows the installed version", async () => {
+  await open(createFakeApi({ version: "0.4.2" }))
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Info" }))
+  expect(await screen.findByText("Version 0.4.2")).toBeInTheDocument()
+})

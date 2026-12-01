@@ -180,3 +180,26 @@ fn write_design_samples() {
         std::fs::write(format!("{out}/{layout:?}.svg"), &svgs[0]).unwrap();
     }
 }
+
+/// Fängt Layout-Verschiebungen ab: das Standard-Design muss exakt wie die Vorlage vor dem Design-Feature setzen.
+#[test]
+fn default_design_matches_legacy_layout_exactly() {
+    const LEGACY: &str = include_str!("fixtures/invoice-legacy.typ");
+    for logo in [None, Some((LOGO, "png"))] {
+        for design in [None, Some(InvoiceDesign::default())] {
+            let snap = snapshot(design.clone());
+            let legacy =
+                billings_core::pdf::render_svg_with_template(LEGACY, &snap, logo, false).unwrap();
+            let current = billings_core::pdf::render_svg(&snap, logo, false).unwrap();
+            assert_eq!(legacy.len(), current.len());
+            for (i, (a, b)) in legacy.iter().zip(&current).enumerate() {
+                assert!(
+                    a == b,
+                    "page {} differs (logo: {}, design: {design:?})",
+                    i + 1,
+                    logo.is_some()
+                );
+            }
+        }
+    }
+}

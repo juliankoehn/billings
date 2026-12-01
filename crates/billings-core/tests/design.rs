@@ -1,7 +1,7 @@
 mod common;
 use billings_core::error::CoreError;
 use billings_core::model::design::{
-    AssetRef, FontChoice, InvoiceDesign, Layout, LogoPosition, TableStyle,
+    AssetRef, FontChoice, InvoiceDesign, Layout, LetterheadSlot, LogoPosition, TableStyle,
 };
 use billings_core::model::settings::Settings;
 
@@ -12,11 +12,15 @@ fn field_error(r: Result<Settings, CoreError>) -> (String, String) {
     }
 }
 
-fn letterhead() -> Option<AssetRef> {
-    Some(AssetRef {
-        sha256: "abc".into(),
-        format: "png".into(),
-    })
+fn fixture(name: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures")).join(name)
+}
+
+fn with_letterhead(t: &common::TestCore) {
+    t.core
+        .design()
+        .set_letterhead(LetterheadSlot::First, &fixture("letterhead-rgb.jpg"))
+        .unwrap();
 }
 
 #[test]
@@ -107,10 +111,10 @@ fn header_footer_off_requires_letterhead() {
             "Kopfbereich kann nur mit eigenem Briefpapier ausgeblendet werden".into()
         )
     );
+    with_letterhead(&t);
     let mut s = t.core.settings().get().unwrap();
     s.design.show_header = false;
     s.design.show_footer = false;
-    s.design.letterhead_first = letterhead();
     let saved = t.core.settings().save(s).unwrap();
     assert!(!saved.design.show_footer);
 }
@@ -184,4 +188,41 @@ fn preview_rejects_invalid_design() {
         t.core.design().preview(&bad),
         Err(CoreError::Validation(_))
     ));
+}
+
+#[test]
+fn settings_save_keeps_stored_letterhead() {
+    let t = named_core();
+    let stale = t.core.settings().get().unwrap();
+    with_letterhead(&t);
+    let mut s = stale;
+    s.design.accent = "#0f766e".into();
+    let saved = t.core.settings().save(s).unwrap();
+    assert!(saved.design.letterhead_first.is_some());
+    assert_eq!(saved.design.accent, "#0f766e");
+}
+
+#[test]
+fn stale_save_cannot_restore_cleared_letterhead() {
+    let t = named_core();
+    with_letterhead(&t);
+    let stale = t.core.settings().get().unwrap();
+    t.core
+        .design()
+        .clear_letterhead(LetterheadSlot::First)
+        .unwrap();
+    let saved = t.core.settings().save(stale).unwrap();
+    assert_eq!(saved.design.letterhead_first, None);
+}
+
+#[test]
+fn forged_letterhead_ref_is_ignored() {
+    let t = named_core();
+    let mut s = t.core.settings().get().unwrap();
+    s.design.letterhead_first = Some(AssetRef {
+        sha256: "abc".into(),
+        format: "png".into(),
+    });
+    let saved = t.core.settings().save(s).unwrap();
+    assert_eq!(saved.design.letterhead_first, None);
 }

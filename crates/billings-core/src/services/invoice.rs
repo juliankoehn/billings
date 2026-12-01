@@ -274,26 +274,35 @@ fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
         .collect()
 }
 
-/// Übernimmt das aktuelle Design samt Briefpapier-Bytes in den Snapshot (Entwurf oder Stellen).
+/// Übernimmt das aktuelle Design samt Briefpapier-Bytes in den Snapshot.
+/// `strict` (Stellen/Storno): eine fehlende Briefpapier-Datei ist ein Fehler, damit keine
+/// Rechnung dauerhaft ohne Briefpapier und mit ausgeblendetem Kopf/Fuß festgeschrieben wird.
 pub(crate) fn attach_design(
     core: &Core,
     settings: &crate::model::settings::Settings,
     snap: &mut crate::model::invoice::InvoiceSnapshot,
-) {
+    strict: bool,
+) -> Result<()> {
     use crate::model::invoice::{SnapshotLetterheads, SnapshotLogo};
     let design = settings.design.clone();
-    let load = |r: &Option<crate::model::design::AssetRef>| {
-        r.as_ref().and_then(|r| {
-            core.design()
-                .load_asset(r)
-                .map(|b| SnapshotLogo::new(&b, &r.format))
-        })
-    };
-    let first = load(&design.letterhead_first);
-    let following = load(&design.letterhead_following);
+    let load =
+        |r: &Option<crate::model::design::AssetRef>, field: &str| -> Result<Option<SnapshotLogo>> {
+            let Some(r) = r else { return Ok(None) };
+            match core.design().load_asset(r) {
+                Some(b) => Ok(Some(SnapshotLogo::new(&b, &r.format))),
+                None if strict => Err(CoreError::invalid(
+                    field,
+                    "Briefpapier-Datei fehlt – bitte unter Einstellungen → Design neu hochladen",
+                )),
+                None => Ok(None),
+            }
+        };
+    let first = load(&design.letterhead_first, "design.letterheadFirst")?;
+    let following = load(&design.letterhead_following, "design.letterheadFollowing")?;
     snap.letterheads = (first.is_some() || following.is_some())
         .then_some(SnapshotLetterheads { first, following });
     snap.design = Some(design);
+    Ok(())
 }
 
 pub(crate) fn load_logo(
@@ -322,7 +331,7 @@ impl InvoiceService<'_> {
             (inv, customer, load_settings(&conn)?)
         };
         let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
-        attach_design(self.core, &settings, &mut snap);
+        attach_design(self.core, &settings, &mut snap, false)?;
         let logo = load_logo(self.core, &settings);
         crate::pdf::render_pdf(
             &snap,
@@ -374,7 +383,7 @@ impl InvoiceService<'_> {
                 None => {
                     let customer = load_customer(&conn, inv.customer_id)?;
                     let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
-                    attach_design(self.core, &settings, &mut snap);
+                    attach_design(self.core, &settings, &mut snap, false)?;
                     (snap, true, settings)
                 }
             }

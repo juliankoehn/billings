@@ -56,7 +56,7 @@ impl DesignService<'_> {
         let asset = crate::letterhead::convert_letterhead(&bytes, &ext).map_err(|e| {
             let reason = match e {
                 CoreError::Pdf(r) => r,
-                other => format!("{other:?}"),
+                _ => "Die Datei konnte nicht verarbeitet werden".to_string(),
             };
             CoreError::invalid(
                 field,
@@ -76,26 +76,22 @@ impl DesignService<'_> {
             std::fs::rename(&tmp, &path)?;
         }
 
-        let mut s = self.core.settings().get()?;
-        match slot {
+        self.core.settings().update(|s| match slot {
             LetterheadSlot::First => s.design.letterhead_first = Some(r),
             LetterheadSlot::Following => s.design.letterhead_following = Some(r),
-        }
-        self.core.settings().save(s)
+        })
     }
 
     /// Entfernt das Briefpapier. Ohne Seite-1-Briefpapier müssen Kopf und Fuß wieder sichtbar sein.
     pub fn clear_letterhead(&self, slot: LetterheadSlot) -> Result<Settings> {
-        let mut s = self.core.settings().get()?;
-        match slot {
+        self.core.settings().update(|s| match slot {
             LetterheadSlot::First => {
                 s.design.letterhead_first = None;
                 s.design.show_header = true;
                 s.design.show_footer = true;
             }
             LetterheadSlot::Following => s.design.letterhead_following = None,
-        }
-        self.core.settings().save(s)
+        })
     }
 }
 
@@ -209,7 +205,7 @@ impl DesignService<'_> {
         };
         let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "2026-0001", None);
         snap.e_invoice = None;
-        crate::services::invoice::attach_design(self.core, &settings, &mut snap);
+        crate::services::invoice::attach_design(self.core, &settings, &mut snap, false)?;
         let logo = crate::services::invoice::load_logo(self.core, &settings);
         Ok((snap, logo))
     }

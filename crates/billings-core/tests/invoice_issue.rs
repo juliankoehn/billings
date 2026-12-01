@@ -644,4 +644,34 @@ mod design {
             Layout::Compact
         );
     }
+
+    #[test]
+    fn issuing_with_missing_letterhead_file_fails_clearly() {
+        let t = setup();
+        t.core
+            .design()
+            .set_letterhead(LetterheadSlot::First, &fixture("letterhead-rgb.jpg"))
+            .unwrap();
+        let id = draft(&t, d(2026, 12, 1));
+        std::fs::remove_dir_all(t.dir.path().join("assets")).unwrap();
+        assert!(
+            t.core.invoices().preview_svg(id).is_ok(),
+            "draft preview stays lenient"
+        );
+        match t.core.invoices().issue(id, d(2026, 12, 1)) {
+            Err(CoreError::Validation(i)) => {
+                assert_eq!(i[0].field, "design.letterheadFirst");
+                assert!(
+                    i[0].message.starts_with("Briefpapier-Datei fehlt"),
+                    "{}",
+                    i[0].message
+                );
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+        assert_eq!(
+            t.core.invoices().get(id).unwrap().status,
+            InvoiceStatus::Draft
+        );
+    }
 }

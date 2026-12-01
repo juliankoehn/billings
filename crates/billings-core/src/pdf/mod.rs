@@ -52,7 +52,7 @@ pub(crate) fn check_letterhead(bytes: &[u8], format: &str) -> Result<()> {
     let doc: PagedDocument = engine
         .compile_with_input(inputs)
         .output
-        .map_err(|e| CoreError::Pdf(format!("Briefpapier lässt sich nicht setzen ({e:?})")))?;
+        .map_err(|_| CoreError::Pdf("Das Briefpapier lässt sich nicht setzen".into()))?;
     let options = PdfOptions {
         standards: PdfStandards::new(&[PdfStandard::A_3b])
             .map_err(|e| CoreError::Pdf(format!("{e:?}")))?,
@@ -60,7 +60,7 @@ pub(crate) fn check_letterhead(bytes: &[u8], format: &str) -> Result<()> {
     };
     typst_pdf::pdf(&doc, &options)
         .map(|_| ())
-        .map_err(|e| CoreError::Pdf(format!("nicht PDF/A-tauglich ({e:?})")))
+        .map_err(|_| CoreError::Pdf("Das Briefpapier ist nicht PDF/A-tauglich".into()))
 }
 
 fn engine() -> &'static TypstEngine<TypstTemplateMainFile> {
@@ -169,7 +169,38 @@ pub fn build_snapshot(
     }
 }
 
+/// Nur für Regressionstests: rendert mit einer anderen Vorlage (z. B. der vor dem Design-Feature).
+#[doc(hidden)]
+pub fn render_svg_with_template(
+    template: &'static str,
+    snap: &InvoiceSnapshot,
+    logo: Option<(&[u8], &str)>,
+    draft: bool,
+) -> Result<Vec<String>> {
+    let engine = TypstEngine::builder()
+        .main_file(template)
+        .fonts(FONTS)
+        .build();
+    let doc = compile_with(&engine, snap, logo, draft, None)?;
+    let options = typst_svg::SvgOptions::default();
+    Ok(doc
+        .pages()
+        .iter()
+        .map(|p| typst_svg::svg(p, &options))
+        .collect())
+}
+
 fn compile(
+    snap: &InvoiceSnapshot,
+    logo: Option<(&[u8], &str)>,
+    draft: bool,
+    xml: Option<&str>,
+) -> Result<PagedDocument> {
+    compile_with(engine(), snap, logo, draft, xml)
+}
+
+fn compile_with(
+    engine: &TypstEngine<TypstTemplateMainFile>,
     snap: &InvoiceSnapshot,
     logo: Option<(&[u8], &str)>,
     draft: bool,
@@ -219,7 +250,7 @@ fn compile(
         inputs.insert("logo".into(), Bytes::new(bytes.to_vec()).into_value());
         inputs.insert("logo_format".into(), format.into_value());
     }
-    engine()
+    engine
         .compile_with_input(inputs)
         .output
         .map_err(|e| CoreError::Pdf(format!("{e:?}")))

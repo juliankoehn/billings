@@ -76,3 +76,21 @@ test("template tiles are named by layout", async () => {
   }
   expect(within(group).getByRole("radio", { name: /Klassisch/ })).toBeChecked()
 })
+
+test("a change right before leaving the tab is still saved", async () => {
+  const { api, user } = await openDesign()
+  await user.click(screen.getByRole("button", { name: "Farbe #0f766e" }))
+  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  await vi.waitFor(async () => expect((await api.settingsGet()).design.accent).toBe("#0f766e"), { timeout: 2000 })
+})
+
+test("uploading a letterhead keeps a pending colour change and the letterhead", async () => {
+  const { api, user } = await openDesign()
+  await user.click(screen.getByRole("button", { name: "Farbe #be123c" }))
+  await user.click(screen.getByRole("button", { name: "Briefpapier erste Seite hochladen" }))
+  await new Promise((r) => setTimeout(r, 900))
+  const saved = (await api.settingsGet()).design
+  expect(saved.accent).toBe("#be123c")
+  expect(saved.letterheadFirst).not.toBeNull()
+  expect(screen.getByRole("switch", { name: "Fußzeile anzeigen" })).toBeEnabled()
+})

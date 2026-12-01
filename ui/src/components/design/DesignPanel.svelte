@@ -35,7 +35,13 @@
     accentText = design.accent
     lastSaved = JSON.stringify(design)
   })
-  onDestroy(() => timers.forEach(clearTimeout))
+  onDestroy(() => {
+    timers.forEach(clearTimeout)
+    // Das Panel wird beim Tabwechsel abgebaut; eine noch offene Änderung wird trotzdem gespeichert.
+    if (pending()) void save()
+  })
+
+  const pending = () => design !== null && JSON.stringify(design) !== lastSaved
 
   function later(slot: number, ms: number, fn: () => void) {
     clearTimeout(timers[slot])
@@ -81,8 +87,21 @@
     thumbnails = Object.fromEntries(entries)
   }
 
-  async function save() {
-    if (!design) return
+  let saving: Promise<void> = Promise.resolve()
+
+  // Nacheinander, damit ein älterer Stand nie nach einem neueren ankommt.
+  function save(): Promise<void> {
+    saving = saving.then(writeDesign)
+    return saving
+  }
+
+  function flush(): Promise<void> {
+    clearTimeout(timers[1])
+    return pending() ? save() : saving
+  }
+
+  async function writeDesign() {
+    if (!design || !pending()) return
     const next = $state.snapshot(design)
     try {
       const current = await api.settingsGet()
@@ -106,15 +125,24 @@
     }
   }
 
+  // Nur Briefpapier, Kopf/Fuß und Logo kommen vom Server; lokale, noch ungespeicherte Änderungen bleiben.
   function adopt(next: Settings) {
     settings = next
+    if (design) {
+      design.letterheadFirst = next.design.letterheadFirst
+      design.letterheadFollowing = next.design.letterheadFollowing
+      if (!next.design.letterheadFirst) {
+        design.showHeader = true
+        design.showFooter = true
+      }
+    }
     lastSaved = JSON.stringify(next.design)
-    design = structuredClone(next.design)
     errors.clear()
   }
 
   async function run(action: () => Promise<Settings | null>, message: string) {
     try {
+      await flush()
       const next = await action()
       if (!next) return
       adopt(next)

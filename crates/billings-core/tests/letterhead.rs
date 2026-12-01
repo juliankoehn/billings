@@ -146,3 +146,84 @@ fn clear_logo_removes_logo() {
     let s = t.core.settings().clear_logo().unwrap();
     assert_eq!(s.logo_file, None);
 }
+
+fn raw_pdf(media_box: &str) -> Vec<u8> {
+    let content = b"0 0 1 rg 0 0 100 100 re f\n";
+    let objs: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [{media_box}] /Contents 4 0 R >>")
+            .into_bytes(),
+        [
+            format!("<< /Length {} >>\nstream\n", content.len()).as_bytes(),
+            content,
+            b"\nendstream",
+        ]
+        .concat(),
+    ];
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = vec![];
+    for (i, o) in objs.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n", i + 1).as_bytes());
+        out.extend(o);
+        out.extend(b"\nendobj\n");
+    }
+    let xref = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objs.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn letterhead_error(t: &common::TestCore, name: &str, bytes: &[u8]) -> String {
+    let p = t.dir.path().join(name);
+    std::fs::write(&p, bytes).unwrap();
+    match t.core.design().set_letterhead(LetterheadSlot::First, &p) {
+        Err(CoreError::Validation(i)) => i[0].message.clone(),
+        other => panic!("expected validation error, got {other:?}"),
+    }
+}
+
+#[test]
+fn a4_pdf_converts() {
+    convert_letterhead(&raw_pdf("0 0 595 842"), "pdf").unwrap();
+}
+
+#[test]
+fn huge_page_pdf_is_rejected_before_rendering() {
+    let t = common::core();
+    let msg = letterhead_error(&t, "huge.pdf", &raw_pdf("0 0 14400 14400"));
+    assert_eq!(
+        msg,
+        "Briefpapier konnte nicht übernommen werden: Seitenformat zu groß – bitte A4 verwenden"
+    );
+}
+
+#[test]
+fn broken_pdf_message_is_plain_german() {
+    let t = common::core();
+    let msg = letterhead_error(&t, "kaputt.pdf", b"%PDF-1.7\nnope\n");
+    assert_eq!(
+        msg,
+        "Briefpapier konnte nicht übernommen werden: Die Datei ist kein gültiges PDF oder beschädigt"
+    );
+}
+
+#[test]
+fn broken_image_message_is_plain_german() {
+    let t = common::core();
+    let msg = letterhead_error(&t, "kaputt.jpg", b"not a jpeg");
+    assert_eq!(
+        msg,
+        "Briefpapier konnte nicht übernommen werden: Das Bild ist beschädigt oder kein PNG/JPG"
+    );
+}

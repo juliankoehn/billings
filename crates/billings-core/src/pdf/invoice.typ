@@ -31,12 +31,6 @@
   if layout == "modern" { calc.min(h, 24mm) } else { h }
 }
 #let logo-img(h) = image(logo-data, format: logo-format, height: h, width: auto, fit: "contain")
-#let logo-box = if logo-data != none {
-  box(height: logo-h, width: 80mm, align(
-    if logo-pos == "left" { left } else if logo-pos == "center" { center } else { right },
-    logo-img(logo-h),
-  ))
-}
 
 #set document(
   title: d.title,
@@ -111,17 +105,19 @@
 
 // Name und Logo teilen sich die Kopfzeile: Logo auf einer Seite, Name auf der anderen;
 // mittiges Logo ersetzt den Namen (er steht weiterhin in Absenderzeile und Fußzeile).
+// Klassisch mit Logo rechts setzt den Namen im Fließtext wie die Vorlage vor dem Design-Feature;
+// sonst hält ein unsichtbarer Platzhalter dieselbe Höhe frei, damit der Rumpf nicht verrutscht.
+#let name-in-flow = show-header and layout == "classic" and (logo-data == none or logo-pos == "right")
 #let header-paper = {
-  if logo-box != none {
+  if logo-data != none {
     place(top + if logo-pos == "left" { left } else if logo-pos == "center" { center } else { right },
-      dy: logo-dy, logo-box)
+      dy: logo-dy, logo-img(logo-h))
   }
-  if logo-box == none or logo-pos == "right" {
+  if name-in-flow {
+  } else if logo-data == none or logo-pos == "right" {
     place(top + left, name-text)
   } else if logo-pos == "left" {
     place(top + right, name-text)
-  } else if logo-box == none {
-    place(top + center, name-text)
   }
 }
 
@@ -146,6 +142,7 @@
 #if show-header {
   if layout == "modern" { header-modern } else { header-paper }
 }
+#if name-in-flow { name-text } else { hide(text(size: 14pt, weight: "semibold", d.seller_name)) }
 
 // Anschriftenfeld DIN 5008 Form B: 20 mm links, 45 mm oben, 85 x 45 mm
 #place(top + left, dx: -5mm, dy: 25mm, box(width: 85mm, height: 45mm, inset: (left: 5mm, top: 2mm), {

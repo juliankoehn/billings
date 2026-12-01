@@ -153,8 +153,21 @@ impl SettingsService<'_> {
         load_settings(&self.core.conn())
     }
 
-    pub fn save(&self, settings: Settings) -> Result<Settings> {
+    /// Speichert die Einstellungen. Briefpapier-Verweise ändern sich nur über `DesignService`;
+    /// ein veralteter Stand aus der Oberfläche kann sie so weder löschen noch zurückholen.
+    pub fn save(&self, mut settings: Settings) -> Result<Settings> {
         let conn = self.core.conn();
+        let stored = load_settings(&conn)?;
+        settings.design.letterhead_first = stored.design.letterhead_first;
+        settings.design.letterhead_following = stored.design.letterhead_following;
+        save_settings(&conn, settings)
+    }
+
+    /// Lesen, ändern, schreiben unter einer Sperre (für gezielte Änderungen einzelner Felder).
+    pub(crate) fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<Settings> {
+        let conn = self.core.conn();
+        let mut settings = load_settings(&conn)?;
+        change(&mut settings);
         save_settings(&conn, settings)
     }
 }
@@ -208,15 +221,11 @@ impl SettingsService<'_> {
         if source != target {
             std::fs::copy(source, &target)?;
         }
-        let mut s = self.get()?;
-        s.logo_file = Some(name);
-        self.save(s)
+        self.update(|s| s.logo_file = Some(name))
     }
 
     pub fn clear_logo(&self) -> Result<Settings> {
-        let mut s = self.get()?;
-        s.logo_file = None;
-        self.save(s)
+        self.update(|s| s.logo_file = None)
     }
 
     pub fn sequence(&self) -> Result<NumberSequence> {

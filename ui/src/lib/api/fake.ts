@@ -190,7 +190,11 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       if (!d.letterheadFirst && !d.showFooter)
         issues.push({ field: "design.showFooter", message: "Fußzeile kann nur mit eigenem Briefpapier ausgeblendet werden" })
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
-      settings = structuredClone(s)
+      // wie billings-core: Briefpapier ändert sich nur über designSetLetterhead/designClearLetterhead
+      const next = structuredClone(s)
+      next.design.letterheadFirst = settings.design.letterheadFirst
+      next.design.letterheadFollowing = settings.design.letterheadFollowing
+      settings = next
       return structuredClone(settings)
     },
     async settingsClearLogo() {

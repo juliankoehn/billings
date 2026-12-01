@@ -1,10 +1,10 @@
 use super::Core;
 use crate::error::{CoreError, Result, ValidationIssue};
-use crate::model::settings::{PaymentKind, PaymentMethod};
-use crate::payment::validate_iban;
 use crate::model::settings::{NumberSequence, Settings};
+use crate::model::settings::{PaymentKind, PaymentMethod};
 use crate::model::{now, ts};
 use crate::numbering::validate_pattern;
+use crate::payment::validate_iban;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;
 
@@ -13,7 +13,9 @@ pub struct SettingsService<'a> {
 }
 
 pub(crate) fn load_settings(conn: &Connection) -> Result<Settings> {
-    let data: Option<String> = conn.query_row("SELECT data FROM settings WHERE id = 1", [], |r| r.get(0)).optional()?;
+    let data: Option<String> = conn
+        .query_row("SELECT data FROM settings WHERE id = 1", [], |r| r.get(0))
+        .optional()?;
     let mut settings: Settings = match data {
         Some(json) => serde_json::from_str(&json)?,
         None => Settings::default(),
@@ -22,7 +24,11 @@ pub(crate) fn load_settings(conn: &Connection) -> Result<Settings> {
         settings.payment_methods.push(PaymentMethod {
             id: uuid::Uuid::now_v7(),
             kind: PaymentKind::Bank,
-            label: if settings.bank.bank_name.is_empty() { "Bankkonto".into() } else { settings.bank.bank_name.clone() },
+            label: if settings.bank.bank_name.is_empty() {
+                "Bankkonto".into()
+            } else {
+                settings.bank.bank_name.clone()
+            },
             account_holder: if settings.bank.account_holder.is_empty() {
                 settings.company.name.clone()
             } else {
@@ -37,7 +43,10 @@ pub(crate) fn load_settings(conn: &Connection) -> Result<Settings> {
         });
         settings.bank = Default::default();
         let json = serde_json::to_string(&settings)?;
-        conn.execute("UPDATE settings SET data = ?1, updated_at = ?2 WHERE id = 1", params![json, ts(now())])?;
+        conn.execute(
+            "UPDATE settings SET data = ?1, updated_at = ?2 WHERE id = 1",
+            params![json, ts(now())],
+        )?;
     }
     Ok(settings)
 }
@@ -55,24 +64,45 @@ fn validate_payment_methods(methods: &[PaymentMethod]) -> Result<()> {
                     issues.push(ValidationIssue::new(f("iban"), "IBAN ist ungültig"));
                 }
                 if m.account_holder.trim().is_empty() {
-                    issues.push(ValidationIssue::new(f("accountHolder"), "Kontoinhaber fehlt"));
+                    issues.push(ValidationIssue::new(
+                        f("accountHolder"),
+                        "Kontoinhaber fehlt",
+                    ));
                 }
             }
             PaymentKind::Paypal => {
                 let name = m.paypal_me.trim();
-                if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-                    issues.push(ValidationIssue::new(f("paypalMe"), "PayPal.me-Name fehlt oder enthält ungültige Zeichen"));
+                if name.is_empty()
+                    || !name
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+                {
+                    issues.push(ValidationIssue::new(
+                        f("paypalMe"),
+                        "PayPal.me-Name fehlt oder enthält ungültige Zeichen",
+                    ));
                 }
             }
         }
     }
-    if issues.is_empty() { Ok(()) } else { Err(CoreError::Validation(issues)) }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
 }
 
 pub(crate) fn load_sequence(conn: &Connection) -> Result<NumberSequence> {
-    Ok(conn.query_row("SELECT next_number, year FROM number_sequence WHERE id = 1", [], |r| {
-        Ok(NumberSequence { next_number: r.get(0)?, year: r.get(1)? })
-    })?)
+    Ok(conn.query_row(
+        "SELECT next_number, year FROM number_sequence WHERE id = 1",
+        [],
+        |r| {
+            Ok(NumberSequence {
+                next_number: r.get(0)?,
+                year: r.get(1)?,
+            })
+        },
+    )?)
 }
 
 impl SettingsService<'_> {
@@ -91,12 +121,21 @@ pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Set
         validate_pattern(&settings.number_format)?;
         validate_payment_methods(&settings.payment_methods)?;
         validate_pattern(&settings.customer_number_format).map_err(|_| {
-            CoreError::invalid("customerNumberFormat", "Laufnummer {NNNN} fehlt oder Format ungültig")
+            CoreError::invalid(
+                "customerNumberFormat",
+                "Laufnummer {NNNN} fehlt oder Format ungültig",
+            )
         })?;
         if settings.next_customer_number == 0 {
-            return Err(CoreError::invalid("nextCustomerNumber", "muss mindestens 1 sein"));
+            return Err(CoreError::invalid(
+                "nextCustomerNumber",
+                "muss mindestens 1 sein",
+            ));
         }
-        if settings.yearly_reset && !settings.number_format.contains("{YYYY}") && !settings.number_format.contains("{YY}") {
+        if settings.yearly_reset
+            && !settings.number_format.contains("{YYYY}")
+            && !settings.number_format.contains("{YY}")
+        {
             return Err(CoreError::invalid(
                 "yearlyReset",
                 "Jährlicher Neustart braucht das Jahr ({YYYY} oder {YY}) im Nummernformat, sonst wiederholen sich Nummern",
@@ -113,7 +152,6 @@ pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Set
 }
 
 impl SettingsService<'_> {
-
     pub fn set_logo(&self, source: &Path) -> Result<Settings> {
         let ext = source
             .extension()
@@ -140,7 +178,10 @@ impl SettingsService<'_> {
             return Err(CoreError::invalid("nextNumber", "muss mindestens 1 sein"));
         }
         let conn = self.core.conn();
-        conn.execute("UPDATE number_sequence SET next_number = ?1 WHERE id = 1", params![next])?;
+        conn.execute(
+            "UPDATE number_sequence SET next_number = ?1 WHERE id = 1",
+            params![next],
+        )?;
         load_sequence(&conn)
     }
 }

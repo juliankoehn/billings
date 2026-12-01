@@ -30,7 +30,11 @@ pub struct Customer {
 
 impl Customer {
     pub fn display_name(&self) -> String {
-        if self.company_name.trim().is_empty() { self.contact_name.clone() } else { self.company_name.clone() }
+        if self.company_name.trim().is_empty() {
+            self.contact_name.clone()
+        } else {
+            self.company_name.clone()
+        }
     }
 }
 
@@ -59,7 +63,10 @@ impl CustomerInput {
         let mut issues = Vec::new();
         let blank = |s: &str| s.trim().is_empty();
         if blank(&self.company_name) && blank(&self.contact_name) {
-            issues.push(ValidationIssue::new("companyName", "Firmenname oder Ansprechpartner angeben"));
+            issues.push(ValidationIssue::new(
+                "companyName",
+                "Firmenname oder Ansprechpartner angeben",
+            ));
         }
         for (field, value, label) in [
             ("street", &self.street, "Straße"),
@@ -72,8 +79,15 @@ impl CustomerInput {
             }
         }
         if self.tax_mode == TaxMode::EuReverseCharge && blank(&self.vat_id) {
-            issues.push(ValidationIssue::new("vatId", "USt-IdNr. ist bei Reverse Charge Pflicht"));
+            issues.push(ValidationIssue::new(
+                "vatId",
+                "USt-IdNr. ist bei Reverse Charge Pflicht",
+            ));
         }
-        if issues.is_empty() { Ok(()) } else { Err(CoreError::Validation(issues)) }
+        if issues.is_empty() {
+            Ok(())
+        } else {
+            Err(CoreError::Validation(issues))
+        }
     }
 }

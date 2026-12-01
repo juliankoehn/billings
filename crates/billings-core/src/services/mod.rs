@@ -21,7 +21,10 @@ impl Core {
         let mut conn = Connection::open(data_dir.join("billings.sqlite3"))?;
         db::configure(&conn)?;
         db::migrate(&mut conn)?;
-        Ok(Core { conn: Mutex::new(conn), data_dir: data_dir.to_path_buf() })
+        Ok(Core {
+            conn: Mutex::new(conn),
+            data_dir: data_dir.to_path_buf(),
+        })
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -43,12 +46,15 @@ impl Core {
         if target.exists() {
             std::fs::remove_file(target)?;
         }
-        self.conn().execute("VACUUM INTO ?1", [target.to_string_lossy()])?;
+        self.conn()
+            .execute("VACUUM INTO ?1", [target.to_string_lossy()])?;
         Ok(())
     }
 
     pub fn journal_mode(&self) -> Result<String> {
-        Ok(self.conn().pragma_query_value(None, "journal_mode", |r| r.get(0))?)
+        Ok(self
+            .conn()
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))?)
     }
 
     pub fn settings(&self) -> settings::SettingsService<'_> {

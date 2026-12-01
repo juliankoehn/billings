@@ -40,15 +40,26 @@ pub struct Totals {
 }
 
 pub fn compute_totals(lines: &[LineCalcInput], mode: TaxMode, small_business: bool) -> Totals {
-    let line_nets: Vec<Decimal> = lines.iter().map(|l| round2(l.quantity * l.unit_price)).collect();
+    let line_nets: Vec<Decimal> = lines
+        .iter()
+        .map(|l| round2(l.quantity * l.unit_price))
+        .collect();
 
     let mut groups: Vec<TaxGroup> = Vec::new();
     for (l, net) in lines.iter().zip(&line_nets) {
         let rate = effective_rate(l.tax_rate, mode, small_business);
         let category = tax_category(l.tax_rate, mode, small_business);
-        match groups.iter_mut().find(|g| g.category == category && g.rate == rate) {
+        match groups
+            .iter_mut()
+            .find(|g| g.category == category && g.rate == rate)
+        {
             Some(g) => g.net += *net,
-            None => groups.push(TaxGroup { category, rate, net: *net, tax: Decimal::ZERO }),
+            None => groups.push(TaxGroup {
+                category,
+                rate,
+                net: *net,
+                tax: Decimal::ZERO,
+            }),
         }
     }
     for g in &mut groups {
@@ -59,5 +70,11 @@ pub fn compute_totals(lines: &[LineCalcInput], mode: TaxMode, small_business: bo
 
     let net_total = round2(groups.iter().map(|g| g.net).sum());
     let tax_total = round2(groups.iter().map(|g| g.tax).sum());
-    Totals { line_nets, groups, net_total, tax_total, gross_total: net_total + tax_total }
+    Totals {
+        line_nets,
+        groups,
+        net_total,
+        tax_total,
+        gross_total: net_total + tax_total,
+    }
 }

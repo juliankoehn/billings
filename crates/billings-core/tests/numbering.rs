@@ -7,12 +7,18 @@ fn d(y: i32, m: u32, day: u32) -> NaiveDate {
 
 #[test]
 fn formats_year_and_padded_sequence() {
-    assert_eq!(format_number("{YYYY}-{NNNN}", 43, d(2026, 12, 1)).unwrap(), "2026-0043");
+    assert_eq!(
+        format_number("{YYYY}-{NNNN}", 43, d(2026, 12, 1)).unwrap(),
+        "2026-0043"
+    );
 }
 
 #[test]
 fn formats_literals_short_year_and_month() {
-    assert_eq!(format_number("RE-{YY}{MM}-{NNN}", 7, d(2027, 1, 5)).unwrap(), "RE-2701-007");
+    assert_eq!(
+        format_number("RE-{YY}{MM}-{NNN}", 7, d(2027, 1, 5)).unwrap(),
+        "RE-2701-007"
+    );
 }
 
 #[test]

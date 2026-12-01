@@ -48,7 +48,10 @@ fn epc_payload_follows_girocode_v2() {
 
 #[test]
 fn paypal_link_contains_amount() {
-    assert_eq!(paypal_link(&paypal(true), dec!(1190.5)), "https://paypal.me/juliankoehn/1190.50EUR");
+    assert_eq!(
+        paypal_link(&paypal(true), dec!(1190.5)),
+        "https://paypal.me/juliankoehn/1190.50EUR"
+    );
 }
 
 #[test]
@@ -84,7 +87,12 @@ fn legacy_bank_becomes_a_payment_method() {
     assert_eq!(again.payment_methods[0].id, s.payment_methods[0].id);
 }
 
-fn setup_with_methods() -> (common::TestCore, PaymentMethod, PaymentMethod, PaymentMethod) {
+fn setup_with_methods() -> (
+    common::TestCore,
+    PaymentMethod,
+    PaymentMethod,
+    PaymentMethod,
+) {
     let t = common::core();
     let main = bank("Hauptkonto", "DE02120300000000202051", true);
     let second = bank("Geschäftskonto", "DE89370400440532013000", false);
@@ -103,14 +111,26 @@ fn setup_with_methods() -> (common::TestCore, PaymentMethod, PaymentMethod, Paym
 #[test]
 fn drafts_take_defaults_or_customer_override() {
     let (t, main, second, pp) = setup_with_methods();
-    let a = t.core.customers().create(common::customer_input("A")).unwrap();
-    let inv = t.core.invoices().create_draft(a.id, d(2026, 12, 1)).unwrap();
+    let a = t
+        .core
+        .customers()
+        .create(common::customer_input("A"))
+        .unwrap();
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(a.id, d(2026, 12, 1))
+        .unwrap();
     assert_eq!(inv.payment_method_ids, vec![main.id, pp.id]);
 
     let mut input = common::customer_input("B");
     input.payment_method_ids = Some(vec![second.id]);
     let b = t.core.customers().create(input).unwrap();
-    let inv = t.core.invoices().create_draft(b.id, d(2026, 12, 1)).unwrap();
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(b.id, d(2026, 12, 1))
+        .unwrap();
     assert_eq!(inv.payment_method_ids, vec![second.id]);
 
     let mut di = common::draft_input(&inv, vec![line("X", dec!(1), dec!(10), dec!(19))]);
@@ -124,21 +144,45 @@ fn drafts_take_defaults_or_customer_override() {
 #[test]
 fn issued_invoice_carries_payment_methods_and_qr_codes() {
     let (t, main, _, pp) = setup_with_methods();
-    let c = t.core.customers().create(common::customer_input("ACME GmbH")).unwrap();
-    let inv = t.core.invoices().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    let c = t
+        .core
+        .customers()
+        .create(common::customer_input("ACME GmbH"))
+        .unwrap();
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(c.id, d(2026, 12, 1))
+        .unwrap();
     t.core
         .invoices()
-        .update_draft(inv.id, common::draft_input(&inv, vec![line("Beratung", dec!(1), dec!(1000), dec!(19))]))
+        .update_draft(
+            inv.id,
+            common::draft_input(&inv, vec![line("Beratung", dec!(1), dec!(1000), dec!(19))]),
+        )
         .unwrap();
     let issued = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
     let snap = issued.snapshot.unwrap();
     assert_eq!(snap.payments.len(), 2);
     assert_eq!(snap.payments[0].iban, main.iban);
-    assert!(snap.payments[0].qr_payload.as_ref().unwrap().contains("EUR1190.00"));
-    assert_eq!(snap.payments[1].qr_payload.as_deref(), Some("https://paypal.me/juliankoehn/1190.00EUR"));
+    assert!(
+        snap.payments[0]
+            .qr_payload
+            .as_ref()
+            .unwrap()
+            .contains("EUR1190.00")
+    );
+    assert_eq!(
+        snap.payments[1].qr_payload.as_deref(),
+        Some("https://paypal.me/juliankoehn/1190.00EUR")
+    );
     let _ = pp;
     let pdf = std::fs::read(t.dir.path().join(issued.pdf_file.unwrap())).unwrap();
-    let text = pdf_extract::extract_text_from_mem(&pdf).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = pdf_extract::extract_text_from_mem(&pdf)
+        .unwrap()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     assert!(text.contains("DE02 1203 0000 0000 2020 51"), "{text}");
     assert!(text.contains("paypal.me/juliankoehn"), "{text}");
 }
@@ -146,25 +190,67 @@ fn issued_invoice_carries_payment_methods_and_qr_codes() {
 #[test]
 fn issuing_requires_a_payment_method() {
     let (t, ..) = setup_with_methods();
-    let c = t.core.customers().create(common::customer_input("ACME GmbH")).unwrap();
-    let inv = t.core.invoices().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    let c = t
+        .core
+        .customers()
+        .create(common::customer_input("ACME GmbH"))
+        .unwrap();
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(c.id, d(2026, 12, 1))
+        .unwrap();
     let mut di = common::draft_input(&inv, vec![line("X", dec!(1), dec!(10), dec!(19))]);
     di.payment_method_ids = vec![];
     t.core.invoices().update_draft(inv.id, di).unwrap();
-    let check = t.core.invoices().issue_check(inv.id, d(2026, 12, 1)).unwrap();
-    assert!(check.issues.iter().any(|i| i.field == "paymentMethods"), "{:?}", check.issues);
+    let check = t
+        .core
+        .invoices()
+        .issue_check(inv.id, d(2026, 12, 1))
+        .unwrap();
+    assert!(
+        check.issues.iter().any(|i| i.field == "paymentMethods"),
+        "{:?}",
+        check.issues
+    );
 }
 
 #[test]
 #[ignore]
 fn write_payment_sample() {
     let (t, ..) = setup_with_methods();
-    let c = t.core.customers().create(common::customer_input("ACME GmbH")).unwrap();
-    let inv = t.core.invoices().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    let c = t
+        .core
+        .customers()
+        .create(common::customer_input("ACME GmbH"))
+        .unwrap();
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(c.id, d(2026, 12, 1))
+        .unwrap();
     t.core
         .invoices()
-        .update_draft(inv.id, common::draft_input(&inv, vec![line("Beratung / Softwareentwicklung", dec!(16.5), dec!(180), dec!(19))]))
+        .update_draft(
+            inv.id,
+            common::draft_input(
+                &inv,
+                vec![line(
+                    "Beratung / Softwareentwicklung",
+                    dec!(16.5),
+                    dec!(180),
+                    dec!(19),
+                )],
+            ),
+        )
         .unwrap();
     let issued = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
-    std::fs::copy(t.dir.path().join(issued.pdf_file.unwrap()), concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/sample-payment.pdf")).unwrap();
+    std::fs::copy(
+        t.dir.path().join(issued.pdf_file.unwrap()),
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../target/sample-payment.pdf"
+        ),
+    )
+    .unwrap();
 }

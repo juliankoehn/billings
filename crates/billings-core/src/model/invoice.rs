@@ -55,7 +55,11 @@ impl InvoiceKind {
     }
 
     pub fn parse(s: &str) -> Self {
-        if s == "cancellation" { InvoiceKind::Cancellation } else { InvoiceKind::Invoice }
+        if s == "cancellation" {
+            InvoiceKind::Cancellation
+        } else {
+            InvoiceKind::Invoice
+        }
     }
 }
 
@@ -180,12 +184,17 @@ pub struct SnapshotLogo {
 impl SnapshotLogo {
     pub fn new(bytes: &[u8], format: &str) -> Self {
         use base64::Engine;
-        SnapshotLogo { format: format.into(), data_base64: base64::engine::general_purpose::STANDARD.encode(bytes) }
+        SnapshotLogo {
+            format: format.into(),
+            data_base64: base64::engine::general_purpose::STANDARD.encode(bytes),
+        }
     }
 
     pub fn bytes(&self) -> Vec<u8> {
         use base64::Engine;
-        base64::engine::general_purpose::STANDARD.decode(&self.data_base64).unwrap_or_default()
+        base64::engine::general_purpose::STANDARD
+            .decode(&self.data_base64)
+            .unwrap_or_default()
     }
 }
 

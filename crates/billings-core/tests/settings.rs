@@ -12,7 +12,10 @@ fn settings_defaults() {
     assert_eq!(s.units[0].code, "HUR");
     assert_eq!(s.default_payment_days, 14);
     assert_eq!(s.company.country, "DE");
-    assert_eq!(s.notes.small_business, "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.");
+    assert_eq!(
+        s.notes.small_business,
+        "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet."
+    );
 }
 
 #[test]
@@ -22,7 +25,10 @@ fn settings_roundtrip() {
     s.company.name = "Julian Köhn".into();
     s.company.tax_number = "12/345/67890".into();
     t.core.settings().save(s).unwrap();
-    assert_eq!(t.core.settings().get().unwrap().company.tax_number, "12/345/67890");
+    assert_eq!(
+        t.core.settings().get().unwrap().company.tax_number,
+        "12/345/67890"
+    );
 }
 
 #[test]
@@ -67,7 +73,10 @@ fn open_sets_wal() {
 #[test]
 fn backup_to_writes_consistent_copy() {
     let t = common::core();
-    t.core.customers().create(common::customer_input("ACME GmbH")).unwrap();
+    t.core
+        .customers()
+        .create(common::customer_input("ACME GmbH"))
+        .unwrap();
     let target = t.dir.path().join("backups/copy.sqlite3");
     t.core.backup_to(&target).unwrap();
     let copy = billings_core::Core::open(&t.dir.path().join("restored")).unwrap();

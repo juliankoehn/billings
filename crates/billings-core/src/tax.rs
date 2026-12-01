@@ -35,5 +35,9 @@ pub fn tax_category(rate: Decimal, mode: TaxMode, small_business: bool) -> TaxCa
 }
 
 pub fn effective_rate(rate: Decimal, mode: TaxMode, small_business: bool) -> Decimal {
-    if mode == TaxMode::Domestic && !small_business { rate } else { Decimal::ZERO }
+    if mode == TaxMode::Domestic && !small_business {
+        rate
+    } else {
+        Decimal::ZERO
+    }
 }

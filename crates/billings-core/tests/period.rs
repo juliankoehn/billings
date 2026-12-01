@@ -11,15 +11,30 @@ fn p(a: NaiveDate, b: NaiveDate) -> Period {
 
 #[test]
 fn full_month_moves_to_next_full_month() {
-    assert_eq!(shift_period(p(d(2026, 11, 1), d(2026, 11, 30))), p(d(2026, 12, 1), d(2026, 12, 31)));
-    assert_eq!(shift_period(p(d(2026, 2, 1), d(2026, 2, 28))), p(d(2026, 3, 1), d(2026, 3, 31)));
-    assert_eq!(shift_period(p(d(2026, 12, 1), d(2026, 12, 31))), p(d(2027, 1, 1), d(2027, 1, 31)));
+    assert_eq!(
+        shift_period(p(d(2026, 11, 1), d(2026, 11, 30))),
+        p(d(2026, 12, 1), d(2026, 12, 31))
+    );
+    assert_eq!(
+        shift_period(p(d(2026, 2, 1), d(2026, 2, 28))),
+        p(d(2026, 3, 1), d(2026, 3, 31))
+    );
+    assert_eq!(
+        shift_period(p(d(2026, 12, 1), d(2026, 12, 31))),
+        p(d(2027, 1, 1), d(2027, 1, 31))
+    );
 }
 
 #[test]
 fn partial_period_shifts_each_date() {
-    assert_eq!(shift_period(p(d(2026, 1, 15), d(2026, 2, 14))), p(d(2026, 2, 15), d(2026, 3, 14)));
-    assert_eq!(shift_period(p(d(2026, 1, 31), d(2026, 2, 27))), p(d(2026, 2, 28), d(2026, 3, 27)));
+    assert_eq!(
+        shift_period(p(d(2026, 1, 15), d(2026, 2, 14))),
+        p(d(2026, 2, 15), d(2026, 3, 14))
+    );
+    assert_eq!(
+        shift_period(p(d(2026, 1, 31), d(2026, 2, 27))),
+        p(d(2026, 2, 28), d(2026, 3, 27))
+    );
 }
 
 #[test]

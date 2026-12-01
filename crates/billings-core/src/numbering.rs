@@ -17,7 +17,10 @@ fn tokenize(pattern: &str) -> Result<Vec<Token>> {
         if start > 0 {
             tokens.push(Token::Literal(rest[..start].to_string()));
         }
-        let end = rest[start..].find('}').ok_or_else(|| invalid("„{“ ohne passendes „}“"))? + start;
+        let end = rest[start..]
+            .find('}')
+            .ok_or_else(|| invalid("„{“ ohne passendes „}“"))?
+            + start;
         let name = &rest[start + 1..end];
         if name.contains('{') {
             return Err(invalid("„{“ ohne passendes „}“"));

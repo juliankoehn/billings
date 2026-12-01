@@ -6,13 +6,20 @@ use rust_decimal::Decimal;
 use rust_decimal_macros::dec;
 
 fn line(q: Decimal, p: Decimal, r: Decimal) -> LineCalcInput {
-    LineCalcInput { quantity: q, unit_price: p, tax_rate: r }
+    LineCalcInput {
+        quantity: q,
+        unit_price: p,
+        tax_rate: r,
+    }
 }
 
 #[test]
 fn line_net_rounds_half_up() {
     let t = compute_totals(
-        &[line(dec!(1.5), dec!(95.00), dec!(19)), line(dec!(0.333), dec!(10.0050), dec!(19))],
+        &[
+            line(dec!(1.5), dec!(95.00), dec!(19)),
+            line(dec!(0.333), dec!(10.0050), dec!(19)),
+        ],
         TaxMode::Domestic,
         false,
     );
@@ -22,24 +29,37 @@ fn line_net_rounds_half_up() {
 #[test]
 fn tax_rounded_once_per_rate() {
     let t = compute_totals(
-        &[line(dec!(1), dec!(10.03), dec!(19)), line(dec!(1), dec!(10.03), dec!(19))],
+        &[
+            line(dec!(1), dec!(10.03), dec!(19)),
+            line(dec!(1), dec!(10.03), dec!(19)),
+        ],
         TaxMode::Domestic,
         false,
     );
     assert_eq!(t.groups.len(), 1);
     let g = &t.groups[0];
-    assert_eq!((g.category, g.rate, g.net, g.tax), (TaxCategory::S, dec!(19), dec!(20.06), dec!(3.81)));
+    assert_eq!(
+        (g.category, g.rate, g.net, g.tax),
+        (TaxCategory::S, dec!(19), dec!(20.06), dec!(3.81))
+    );
     assert_eq!(t.gross_total, dec!(23.87));
 }
 
 #[test]
 fn mixed_rates_two_groups() {
     let t = compute_totals(
-        &[line(dec!(1), dec!(100), dec!(19)), line(dec!(1), dec!(50), dec!(7))],
+        &[
+            line(dec!(1), dec!(100), dec!(19)),
+            line(dec!(1), dec!(50), dec!(7)),
+        ],
         TaxMode::Domestic,
         false,
     );
-    let got: Vec<_> = t.groups.iter().map(|g| (g.category, g.rate, g.net, g.tax)).collect();
+    let got: Vec<_> = t
+        .groups
+        .iter()
+        .map(|g| (g.category, g.rate, g.net, g.tax))
+        .collect();
     assert_eq!(
         got,
         vec![
@@ -54,21 +74,40 @@ fn mixed_rates_two_groups() {
 
 #[test]
 fn zero_rate_domestic_is_category_z() {
-    let t = compute_totals(&[line(dec!(1), dec!(10), dec!(0))], TaxMode::Domestic, false);
+    let t = compute_totals(
+        &[line(dec!(1), dec!(10), dec!(0))],
+        TaxMode::Domestic,
+        false,
+    );
     assert_eq!(t.groups[0].category, TaxCategory::Z);
 }
 
 #[test]
 fn reverse_charge_zero_tax() {
-    let t = compute_totals(&[line(dec!(1), dec!(100), dec!(19))], TaxMode::EuReverseCharge, false);
-    let got: Vec<_> = t.groups.iter().map(|g| (g.category, g.rate, g.net, g.tax)).collect();
-    assert_eq!(got, vec![(TaxCategory::AE, dec!(0), dec!(100.00), dec!(0.00))]);
+    let t = compute_totals(
+        &[line(dec!(1), dec!(100), dec!(19))],
+        TaxMode::EuReverseCharge,
+        false,
+    );
+    let got: Vec<_> = t
+        .groups
+        .iter()
+        .map(|g| (g.category, g.rate, g.net, g.tax))
+        .collect();
+    assert_eq!(
+        got,
+        vec![(TaxCategory::AE, dec!(0), dec!(100.00), dec!(0.00))]
+    );
     assert_eq!(t.gross_total, dec!(100.00));
 }
 
 #[test]
 fn third_country_category_o() {
-    let t = compute_totals(&[line(dec!(2), dec!(50), dec!(19))], TaxMode::ThirdCountry, false);
+    let t = compute_totals(
+        &[line(dec!(2), dec!(50), dec!(19))],
+        TaxMode::ThirdCountry,
+        false,
+    );
     assert_eq!(t.groups[0].category, TaxCategory::O);
     assert_eq!(t.tax_total, dec!(0.00));
     assert_eq!(t.gross_total, dec!(100.00));
@@ -77,7 +116,10 @@ fn third_country_category_o() {
 #[test]
 fn small_business_category_e() {
     let t = compute_totals(
-        &[line(dec!(1), dec!(100), dec!(19)), line(dec!(1), dec!(50), dec!(7))],
+        &[
+            line(dec!(1), dec!(100), dec!(19)),
+            line(dec!(1), dec!(50), dec!(7)),
+        ],
         TaxMode::EuReverseCharge,
         true,
     );
@@ -88,7 +130,14 @@ fn small_business_category_e() {
 
 #[test]
 fn negative_quantities_round_symmetrically() {
-    let t = compute_totals(&[line(dec!(-1), dec!(10.03), dec!(19)), line(dec!(-1), dec!(10.03), dec!(19))], TaxMode::Domestic, false);
+    let t = compute_totals(
+        &[
+            line(dec!(-1), dec!(10.03), dec!(19)),
+            line(dec!(-1), dec!(10.03), dec!(19)),
+        ],
+        TaxMode::Domestic,
+        false,
+    );
     assert_eq!(t.tax_total, dec!(-3.81));
     assert_eq!(t.gross_total, dec!(-23.87));
 }

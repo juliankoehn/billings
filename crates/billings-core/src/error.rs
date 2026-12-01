@@ -11,7 +11,10 @@ pub struct ValidationIssue {
 
 impl ValidationIssue {
     pub fn new(field: impl Into<String>, message: impl Into<String>) -> Self {
-        Self { field: field.into(), message: message.into() }
+        Self {
+            field: field.into(),
+            message: message.into(),
+        }
     }
 }
 
@@ -63,7 +66,11 @@ impl From<&CoreError> for ErrorPayload {
             CoreError::Validation(i) => i.clone(),
             _ => Vec::new(),
         };
-        ErrorPayload { code: e.code().into(), message: e.to_string(), issues }
+        ErrorPayload {
+            code: e.code().into(),
+            message: e.to_string(),
+            issues,
+        }
     }
 }
 

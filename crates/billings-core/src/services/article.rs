@@ -12,7 +12,8 @@ pub struct ArticleService<'a> {
     pub(crate) core: &'a Core,
 }
 
-const COLUMNS: &str = "id, title, description, unit_code, unit_price, tax_rate, created_at, updated_at";
+const COLUMNS: &str =
+    "id, title, description, unit_code, unit_price, tax_rate, created_at, updated_at";
 
 fn conv<E: std::error::Error + Send + Sync + 'static>(e: E) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
@@ -32,14 +33,22 @@ fn from_row(r: &Row) -> rusqlite::Result<Article> {
 }
 
 fn load(conn: &Connection, id: Uuid) -> Result<Article> {
-    Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM articles WHERE id = ?1"), [id.to_string()], from_row)?)
+    Ok(conn.query_row(
+        &format!("SELECT {COLUMNS} FROM articles WHERE id = ?1"),
+        [id.to_string()],
+        from_row,
+    )?)
 }
 
 impl ArticleService<'_> {
     pub fn list(&self) -> Result<Vec<Article>> {
         let conn = self.core.conn();
-        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM articles WHERE deleted_at IS NULL"))?;
-        let mut all: Vec<Article> = stmt.query_map([], from_row)?.collect::<rusqlite::Result<_>>()?;
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM articles WHERE deleted_at IS NULL"
+        ))?;
+        let mut all: Vec<Article> = stmt
+            .query_map([], from_row)?
+            .collect::<rusqlite::Result<_>>()?;
         all.sort_by_key(|a| a.title.to_lowercase());
         Ok(all)
     }
@@ -89,7 +98,10 @@ impl ArticleService<'_> {
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let conn = self.core.conn();
         load(&conn, id)?;
-        conn.execute("UPDATE articles SET deleted_at = ?2 WHERE id = ?1", params![id.to_string(), ts(now())])?;
+        conn.execute(
+            "UPDATE articles SET deleted_at = ?2 WHERE id = ?1",
+            params![id.to_string(), ts(now())],
+        )?;
         Ok(())
     }
 }

@@ -42,11 +42,18 @@ impl ArticleInput {
             issues.push(ValidationIssue::new("title", "Bezeichnung fehlt"));
         }
         if self.unit_price.normalize().scale() > 4 {
-            issues.push(ValidationIssue::new("unitPrice", "höchstens 4 Nachkommastellen"));
+            issues.push(ValidationIssue::new(
+                "unitPrice",
+                "höchstens 4 Nachkommastellen",
+            ));
         }
         if !rates.contains(&self.tax_rate) {
             issues.push(ValidationIssue::new("taxRate", "unbekannter Steuersatz"));
         }
-        if issues.is_empty() { Ok(()) } else { Err(CoreError::Validation(issues)) }
+        if issues.is_empty() {
+            Ok(())
+        } else {
+            Err(CoreError::Validation(issues))
+        }
     }
 }

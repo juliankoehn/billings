@@ -41,8 +41,17 @@ pub fn fmt_date(d: NaiveDate) -> String {
 }
 
 pub fn fmt_iban(iban: &str) -> String {
-    let compact: String = iban.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
-    compact.as_bytes().chunks(4).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(" ")
+    let compact: String = iban
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_uppercase();
+    compact
+        .as_bytes()
+        .chunks(4)
+        .map(|c| std::str::from_utf8(c).unwrap())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 pub fn country_name(code: &str) -> String {
@@ -128,21 +137,33 @@ pub struct RenderData {
 }
 
 fn non_empty(v: impl IntoIterator<Item = String>) -> Vec<String> {
-    v.into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
+    v.into_iter()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
 }
 
 fn tax_lines(t: &Totals) -> Vec<[String; 2]> {
     t.groups
         .iter()
         .filter(|g| g.category == TaxCategory::S || g.category == TaxCategory::Z)
-        .map(|g| [format!("USt {} % auf {} €", fmt_decimal(g.rate), fmt_money(g.net)), format!("{} €", fmt_money(g.tax))])
+        .map(|g| {
+            [
+                format!("USt {} % auf {} €", fmt_decimal(g.rate), fmt_money(g.net)),
+                format!("{} €", fmt_money(g.tax)),
+            ]
+        })
         .collect()
 }
 
 pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     let seller = &s.seller;
     let buyer = &s.buyer;
-    let number = if draft { "—".to_string() } else { s.number.clone() };
+    let number = if draft {
+        "—".to_string()
+    } else {
+        s.number.clone()
+    };
     let title = match s.kind {
         InvoiceKind::Invoice => format!("Rechnung {number}"),
         InvoiceKind::Cancellation => format!(
@@ -151,8 +172,16 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         ),
     };
 
-    let mut buyer_lines = non_empty([buyer.company_name.clone(), buyer.contact_name.clone(), buyer.street.clone()]);
-    buyer_lines.push(format!("{} {}", buyer.postal_code, buyer.city).trim().to_string());
+    let mut buyer_lines = non_empty([
+        buyer.company_name.clone(),
+        buyer.contact_name.clone(),
+        buyer.street.clone(),
+    ]);
+    buyer_lines.push(
+        format!("{} {}", buyer.postal_code, buyer.city)
+            .trim()
+            .to_string(),
+    );
     if buyer.country != "DE" {
         buyer_lines.push(country_name(&buyer.country).to_uppercase());
     }
@@ -162,9 +191,10 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         ["Rechnungsdatum".to_string(), fmt_date(s.invoice_date)],
     ];
     match &s.service_time {
-        ServiceTime::Period { from, to } => {
-            info.push(["Leistungszeitraum".into(), format!("{} – {}", fmt_date(*from), fmt_date(*to))])
-        }
+        ServiceTime::Period { from, to } => info.push([
+            "Leistungszeitraum".into(),
+            format!("{} – {}", fmt_date(*from), fmt_date(*to)),
+        ]),
         ServiceTime::Date { date } => info.push(["Leistungsdatum".into(), fmt_date(*date)]),
     }
     if !buyer.customer_number.is_empty() {
@@ -196,7 +226,11 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
             title: l.title.clone(),
             description: l.description.clone(),
             qty: fmt_decimal(l.quantity),
-            unit: s.unit_labels.get(&l.unit_code).cloned().unwrap_or_else(|| l.unit_code.clone()),
+            unit: s
+                .unit_labels
+                .get(&l.unit_code)
+                .cloned()
+                .unwrap_or_else(|| l.unit_code.clone()),
             price: fmt_money_precise(l.unit_price),
             rate: format!("{} %", fmt_decimal(l.tax_rate)),
             total: fmt_money(l.net),
@@ -223,14 +257,26 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
             seller.owner_name.clone(),
             seller.street.clone(),
             format!("{} {}", seller.postal_code, seller.city),
-            if seller.managing_directors.is_empty() { String::new() } else { format!("Geschäftsführung: {}", seller.managing_directors) },
+            if seller.managing_directors.is_empty() {
+                String::new()
+            } else {
+                format!("Geschäftsführung: {}", seller.managing_directors)
+            },
         ]),
         non_empty([
             seller.phone.clone(),
             seller.email.clone(),
             seller.website.clone(),
-            if seller.tax_number.is_empty() { String::new() } else { format!("Steuernr.: {}", seller.tax_number) },
-            if seller.vat_id.is_empty() { String::new() } else { format!("USt-IdNr.: {}", seller.vat_id) },
+            if seller.tax_number.is_empty() {
+                String::new()
+            } else {
+                format!("Steuernr.: {}", seller.tax_number)
+            },
+            if seller.vat_id.is_empty() {
+                String::new()
+            } else {
+                format!("USt-IdNr.: {}", seller.vat_id)
+            },
             register,
         ]),
         footer_bank(s),
@@ -240,7 +286,11 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         draft,
         title,
         number,
-        date: [s.invoice_date.year(), s.invoice_date.month() as i32, s.invoice_date.day() as i32],
+        date: [
+            s.invoice_date.year(),
+            s.invoice_date.month() as i32,
+            s.invoice_date.day() as i32,
+        ],
         return_line: non_empty([seller.name.clone(), address]).join(" · "),
         seller_name: seller.name.clone(),
         buyer_lines,
@@ -265,13 +315,25 @@ fn footer_bank(s: &InvoiceSnapshot) -> Vec<String> {
         return non_empty([
             p.bank_name.clone(),
             format!("IBAN: {}", fmt_iban(&p.iban)),
-            if p.bic.is_empty() { String::new() } else { format!("BIC: {}", p.bic) },
+            if p.bic.is_empty() {
+                String::new()
+            } else {
+                format!("BIC: {}", p.bic)
+            },
         ]);
     }
     non_empty([
         s.bank.bank_name.clone(),
-        if s.bank.iban.is_empty() { String::new() } else { format!("IBAN: {}", fmt_iban(&s.bank.iban)) },
-        if s.bank.bic.is_empty() { String::new() } else { format!("BIC: {}", s.bank.bic) },
+        if s.bank.iban.is_empty() {
+            String::new()
+        } else {
+            format!("IBAN: {}", fmt_iban(&s.bank.iban))
+        },
+        if s.bank.bic.is_empty() {
+            String::new()
+        } else {
+            format!("BIC: {}", s.bank.bic)
+        },
     ])
 }
 
@@ -287,13 +349,25 @@ fn render_payments(s: &InvoiceSnapshot) -> Vec<RenderPayment> {
             });
             match p.kind {
                 PaymentKind::Bank => RenderPayment {
-                    label: if p.label.is_empty() { "Überweisung".into() } else { format!("Überweisung · {}", p.label) },
+                    label: if p.label.is_empty() {
+                        "Überweisung".into()
+                    } else {
+                        format!("Überweisung · {}", p.label)
+                    },
                     lines: non_empty([
                         format!("Kontoinhaber: {}", p.account_holder),
                         format!("IBAN: {}", fmt_iban(&p.iban)),
-                        if p.bic.is_empty() { String::new() } else { format!("BIC: {}", p.bic) },
+                        if p.bic.is_empty() {
+                            String::new()
+                        } else {
+                            format!("BIC: {}", p.bic)
+                        },
                         p.bank_name.clone(),
-                        if s.number.is_empty() { String::new() } else { format!("Verwendungszweck: Rechnung {}", s.number) },
+                        if s.number.is_empty() {
+                            String::new()
+                        } else {
+                            format!("Verwendungszweck: Rechnung {}", s.number)
+                        },
                     ]),
                     qr,
                     qr_caption: "GiroCode".into(),
@@ -318,7 +392,11 @@ fn fmt_money_precise(v: Decimal) -> String {
         fmt_money(n)
     } else {
         let int = fmt_money(n.trunc());
-        let frac = n.to_string().split_once('.').map(|(_, f)| f.to_string()).unwrap_or_default();
+        let frac = n
+            .to_string()
+            .split_once('.')
+            .map(|(_, f)| f.to_string())
+            .unwrap_or_default();
         format!("{},{frac}", int.trim_end_matches(",00"))
     }
 }

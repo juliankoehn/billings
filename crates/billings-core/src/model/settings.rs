@@ -107,7 +107,8 @@ impl Default for TaxNotes {
     fn default() -> Self {
         TaxNotes {
             small_business: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.".into(),
-            reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).".into(),
+            reverse_charge: "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)."
+                .into(),
             third_country: "Nicht im Inland steuerbare Leistung.".into(),
             zero_rate: String::new(),
         }
@@ -138,7 +139,10 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let unit = |c: &str, l: &str| Unit { code: c.into(), label: l.into() };
+        let unit = |c: &str, l: &str| Unit {
+            code: c.into(),
+            label: l.into(),
+        };
         Settings {
             company: Company::default(),
             bank: BankAccount::default(),
@@ -167,7 +171,11 @@ impl Default for Settings {
 
 impl Settings {
     pub fn unit_label(&self, code: &str) -> String {
-        self.units.iter().find(|u| u.code == code).map(|u| u.label.clone()).unwrap_or_else(|| code.to_string())
+        self.units
+            .iter()
+            .find(|u| u.code == code)
+            .map(|u| u.label.clone())
+            .unwrap_or_else(|| code.to_string())
     }
 }
 

@@ -1,10 +1,10 @@
 use super::Core;
+use super::settings::{load_settings, save_settings};
 use crate::error::Result;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::numbering::format_number;
 use crate::tax::TaxMode;
-use super::settings::{load_settings, save_settings};
 use rusqlite::{Connection, Row, params};
 use uuid::Uuid;
 
@@ -53,12 +53,22 @@ fn from_row(r: &Row) -> rusqlite::Result<Customer> {
             .get::<_, Option<String>>(16)?
             .map(|j| serde_json::from_str(&j))
             .transpose()
-            .map_err(|e| rusqlite::Error::FromSqlConversionFailure(16, rusqlite::types::Type::Text, Box::new(e)))?,
+            .map_err(|e| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    16,
+                    rusqlite::types::Type::Text,
+                    Box::new(e),
+                )
+            })?,
     })
 }
 
 pub(crate) fn load_customer(conn: &Connection, id: Uuid) -> Result<Customer> {
-    Ok(conn.query_row(&format!("SELECT {COLUMNS} FROM customers WHERE id = ?1"), [id.to_string()], from_row)?)
+    Ok(conn.query_row(
+        &format!("SELECT {COLUMNS} FROM customers WHERE id = ?1"),
+        [id.to_string()],
+        from_row,
+    )?)
 }
 
 fn normalized(mut input: CustomerInput) -> CustomerInput {
@@ -83,13 +93,25 @@ fn normalized(mut input: CustomerInput) -> CustomerInput {
 impl CustomerService<'_> {
     pub fn list(&self, query: Option<String>) -> Result<Vec<Customer>> {
         let conn = self.core.conn();
-        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM customers WHERE deleted_at IS NULL"))?;
-        let mut all: Vec<Customer> = stmt.query_map([], from_row)?.collect::<rusqlite::Result<_>>()?;
-        if let Some(q) = query.map(|q| q.trim().to_lowercase()).filter(|q| !q.is_empty()) {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM customers WHERE deleted_at IS NULL"
+        ))?;
+        let mut all: Vec<Customer> = stmt
+            .query_map([], from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        if let Some(q) = query
+            .map(|q| q.trim().to_lowercase())
+            .filter(|q| !q.is_empty())
+        {
             all.retain(|c| {
-                [&c.company_name, &c.contact_name, &c.customer_number, &c.city]
-                    .iter()
-                    .any(|f| f.to_lowercase().contains(&q))
+                [
+                    &c.company_name,
+                    &c.contact_name,
+                    &c.customer_number,
+                    &c.city,
+                ]
+                .iter()
+                .any(|f| f.to_lowercase().contains(&q))
             });
         }
         all.sort_by_key(|c| c.display_name().to_lowercase());
@@ -184,7 +206,10 @@ impl CustomerService<'_> {
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let conn = self.core.conn();
         load_customer(&conn, id)?;
-        conn.execute("UPDATE customers SET deleted_at = ?2 WHERE id = ?1", params![id.to_string(), ts(now())])?;
+        conn.execute(
+            "UPDATE customers SET deleted_at = ?2 WHERE id = ?1",
+            params![id.to_string(), ts(now())],
+        )?;
         Ok(())
     }
 }

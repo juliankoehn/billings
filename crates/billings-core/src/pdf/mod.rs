@@ -9,9 +9,9 @@ use crate::model::settings::Settings;
 use crate::tax::TaxMode;
 use std::sync::OnceLock;
 use typst::foundations::{Bytes, Dict, IntoValue};
-use typst_layout::PagedDocument;
 use typst_as_lib::TypstEngine;
 use typst_as_lib::TypstTemplateMainFile;
+use typst_layout::PagedDocument;
 use typst_pdf::{PdfOptions, PdfStandard, PdfStandards};
 
 static TEMPLATE: &str = include_str!("invoice.typ");
@@ -24,13 +24,26 @@ static FONTS: [&[u8]; 4] = [
 
 fn engine() -> &'static TypstEngine<TypstTemplateMainFile> {
     static ENGINE: OnceLock<TypstEngine<TypstTemplateMainFile>> = OnceLock::new();
-    ENGINE.get_or_init(|| TypstEngine::builder().main_file(TEMPLATE).fonts(FONTS).build())
+    ENGINE.get_or_init(|| {
+        TypstEngine::builder()
+            .main_file(TEMPLATE)
+            .fonts(FONTS)
+            .build()
+    })
 }
 
-fn payments(inv: &Invoice, settings: &Settings, number: &str) -> Vec<crate::model::invoice::SnapshotPayment> {
+fn payments(
+    inv: &Invoice,
+    settings: &Settings,
+    number: &str,
+) -> Vec<crate::model::invoice::SnapshotPayment> {
     use crate::model::settings::PaymentKind;
     let gross = inv.totals.gross_total;
-    let remittance = if number.is_empty() { "Rechnung".to_string() } else { format!("Rechnung {number}") };
+    let remittance = if number.is_empty() {
+        "Rechnung".to_string()
+    } else {
+        format!("Rechnung {number}")
+    };
     inv.payment_method_ids
         .iter()
         .filter_map(|id| settings.payment_methods.iter().find(|m| m.id == *id))
@@ -45,7 +58,9 @@ fn payments(inv: &Invoice, settings: &Settings, number: &str) -> Vec<crate::mode
             qr_payload: match (m.show_qr, m.kind) {
                 (false, _) => None,
                 (true, PaymentKind::Bank) => crate::payment::epc_payload(m, gross, &remittance),
-                (true, PaymentKind::Paypal) if gross > rust_decimal::Decimal::ZERO => Some(crate::payment::paypal_link(m, gross)),
+                (true, PaymentKind::Paypal) if gross > rust_decimal::Decimal::ZERO => {
+                    Some(crate::payment::paypal_link(m, gross))
+                }
                 (true, PaymentKind::Paypal) => None,
             },
         })
@@ -59,7 +74,11 @@ pub fn build_snapshot(
     number: &str,
     cancels_number: Option<&str>,
 ) -> InvoiceSnapshot {
-    let has_zero_rate = inv.totals.groups.iter().any(|g| g.category == crate::tax::TaxCategory::Z);
+    let has_zero_rate = inv
+        .totals
+        .groups
+        .iter()
+        .any(|g| g.category == crate::tax::TaxCategory::Z);
     let tax_note = if settings.small_business {
         Some(settings.notes.small_business.clone())
     } else {
@@ -89,7 +108,11 @@ pub fn build_snapshot(
         intro_text: inv.intro_text.clone(),
         closing_text: inv.closing_text.clone(),
         lines: inv.lines.clone(),
-        unit_labels: settings.units.iter().map(|u| (u.code.clone(), u.label.clone())).collect(),
+        unit_labels: settings
+            .units
+            .iter()
+            .map(|u| (u.code.clone(), u.label.clone()))
+            .collect(),
         totals: inv.totals.clone(),
         tax_note,
         currency: "EUR".into(),
@@ -98,7 +121,11 @@ pub fn build_snapshot(
     }
 }
 
-fn compile(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<PagedDocument> {
+fn compile(
+    snap: &InvoiceSnapshot,
+    logo: Option<(&[u8], &str)>,
+    draft: bool,
+) -> Result<PagedDocument> {
     let data = serde_json::to_string(&document::render_data(snap, draft))?;
     let mut inputs = Dict::new();
     inputs.insert("data".into(), data.into_value());
@@ -109,25 +136,44 @@ fn compile(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> 
         .filter_map(crate::payment::qr_svg)
         .map(|svg| Bytes::new(svg.into_bytes()).into_value())
         .collect();
-    inputs.insert("qrs".into(), typst::foundations::Array::from(qrs.as_slice()).into_value());
+    inputs.insert(
+        "qrs".into(),
+        typst::foundations::Array::from(qrs.as_slice()).into_value(),
+    );
     if let Some((bytes, format)) = logo {
         inputs.insert("logo".into(), Bytes::new(bytes.to_vec()).into_value());
         inputs.insert("logo_format".into(), format.into_value());
     }
-    engine().compile_with_input(inputs).output.map_err(|e| CoreError::Pdf(format!("{e:?}")))
+    engine()
+        .compile_with_input(inputs)
+        .output
+        .map_err(|e| CoreError::Pdf(format!("{e:?}")))
 }
 
-pub fn render_pdf(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<Vec<u8>> {
+pub fn render_pdf(
+    snap: &InvoiceSnapshot,
+    logo: Option<(&[u8], &str)>,
+    draft: bool,
+) -> Result<Vec<u8>> {
     let doc = compile(snap, logo, draft)?;
     let options = PdfOptions {
-        standards: PdfStandards::new(&[PdfStandard::A_3b]).map_err(|e| CoreError::Pdf(format!("{e:?}")))?,
+        standards: PdfStandards::new(&[PdfStandard::A_3b])
+            .map_err(|e| CoreError::Pdf(format!("{e:?}")))?,
         ..Default::default()
     };
     typst_pdf::pdf(&doc, &options).map_err(|e| CoreError::Pdf(format!("{e:?}")))
 }
 
-pub fn render_svg(snap: &InvoiceSnapshot, logo: Option<(&[u8], &str)>, draft: bool) -> Result<Vec<String>> {
+pub fn render_svg(
+    snap: &InvoiceSnapshot,
+    logo: Option<(&[u8], &str)>,
+    draft: bool,
+) -> Result<Vec<String>> {
     let doc = compile(snap, logo, draft)?;
     let options = typst_svg::SvgOptions::default();
-    Ok(doc.pages().iter().map(|p| typst_svg::svg(p, &options)).collect())
+    Ok(doc
+        .pages()
+        .iter()
+        .map(|p| typst_svg::svg(p, &options))
+        .collect())
 }

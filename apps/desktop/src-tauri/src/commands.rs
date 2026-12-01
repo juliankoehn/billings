@@ -69,7 +69,11 @@ pub async fn customers_create(core: State<'_, Core>, input: CustomerInput) -> R<
 }
 
 #[tauri::command]
-pub async fn customers_update(core: State<'_, Core>, id: Uuid, input: CustomerInput) -> R<Customer> {
+pub async fn customers_update(
+    core: State<'_, Core>,
+    id: Uuid,
+    input: CustomerInput,
+) -> R<Customer> {
     core.customers().update(id, input)
 }
 
@@ -79,7 +83,10 @@ pub async fn customers_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
 }
 
 #[tauri::command]
-pub async fn invoices_list(core: State<'_, Core>, status: Option<InvoiceStatus>) -> R<Vec<InvoiceSummary>> {
+pub async fn invoices_list(
+    core: State<'_, Core>,
+    status: Option<InvoiceStatus>,
+) -> R<Vec<InvoiceSummary>> {
     core.invoices().list(status)
 }
 
@@ -94,7 +101,11 @@ pub async fn invoices_create_draft(core: State<'_, Core>, customer_id: Uuid) -> 
 }
 
 #[tauri::command]
-pub async fn invoices_update_draft(core: State<'_, Core>, id: Uuid, input: DraftInput) -> R<Invoice> {
+pub async fn invoices_update_draft(
+    core: State<'_, Core>,
+    id: Uuid,
+    input: DraftInput,
+) -> R<Invoice> {
     core.invoices().update_draft(id, input)
 }
 
@@ -141,7 +152,9 @@ pub async fn invoices_cancel(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
 #[tauri::command]
 pub async fn invoices_open_pdf(app: tauri::AppHandle, core: State<'_, Core>, id: Uuid) -> R<()> {
     let inv = core.invoices().get(id)?;
-    let file = inv.pdf_file.ok_or_else(|| CoreError::invalid("pdfFile", "Rechnung ist noch nicht gestellt"))?;
+    let file = inv
+        .pdf_file
+        .ok_or_else(|| CoreError::invalid("pdfFile", "Rechnung ist noch nicht gestellt"))?;
     app.opener()
         .open_path(core.data_dir().join(file).to_string_lossy(), None::<&str>)
         .map_err(|e| CoreError::Io(e.to_string()))

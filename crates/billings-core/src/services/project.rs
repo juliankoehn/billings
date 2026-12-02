@@ -1,0 +1,350 @@
+use super::Core;
+use super::customer::load_customer;
+use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::project::{
+    BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectInput, ProjectRate, ProjectStatus,
+};
+use crate::model::{now, parse_ts, parse_uuid, ts};
+use chrono::NaiveDate;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use rust_decimal::Decimal;
+use std::str::FromStr;
+use uuid::Uuid;
+
+pub struct ProjectService<'a> {
+    pub(crate) core: &'a Core,
+}
+
+const COLUMNS: &str = "id, customer_id, name, number, status, notes, budget_amount, budget_hours, \
+    billing_increment_minutes, billable, start_date, end_date, color, include_time_report, created_at, updated_at";
+
+fn conv<E: std::error::Error + Send + Sync + 'static>(e: E) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+}
+
+fn opt_dec(r: &Row, i: usize) -> rusqlite::Result<Option<Decimal>> {
+    r.get::<_, Option<String>>(i)?
+        .map(|s| Decimal::from_str(&s).map_err(conv))
+        .transpose()
+}
+
+fn opt_date(r: &Row, i: usize) -> rusqlite::Result<Option<NaiveDate>> {
+    r.get::<_, Option<String>>(i)?
+        .map(|s| NaiveDate::from_str(&s).map_err(conv))
+        .transpose()
+}
+
+fn from_row(r: &Row) -> rusqlite::Result<Project> {
+    Ok(Project {
+        id: parse_uuid(&r.get::<_, String>(0)?)?,
+        customer_id: parse_uuid(&r.get::<_, String>(1)?)?,
+        customer_name: String::new(),
+        name: r.get(2)?,
+        number: r.get(3)?,
+        status: ProjectStatus::parse(&r.get::<_, String>(4)?),
+        notes: r.get(5)?,
+        budget_amount: opt_dec(r, 6)?,
+        budget_hours: opt_dec(r, 7)?,
+        billing_increment_minutes: r.get(8)?,
+        billable: r.get(9)?,
+        start_date: opt_date(r, 10)?,
+        end_date: opt_date(r, 11)?,
+        color: r.get(12)?,
+        include_time_report: r.get(13)?,
+        rates: Vec::new(),
+        created_at: parse_ts(&r.get::<_, String>(14)?)?,
+        updated_at: parse_ts(&r.get::<_, String>(15)?)?,
+    })
+}
+
+fn load_rates(conn: &Connection, project_id: Uuid) -> Result<Vec<ProjectRate>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.article_id, a.title, a.unit_price, s.hourly_rate, a.tax_rate
+         FROM project_services s JOIN articles a ON a.id = s.article_id
+         WHERE s.project_id = ?1 ORDER BY s.position",
+    )?;
+    let rates = stmt
+        .query_map([project_id.to_string()], |r| {
+            let catalog_price = Decimal::from_str(&r.get::<_, String>(2)?).map_err(conv)?;
+            let hourly_rate = opt_dec(r, 3)?;
+            Ok(ProjectRate {
+                article_id: parse_uuid(&r.get::<_, String>(0)?)?,
+                title: r.get(1)?,
+                catalog_price,
+                hourly_rate,
+                effective_rate: hourly_rate.unwrap_or(catalog_price),
+                tax_rate: Decimal::from_str(&r.get::<_, String>(4)?).map_err(conv)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rates)
+}
+
+fn complete(conn: &Connection, mut p: Project) -> Result<Project> {
+    p.customer_name = load_customer(conn, p.customer_id)?.display_name();
+    p.rates = load_rates(conn, p.id)?;
+    Ok(p)
+}
+
+pub(crate) fn load_project(conn: &Connection, id: Uuid) -> Result<Project> {
+    let p = conn.query_row(
+        &format!("SELECT {COLUMNS} FROM projects WHERE id = ?1"),
+        [id.to_string()],
+        from_row,
+    )?;
+    complete(conn, p)
+}
+
+fn pick_color(id: Uuid) -> String {
+    PROJECT_COLORS[(id.as_u128() % PROJECT_COLORS.len() as u128) as usize].to_string()
+}
+
+fn validate(conn: &Connection, input: &ProjectInput) -> Result<()> {
+    load_customer(conn, input.customer_id)?;
+    let mut issues = Vec::new();
+    if input.name.trim().is_empty() {
+        issues.push(ValidationIssue::new("name", "Name fehlt"));
+    }
+    if !BILLING_INCREMENTS.contains(&input.billing_increment_minutes) {
+        issues.push(ValidationIssue::new(
+            "billingIncrementMinutes",
+            "Takt muss 1, 5, 15 oder 30 Minuten sein",
+        ));
+    }
+    for (field, value) in [
+        ("budgetAmount", input.budget_amount),
+        ("budgetHours", input.budget_hours),
+    ] {
+        if value.is_some_and(|v| v <= Decimal::ZERO) {
+            issues.push(ValidationIssue::new(field, "Budget muss größer als 0 sein"));
+        }
+    }
+    if let (Some(start), Some(end)) = (input.start_date, input.end_date)
+        && end < start
+    {
+        issues.push(ValidationIssue::new("endDate", "Ende liegt vor dem Start"));
+    }
+    if !input.color.is_empty() && !PROJECT_COLORS.contains(&input.color.as_str()) {
+        issues.push(ValidationIssue::new("color", "Unbekannte Farbe"));
+    }
+    let mut seen = Vec::new();
+    for rate in &input.rates {
+        let unit: Option<String> = conn
+            .query_row(
+                "SELECT unit_code FROM articles WHERE id = ?1 AND deleted_at IS NULL",
+                [rate.article_id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match unit {
+            None => issues.push(ValidationIssue::new("rates", "Leistung nicht gefunden")),
+            Some(u) if u != "HUR" => issues.push(ValidationIssue::new(
+                "rates",
+                "Leistung muss in Stunden abgerechnet werden",
+            )),
+            Some(_) => {}
+        }
+        if seen.contains(&rate.article_id) {
+            issues.push(ValidationIssue::new("rates", "Leistung ist doppelt"));
+        }
+        seen.push(rate.article_id);
+        if rate.hourly_rate.is_some_and(|v| v < Decimal::ZERO) {
+            issues.push(ValidationIssue::new(
+                "rates",
+                "Stundensatz darf nicht negativ sein",
+            ));
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
+}
+
+fn dec_text(v: Option<Decimal>) -> Option<String> {
+    v.map(|d| d.normalize().to_string())
+}
+
+fn write_rates(conn: &Connection, id: Uuid, input: &ProjectInput) -> Result<()> {
+    conn.execute(
+        "DELETE FROM project_services WHERE project_id = ?1",
+        [id.to_string()],
+    )?;
+    for (i, rate) in input.rates.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO project_services (project_id, article_id, hourly_rate, position) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id.to_string(),
+                rate.article_id.to_string(),
+                dec_text(rate.hourly_rate),
+                i as u32
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn count(conn: &Connection, sql: &str, id: Uuid) -> Result<i64> {
+    Ok(conn.query_row(sql, [id.to_string()], |r| r.get(0))?)
+}
+
+impl ProjectService<'_> {
+    pub fn get(&self, id: Uuid) -> Result<Project> {
+        load_project(&self.core.conn(), id)
+    }
+
+    pub fn list(&self, customer_id: Option<Uuid>, include_closed: bool) -> Result<Vec<Project>> {
+        let conn = self.core.conn();
+        let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM projects"))?;
+        let rows: Vec<Project> = stmt
+            .query_map([], from_row)?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for p in rows {
+            if customer_id.is_some_and(|c| c != p.customer_id)
+                || (!include_closed && p.status == ProjectStatus::Closed)
+            {
+                continue;
+            }
+            out.push(complete(&conn, p)?);
+        }
+        out.sort_by_key(|p| p.name.to_lowercase());
+        Ok(out)
+    }
+
+    pub fn create(&self, input: ProjectInput) -> Result<Project> {
+        let mut conn = self.core.conn();
+        validate(&conn, &input)?;
+        let id = Uuid::now_v7();
+        let color = if input.color.is_empty() {
+            pick_color(id)
+        } else {
+            input.color.clone()
+        };
+        let tx = conn.transaction()?;
+        tx.execute(
+            &format!(
+                "INSERT INTO projects ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)"
+            ),
+            params![
+                id.to_string(),
+                input.customer_id.to_string(),
+                input.name.trim(),
+                input.number.trim(),
+                input.status.as_str(),
+                input.notes,
+                dec_text(input.budget_amount),
+                dec_text(input.budget_hours),
+                input.billing_increment_minutes,
+                input.billable,
+                input.start_date.map(|d| d.to_string()),
+                input.end_date.map(|d| d.to_string()),
+                color,
+                input.include_time_report,
+                ts(now())
+            ],
+        )?;
+        write_rates(&tx, id, &input)?;
+        tx.commit()?;
+        load_project(&conn, id)
+    }
+
+    pub fn update(&self, id: Uuid, input: ProjectInput) -> Result<Project> {
+        let mut conn = self.core.conn();
+        let current = load_project(&conn, id)?;
+        validate(&conn, &input)?;
+        if current.customer_id != input.customer_id
+            && count(
+                &conn,
+                "SELECT COUNT(*) FROM invoices WHERE project_id = ?1",
+                id,
+            )? > 0
+        {
+            return Err(CoreError::invalid(
+                "customerId",
+                "Projekt hat Rechnungen – Kunde kann nicht mehr geändert werden",
+            ));
+        }
+        let color = if input.color.is_empty() {
+            current.color
+        } else {
+            input.color.clone()
+        };
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE projects SET customer_id=?2, name=?3, number=?4, status=?5, notes=?6, budget_amount=?7,
+             budget_hours=?8, billing_increment_minutes=?9, billable=?10, start_date=?11, end_date=?12,
+             color=?13, include_time_report=?14, updated_at=?15 WHERE id=?1",
+            params![
+                id.to_string(),
+                input.customer_id.to_string(),
+                input.name.trim(),
+                input.number.trim(),
+                input.status.as_str(),
+                input.notes,
+                dec_text(input.budget_amount),
+                dec_text(input.budget_hours),
+                input.billing_increment_minutes,
+                input.billable,
+                input.start_date.map(|d| d.to_string()),
+                input.end_date.map(|d| d.to_string()),
+                color,
+                input.include_time_report,
+                ts(now())
+            ],
+        )?;
+        write_rates(&tx, id, &input)?;
+        tx.commit()?;
+        load_project(&conn, id)
+    }
+
+    pub fn delete(&self, id: Uuid) -> Result<()> {
+        let conn = self.core.conn();
+        load_project(&conn, id)?;
+        if count(
+            &conn,
+            "SELECT COUNT(*) FROM invoices WHERE project_id = ?1",
+            id,
+        )? > 0
+        {
+            return Err(CoreError::invalid(
+                "id",
+                "Projekt hat Rechnungen – stattdessen abschließen",
+            ));
+        }
+        if count(
+            &conn,
+            "SELECT COUNT(*) FROM time_entries WHERE project_id = ?1",
+            id,
+        )? > 0
+        {
+            return Err(CoreError::invalid(
+                "id",
+                "Projekt hat erfasste Zeit – stattdessen abschließen",
+            ));
+        }
+        conn.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
+        Ok(())
+    }
+}
+
+/// Namen der Projekte, die ein Katalog-Produkt als Leistung nutzen.
+pub(crate) fn projects_using_article(conn: &Connection, article_id: Uuid) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "SELECT p.name FROM project_services s JOIN projects p ON p.id = s.project_id
+         WHERE s.article_id = ?1 ORDER BY p.name",
+    )?;
+    let names = stmt
+        .query_map([article_id.to_string()], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(names)
+}
+
+pub(crate) fn customer_has_projects(conn: &Connection, customer_id: Uuid) -> Result<bool> {
+    Ok(count(
+        conn,
+        "SELECT COUNT(*) FROM projects WHERE customer_id = ?1",
+        customer_id,
+    )? > 0)
+}

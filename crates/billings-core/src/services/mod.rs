@@ -3,6 +3,7 @@ pub mod customer;
 pub mod design;
 pub mod invoice;
 pub mod issue;
+pub mod project;
 pub mod settings;
 
 use crate::db;
@@ -80,5 +81,9 @@ impl Core {
 impl Core {
     pub fn articles(&self) -> article::ArticleService<'_> {
         article::ArticleService { core: self }
+    }
+
+    pub fn projects(&self) -> project::ProjectService<'_> {
+        project::ProjectService { core: self }
     }
 }

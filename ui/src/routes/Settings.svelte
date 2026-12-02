@@ -79,6 +79,7 @@
         <TabsTab value="payment">Zahlung</TabsTab>
         <TabsTab value="tax">Steuer</TabsTab>
         <TabsTab value="invoice">Rechnung</TabsTab>
+        <TabsTab value="offers">Angebote</TabsTab>
         <TabsTab value="numbers">Nummernkreise</TabsTab>
         <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
@@ -226,6 +227,64 @@
             <FieldDescription>{settings.projectNumberFormat.trim() ? `Nächste: ${formatNumberPreview(settings.projectNumberFormat, settings.nextProjectNumber ?? 1)}` : "Ausgeschaltet"}</FieldDescription>
             {#if errors.for("nextProjectNumber")}<FieldError match>{errors.for("nextProjectNumber")}</FieldError>{/if}
           </Field>
+        </div>
+        <h2 class="group">Angebote</h2>
+        <div class="grid">
+          <TextField label="Format Angebotsnummer" bind:value={settings.offerNumberFormat} error={errors.for("offerNumberFormat")} />
+          <Field invalid={errors.for("nextOfferNumber") ? true : undefined}>
+            <FieldLabel>Nächste Angebotsnummer</FieldLabel>
+            <NumberInput bind:value={settings.nextOfferNumber} min={1} step={1}>
+              <NumberInputGroup>
+                <NumberInputDecrement aria-label="Angebotsnummer verringern" />
+                <NumberInputControl />
+                <NumberInputIncrement aria-label="Angebotsnummer erhöhen" />
+              </NumberInputGroup>
+            </NumberInput>
+            <FieldDescription>Nächste: {formatNumberPreview(settings.offerNumberFormat, settings.nextOfferNumber ?? 1)}</FieldDescription>
+            {#if errors.for("nextOfferNumber")}<FieldError match>{errors.for("nextOfferNumber")}</FieldError>{/if}
+          </Field>
+        </div>
+        <h2 class="group">Auftragsbestätigungen</h2>
+        <div class="grid">
+          <TextField label="Format Auftragsbestätigung" bind:value={settings.confirmationNumberFormat} error={errors.for("confirmationNumberFormat")} />
+          <Field invalid={errors.for("nextConfirmationNumber") ? true : undefined}>
+            <FieldLabel>Nächste AB-Nummer</FieldLabel>
+            <NumberInput bind:value={settings.nextConfirmationNumber} min={1} step={1}>
+              <NumberInputGroup>
+                <NumberInputDecrement aria-label="AB-Nummer verringern" />
+                <NumberInputControl />
+                <NumberInputIncrement aria-label="AB-Nummer erhöhen" />
+              </NumberInputGroup>
+            </NumberInput>
+            <FieldDescription>Nächste: {formatNumberPreview(settings.confirmationNumberFormat, settings.nextConfirmationNumber ?? 1)}</FieldDescription>
+            {#if errors.for("nextConfirmationNumber")}<FieldError match>{errors.for("nextConfirmationNumber")}</FieldError>{/if}
+          </Field>
+        </div>
+      </TabsPanel>
+
+      <TabsPanel value="offers">
+        <div class="grid">
+          <Field invalid={errors.for("offerValidDays") ? true : undefined}>
+            <FieldLabel>Angebote gültig (Tage)</FieldLabel>
+            <NumberInput bind:value={settings.offerValidDays} min={1} max={365} step={1}>
+              <NumberInputGroup>
+                <NumberInputDecrement aria-label="Gültigkeit verringern" />
+                <NumberInputControl />
+                <NumberInputIncrement aria-label="Gültigkeit erhöhen" />
+              </NumberInputGroup>
+            </NumberInput>
+            <FieldDescription>Neue Angebote sind so lange gültig; im Angebot änderbar.</FieldDescription>
+            {#if errors.for("offerValidDays")}<FieldError match>{errors.for("offerValidDays")}</FieldError>{/if}
+          </Field>
+          <TextField label="Einleitungstext Angebot" bind:value={settings.offerIntroText} multiline class="wide" />
+          <TextField label="Schlusstext Angebot" bind:value={settings.offerClosingText} multiline class="wide" />
+          <TextField
+            label="Einleitungstext Auftragsbestätigung"
+            bind:value={settings.confirmationIntroText}
+            multiline
+            class="wide"
+            description={"{Nummer} und {Datum} werden durch Nummer und Datum des Angebots ersetzt."}
+          />
         </div>
       </TabsPanel>
 

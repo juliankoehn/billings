@@ -105,3 +105,36 @@ test("info tab shows the installed version", async () => {
   await user.click(screen.getByRole("tab", { name: "Info" }))
   expect(await screen.findByText("Version 0.4.2")).toBeInTheDocument()
 })
+
+test("offer number ranges are configurable", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
+  const offer = screen.getByRole("textbox", { name: "Format Angebotsnummer" })
+  expect(offer).toHaveValue("AN-{YYYY}-{NNNN}")
+  await user.clear(offer)
+  await user.type(offer, "ANG-{{NNN}")
+  expect(screen.getByText("Nächste: ANG-001")).toBeInTheDocument()
+  const ab = screen.getByRole("textbox", { name: "Format Auftragsbestätigung" })
+  expect(ab).toHaveValue("AB-{YYYY}-{NNNN}")
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const saved = api.calls.settingsSave.at(-1)![0] as { offerNumberFormat: string }
+  expect(saved.offerNumberFormat).toBe("ANG-{NNN}")
+})
+
+test("offer validity and texts are saved", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Angebote" }))
+  const days = screen.getByRole("textbox", { name: "Angebote gültig (Tage)" })
+  await user.clear(days)
+  await user.type(days, "14")
+  await user.type(screen.getByRole("textbox", { name: "Einleitungstext Angebot" }), "Gerne bieten wir an:")
+  expect(screen.getByRole("textbox", { name: "Einleitungstext Auftragsbestätigung" })).toHaveValue(
+    "Vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihren Auftrag zu unserem Angebot {Nummer} vom {Datum}.",
+  )
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const saved = api.calls.settingsSave.at(-1)![0] as { offerValidDays: number; offerIntroText: string }
+  expect(saved.offerValidDays).toBe(14)
+  expect(saved.offerIntroText).toBe("Gerne bieten wir an:")
+})

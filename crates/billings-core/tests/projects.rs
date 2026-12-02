@@ -276,7 +276,7 @@ fn customer_with_project_cannot_be_deleted() {
         issues,
         [(
             "id".to_string(),
-            "Kunde hat Projekte – erst Projekte löschen".to_string()
+            "Kunde hat laufende Projekte – erst abschließen".to_string()
         )]
     );
 }

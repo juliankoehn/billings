@@ -333,25 +333,19 @@ impl TimeService<'_> {
             project_id: Some(project.id),
             time_report: draft.time_report || input.time_report,
         };
-        // Ein neuer Entwurf ohne Projekt: erst Projekt setzen, damit die Stunden-Positionen passen.
-        if created {
-            invoices.update_draft(
-                draft.id,
-                DraftInput {
-                    lines: Vec::new(),
-                    ..update.clone()
-                },
-            )?;
+        // Ein neuer Entwurf bekommt zuerst das Projekt, auch wenn es schon abgeschlossen ist:
+        // Restzeit nach dem Abschließen abzurechnen ist der Normalfall.
+        let result = if created {
+            invoices
+                .assign_project(draft.id, Some(project.id), false)
+                .and_then(|_| invoices.update_draft(draft.id, update))
+        } else {
+            invoices.update_draft(draft.id, update)
+        };
+        if result.is_err() && created {
+            let _ = invoices.delete_draft(draft.id);
         }
-        match invoices.update_draft(draft.id, update) {
-            Ok(inv) => Ok(inv),
-            Err(e) => {
-                if created {
-                    let _ = invoices.delete_draft(draft.id);
-                }
-                Err(e)
-            }
-        }
+        result
     }
 
     pub fn list(&self, project_id: Uuid) -> Result<Vec<TimeEntry>> {

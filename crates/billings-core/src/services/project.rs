@@ -267,12 +267,41 @@ impl ProjectService<'_> {
                 "Projekt hat Rechnungen – Kunde kann nicht mehr geändert werden",
             ));
         }
+        for removed in current
+            .rates
+            .iter()
+            .filter(|r| !input.rates.iter().any(|i| i.article_id == r.article_id))
+        {
+            let open: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM time_entries WHERE project_id = ?1 AND article_id = ?2 AND invoice_id IS NULL",
+                params![id.to_string(), removed.article_id.to_string()],
+                |r| r.get(0),
+            )?;
+            if open > 0 {
+                let noun = if open == 1 {
+                    "offenen Zeiteintrag"
+                } else {
+                    "offenen Zeiteinträgen"
+                };
+                return Err(CoreError::invalid(
+                    "rates",
+                    format!("{} wird von {open} {noun} genutzt", removed.title),
+                ));
+            }
+        }
         let color = if input.color.is_empty() {
             current.color
         } else {
             input.color.clone()
         };
         let tx = conn.transaction()?;
+        if !input.billable {
+            // Festpreis: offene Zeit ist ab jetzt Aufwand, nicht mehr abrechenbar.
+            tx.execute(
+                "UPDATE time_entries SET billable = 0 WHERE project_id = ?1 AND invoice_id IS NULL",
+                [id.to_string()],
+            )?;
+        }
         tx.execute(
             "UPDATE projects SET customer_id=?2, name=?3, number=?4, status=?5, notes=?6, budget_amount=?7,
              budget_hours=?8, billing_increment_minutes=?9, billable=?10, start_date=?11, end_date=?12,
@@ -503,7 +532,7 @@ pub(crate) fn projects_using_article(conn: &Connection, article_id: Uuid) -> Res
 pub(crate) fn customer_has_projects(conn: &Connection, customer_id: Uuid) -> Result<bool> {
     Ok(count(
         conn,
-        "SELECT COUNT(*) FROM projects WHERE customer_id = ?1",
+        "SELECT COUNT(*) FROM projects WHERE customer_id = ?1 AND status = 'active'",
         customer_id,
     )? > 0)
 }

@@ -795,6 +795,18 @@ impl InvoiceService<'_> {
     /// Ordnet eine Rechnung (jeden Status) einem Projekt zu oder löst sie. Ändert nur die interne
     /// Verknüpfung, nie PDF, XML oder Snapshot; die verknüpfte Storno-/Originalrechnung folgt.
     pub fn set_project(&self, id: Uuid, project_id: Option<Uuid>) -> Result<Invoice> {
+        let inv = load_invoice(&self.core.conn(), id)?;
+        self.assign_project(id, project_id, inv.status == InvoiceStatus::Draft)
+    }
+
+    /// Wie `set_project`; `require_active` entfällt, wenn Zeit eines abgeschlossenen Projekts
+    /// abgerechnet wird.
+    pub(crate) fn assign_project(
+        &self,
+        id: Uuid,
+        project_id: Option<Uuid>,
+        require_active: bool,
+    ) -> Result<Invoice> {
         let mut conn = self.core.conn();
         let inv = load_invoice(&conn, id)?;
         check_project(
@@ -802,13 +814,27 @@ impl InvoiceService<'_> {
             inv.customer_id,
             project_id,
             inv.project_id,
-            inv.status == InvoiceStatus::Draft,
+            require_active,
         )?;
-        let tx = conn.transaction()?;
-        for target in [Some(id), inv.cancels_id, inv.cancelled_by_id]
+        let related: Vec<Uuid> = [Some(id), inv.cancels_id, inv.cancelled_by_id]
             .into_iter()
             .flatten()
-        {
+            .collect();
+        for rid in &related {
+            let foreign: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM time_entries WHERE invoice_id = ?1 AND project_id IS NOT ?2",
+                params![rid.to_string(), project_id.map(|p| p.to_string())],
+                |r| r.get(0),
+            )?;
+            if foreign > 0 {
+                return Err(CoreError::invalid(
+                    "projectId",
+                    "Rechnung enthält erfasste Zeit des Projekts – erst die Stunden-Positionen entfernen",
+                ));
+            }
+        }
+        let tx = conn.transaction()?;
+        for target in related {
             tx.execute(
                 "UPDATE invoices SET project_id = ?2, updated_at = ?3 WHERE id = ?1",
                 params![

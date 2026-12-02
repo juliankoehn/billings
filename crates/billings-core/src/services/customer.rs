@@ -212,7 +212,7 @@ impl CustomerService<'_> {
         if super::project::customer_has_projects(&conn, id)? {
             return Err(crate::error::CoreError::invalid(
                 "id",
-                "Kunde hat Projekte – erst Projekte löschen",
+                "Kunde hat laufende Projekte – erst abschließen",
             ));
         }
         conn.execute(

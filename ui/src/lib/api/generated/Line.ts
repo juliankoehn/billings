@@ -5,4 +5,4 @@ export type Line = { id: string, position: number, articleId: string | null, tit
 /**
  * Nur Angebote kennen Überschriften, Textblöcke und optionale Positionen.
  */
-kind: OfferLineKind, optional: boolean, };
+kind: OfferLineKind, optional: boolean, offerLineId?: string | null, };

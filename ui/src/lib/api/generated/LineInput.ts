@@ -4,4 +4,8 @@ export type LineInput = { articleId: string | null, title: string, description: 
 /**
  * Zeiteinträge, aus denen die Position stammt; ihre Menge folgt dann den Einträgen.
  */
-timeEntryIds: Array<string>, };
+timeEntryIds: Array<string>, 
+/**
+ * Angebotsposition, aus der die Rechnungsposition stammt.
+ */
+offerLineId: string | null, };

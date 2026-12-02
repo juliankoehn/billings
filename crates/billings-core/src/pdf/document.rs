@@ -206,6 +206,10 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     if !s.order_reference.is_empty() {
         info.push(["Bestellnr.".into(), s.order_reference.clone()]);
     }
+    if let Some(p) = &s.project {
+        let label = format!("{} {}", p.number, p.name).trim().to_string();
+        info.push(["Projekt".into(), label]);
+    }
     if !buyer.vat_id.is_empty() {
         info.push(["Ihre USt-IdNr.".into(), buyer.vat_id.clone()]);
     }

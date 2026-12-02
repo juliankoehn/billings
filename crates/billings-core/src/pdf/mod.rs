@@ -166,6 +166,7 @@ pub fn build_snapshot(
             EInvoiceFormat::Zugferd if settings.zugferd => Some(EInvoiceFormat::Zugferd),
             EInvoiceFormat::Zugferd => None,
         },
+        project: None,
     }
 }
 

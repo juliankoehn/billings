@@ -320,6 +320,20 @@ pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
             esc(s.order_reference.trim())
         );
     }
+    if let Some(p) = &s.project {
+        let name = p.name.trim();
+        let id = if p.number.trim().is_empty() {
+            name
+        } else {
+            p.number.trim()
+        };
+        let _ = write!(
+            x,
+            "<ram:SpecifiedProcuringProject><ram:ID>{}</ram:ID><ram:Name>{}</ram:Name></ram:SpecifiedProcuringProject>",
+            esc(id),
+            esc(name)
+        );
+    }
     x.push_str("</ram:ApplicableHeaderTradeAgreement>");
 
     x.push_str("<ram:ApplicableHeaderTradeDelivery>");

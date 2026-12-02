@@ -270,3 +270,174 @@ fn summary_has_project_name() {
     assert_eq!(s.project_id, Some(p));
     assert_eq!(s.project_name.as_deref(), Some("Relaunch"));
 }
+
+fn numbered_project(t: &TestCore, customer_id: Uuid) -> Uuid {
+    t.core
+        .projects()
+        .create(ProjectInput {
+            customer_id,
+            name: "Website-Relaunch".into(),
+            number: "P-7".into(),
+            ..Default::default()
+        })
+        .unwrap()
+        .id
+}
+
+fn rename(t: &TestCore, id: Uuid, name: &str) {
+    let p = t.core.projects().get(id).unwrap();
+    t.core
+        .projects()
+        .update(
+            id,
+            ProjectInput {
+                customer_id: p.customer_id,
+                name: name.into(),
+                number: p.number,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
+#[test]
+fn snapshot_has_project_when_issued() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("ACME GmbH"))
+        .unwrap();
+    let p = numbered_project(&t, c.id);
+    let inv = draft_with(&t, c.id, Some(p), one_line());
+    let issued = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    let sp = issued.snapshot.unwrap().project.unwrap();
+    assert_eq!(sp.name, "Website-Relaunch");
+    assert_eq!(sp.number, "P-7");
+}
+
+#[test]
+fn late_assignment_not_in_snapshot() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("ACME GmbH"))
+        .unwrap();
+    let p = numbered_project(&t, c.id);
+    let inv = draft_with(&t, c.id, None, one_line());
+    t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    let after = t.core.invoices().set_project(inv.id, Some(p)).unwrap();
+    assert!(after.snapshot.unwrap().project.is_none());
+}
+
+#[test]
+fn storno_snapshot_keeps_original_project() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("ACME GmbH"))
+        .unwrap();
+    let p = numbered_project(&t, c.id);
+    let inv = draft_with(&t, c.id, Some(p), one_line());
+    t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    rename(&t, p, "Neuer Name");
+    let storno = t.core.invoices().cancel(inv.id, d(2026, 12, 2)).unwrap();
+    assert_eq!(
+        storno.snapshot.unwrap().project.unwrap().name,
+        "Website-Relaunch"
+    );
+}
+
+#[test]
+fn pdf_info_shows_project() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("ACME GmbH"))
+        .unwrap();
+    let p = numbered_project(&t, c.id);
+    let inv = draft_with(&t, c.id, Some(p), one_line());
+    let pdf = t.core.invoices().preview_pdf(inv.id).unwrap();
+    let text = pdf_extract::extract_text_from_mem(&pdf).unwrap();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(text.contains("Projekt P-7 Website-Relaunch"), "{text}");
+}
+
+#[test]
+fn cii_contains_procuring_project() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("ACME GmbH"))
+        .unwrap();
+    let p = numbered_project(&t, c.id);
+    let inv = draft_with(&t, c.id, Some(p), one_line());
+    let snap = t
+        .core
+        .invoices()
+        .issue(inv.id, d(2026, 12, 1))
+        .unwrap()
+        .snapshot
+        .unwrap();
+    let xml = billings_core::einvoice::cii_xml(&snap, billings_core::einvoice::Profile::En16931);
+    assert!(xml.contains(
+        "<ram:SpecifiedProcuringProject><ram:ID>P-7</ram:ID><ram:Name>Website-Relaunch</ram:Name></ram:SpecifiedProcuringProject></ram:ApplicableHeaderTradeAgreement>"
+    ));
+
+    let q = t
+        .core
+        .projects()
+        .create(ProjectInput {
+            customer_id: c.id,
+            name: "Ohne <Nummer>".into(),
+            ..Default::default()
+        })
+        .unwrap()
+        .id;
+    let inv = draft_with(&t, c.id, Some(q), one_line());
+    let snap = t
+        .core
+        .invoices()
+        .issue(inv.id, d(2026, 12, 1))
+        .unwrap()
+        .snapshot
+        .unwrap();
+    let xml = billings_core::einvoice::cii_xml(&snap, billings_core::einvoice::Profile::En16931);
+    assert!(
+        xml.contains(
+            "<ram:ID>Ohne &lt;Nummer&gt;</ram:ID><ram:Name>Ohne &lt;Nummer&gt;</ram:Name>"
+        )
+    );
+
+    let plain = draft_with(&t, c.id, None, one_line());
+    let snap = t
+        .core
+        .invoices()
+        .issue(plain.id, d(2026, 12, 1))
+        .unwrap()
+        .snapshot
+        .unwrap();
+    let xml = billings_core::einvoice::cii_xml(&snap, billings_core::einvoice::Profile::En16931);
+    assert!(!xml.contains("SpecifiedProcuringProject"));
+}
+
+#[test]
+fn old_snapshot_without_project_still_loads() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("ACME GmbH"))
+        .unwrap();
+    let inv = draft_with(&t, c.id, None, one_line());
+    let issued = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    let mut json: serde_json::Value = serde_json::to_value(issued.snapshot.unwrap()).unwrap();
+    json.as_object_mut().unwrap().remove("project");
+    let snap: billings_core::model::invoice::InvoiceSnapshot =
+        serde_json::from_value(json).unwrap();
+    assert!(snap.project.is_none());
+}

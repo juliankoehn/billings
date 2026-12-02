@@ -282,6 +282,7 @@ impl InvoiceService<'_> {
         let number = format_number(&settings.number_format, n, inv.invoice_date)?;
 
         let mut snap = build_snapshot(inv, customer, settings, &number, cancels_number);
+        super::invoice::attach_project(conn, inv, &mut snap)?;
         super::invoice::attach_design(self.core, settings, &mut snap, true)?;
         let logo = load_logo(self.core, settings);
         snap.logo = logo

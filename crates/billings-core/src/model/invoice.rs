@@ -167,6 +167,17 @@ pub struct InvoiceSnapshot {
     pub payments: Vec<SnapshotPayment>,
     #[serde(default)]
     pub e_invoice: Option<crate::model::customer::EInvoiceFormat>,
+    /// Beim Stellen zugeordnetes Projekt; nachträgliche Zuordnungen ändern den Snapshot nicht.
+    #[serde(default)]
+    pub project: Option<SnapshotProject>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotProject {
+    pub name: String,
+    pub number: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

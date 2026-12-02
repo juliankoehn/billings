@@ -168,6 +168,32 @@ pub(crate) fn load_invoice(conn: &Connection, id: Uuid) -> Result<Invoice> {
     Ok(inv)
 }
 
+/// Übernimmt das zugeordnete Projekt in den Snapshot. Eine Stornorechnung übernimmt das Projekt
+/// aus dem Snapshot der stornierten Rechnung, damit spätere Umbenennungen nicht durchschlagen.
+pub(crate) fn attach_project(
+    conn: &Connection,
+    inv: &Invoice,
+    snap: &mut InvoiceSnapshot,
+) -> Result<()> {
+    if inv.kind == InvoiceKind::Cancellation
+        && let Some(orig) = inv.cancels_id
+    {
+        snap.project = load_invoice(conn, orig)?.snapshot.and_then(|s| s.project);
+        return Ok(());
+    }
+    snap.project = match inv.project_id {
+        Some(pid) => {
+            let p = super::project::load_project(conn, pid)?;
+            Some(SnapshotProject {
+                name: p.name,
+                number: p.number,
+            })
+        }
+        None => None,
+    };
+    Ok(())
+}
+
 /// Prüft eine Projektzuordnung. `current` ist die bisherige Zuordnung: sie bleibt gültig,
 /// auch wenn das Projekt inzwischen abgeschlossen ist.
 pub(crate) fn check_project(
@@ -369,6 +395,7 @@ impl InvoiceService<'_> {
             (inv, customer, load_settings(&conn)?)
         };
         let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
+        attach_project(&self.core.conn(), &inv, &mut snap)?;
         attach_design(self.core, &settings, &mut snap, false)?;
         let logo = load_logo(self.core, &settings);
         crate::pdf::render_pdf(
@@ -421,6 +448,7 @@ impl InvoiceService<'_> {
                 None => {
                     let customer = load_customer(&conn, inv.customer_id)?;
                     let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
+                    attach_project(&conn, &inv, &mut snap)?;
                     attach_design(self.core, &settings, &mut snap, false)?;
                     (snap, true, settings)
                 }

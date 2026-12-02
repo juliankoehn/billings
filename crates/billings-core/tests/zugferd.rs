@@ -203,4 +203,42 @@ fn write_zugferd_sample() {
         format!("{out}/zugferd-designed.pdf"),
     )
     .unwrap();
+
+    // Projektreferenz (BT-11) in ZUGFeRD und XRechnung.
+    for (format, leitweg, file) in [
+        (EInvoiceFormat::Zugferd, "", "zugferd-project.pdf"),
+        (
+            EInvoiceFormat::Xrechnung,
+            "04011000-12345-34",
+            "zugferd-xrechnung-project.pdf",
+        ),
+    ] {
+        let mut input = common::customer_input("Stadt Musterhausen");
+        input.e_invoice_format = format;
+        input.email = "rechnung@musterhausen.example".into();
+        input.leitweg_id = leitweg.into();
+        let c = t.core.customers().create(input).unwrap();
+        let p = t
+            .core
+            .projects()
+            .create(billings_core::model::project::ProjectInput {
+                customer_id: c.id,
+                name: "Website-Relaunch".into(),
+                number: "P-7".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let inv = common::draft_with(
+            &t,
+            c.id,
+            Some(p.id),
+            vec![line("Beratung", dec!(4), dec!(180), dec!(19))],
+        );
+        let inv = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+        std::fs::copy(
+            t.dir.path().join(inv.pdf_file.unwrap()),
+            format!("{out}/{file}"),
+        )
+        .unwrap();
+    }
 }

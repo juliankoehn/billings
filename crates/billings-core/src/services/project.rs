@@ -3,10 +3,10 @@ use super::customer::load_customer;
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::project::{
     BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectInput, ProjectOverview, ProjectRate,
-    ProjectStats, ProjectStatus,
+    ProjectStats, ProjectStatus, WeekMinutes,
 };
 use crate::model::{now, parse_ts, parse_uuid, ts};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use rust_decimal::Decimal;
 use std::str::FromStr;
@@ -403,7 +403,40 @@ pub(crate) fn compute_stats(
         }
     }
 
-    let effort_hours = billed_hours + minutes_to_hours(open_minutes + nonbillable_minutes);
+    // Zeit, die schon in einem Entwurf steckt, ist weder offen noch abgerechnet, aber Aufwand.
+    let draft_minutes: u32 = conn.query_row(
+        "SELECT COALESCE(SUM(t.minutes), 0) FROM time_entries t JOIN invoices i ON i.id = t.invoice_id
+         WHERE t.project_id = ?1 AND i.status = 'draft'",
+        [p.id.to_string()],
+        |r| r.get(0),
+    )?;
+    let effort_hours =
+        billed_hours + minutes_to_hours(open_minutes + nonbillable_minutes + draft_minutes);
+
+    let current_week = today - chrono::Days::new(today.weekday().num_days_from_monday() as u64);
+    let first_week = current_week - chrono::Days::new(7 * 11);
+    let mut weekly: Vec<WeekMinutes> = (0..12)
+        .map(|i| WeekMinutes {
+            week_start: first_week + chrono::Days::new(7 * i),
+            minutes: 0,
+        })
+        .collect();
+    let mut stmt = conn.prepare(
+        "SELECT date, minutes FROM time_entries
+         WHERE project_id = ?1 AND running_since IS NULL AND date >= ?2",
+    )?;
+    let rows = stmt.query_map(params![p.id.to_string(), first_week.to_string()], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?))
+    })?;
+    for row in rows {
+        let (date, minutes) = row?;
+        let date = NaiveDate::from_str(&date).map_err(conv)?;
+        let index = (date - first_week).num_days() / 7;
+        if let Some(w) = weekly.get_mut(index as usize) {
+            w.minutes += minutes;
+        }
+    }
+
     Ok(ProjectStats {
         project_id: p.id,
         billed_net,
@@ -416,7 +449,7 @@ pub(crate) fn compute_stats(
         amount_ratio: ratio(billed_net, p.budget_amount),
         hours_ratio: ratio(effort_hours, p.budget_hours),
         overdue: p.status == ProjectStatus::Active && p.end_date.is_some_and(|e| e < today),
-        weekly: Vec::new(),
+        weekly,
     })
 }
 

@@ -260,7 +260,8 @@ pub async fn projects_overview(
     customer_id: Option<Uuid>,
     include_closed: bool,
 ) -> R<Vec<ProjectOverview>> {
-    core.projects().overview(customer_id, include_closed, today())
+    core.projects()
+        .overview(customer_id, include_closed, today())
 }
 
 #[tauri::command]

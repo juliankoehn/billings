@@ -4,6 +4,7 @@ pub mod design;
 pub mod invoice;
 pub mod issue;
 pub mod offer;
+pub mod offer_pdf;
 pub mod project;
 pub mod settings;
 pub mod time;

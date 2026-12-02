@@ -116,6 +116,8 @@ fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
                 tax_rate: dec(r, 8)?,
                 net: Decimal::ZERO,
                 time_entry_ids: serde_json::from_str(&r.get::<_, String>(9)?).map_err(conv)?,
+                kind: Default::default(),
+                optional: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;

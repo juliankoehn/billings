@@ -144,6 +144,8 @@ impl DesignService<'_> {
             tax_rate: dec!(19),
             net: crate::money::round2(qty * price),
             time_entry_ids: Vec::new(),
+            kind: Default::default(),
+            optional: false,
         };
         let lines = vec![
             line(

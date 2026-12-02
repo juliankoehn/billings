@@ -1,9 +1,11 @@
 mod common;
 
+use billings_core::error::CoreError;
+
 use billings_core::model::invoice::InvoiceStatus;
 use billings_core::model::invoice::{DraftInput, Invoice, LineInput};
 use billings_core::model::offer::{
-    BillingMode, Offer, OfferInput, OfferLineInput, OfferLineKind, OfferState,
+    BillingMode, Offer, OfferInput, OfferLineInput, OfferLineKind, OfferState, PositionQuantity,
 };
 use billings_core::model::project::ProjectInput;
 use common::*;
@@ -168,45 +170,27 @@ fn issued_snapshot_keeps_offer_line_id() {
 
 /// Rechnungsentwurf über Teilmengen (Index der Angebotsposition, Menge).
 fn positions_invoice(t: &TestCore, o: &Offer, picks: &[(usize, Decimal)]) -> Invoice {
-    let draft = t
-        .core
-        .invoices()
-        .create_draft(o.customer_id, d(2026, 12, 5))
-        .unwrap();
-    let lines = picks
+    t.core
+        .offers()
+        .bill_positions(o.id, quantities(o, picks), d(2026, 12, 5))
+        .unwrap()
+}
+
+fn quantities(o: &Offer, picks: &[(usize, Decimal)]) -> Vec<PositionQuantity> {
+    picks
         .iter()
-        .map(|(i, qty)| {
-            let l = &o.lines[*i];
-            LineInput {
-                article_id: None,
-                title: l.title.clone(),
-                description: String::new(),
-                quantity: *qty,
-                unit_code: l.unit_code.clone(),
-                unit_price: l.unit_price,
-                tax_rate: l.tax_rate,
-                time_entry_ids: Vec::new(),
-                offer_line_id: Some(l.id),
-            }
+        .map(|(i, qty)| PositionQuantity {
+            offer_line_id: o.lines[*i].id,
+            quantity: *qty,
         })
-        .collect();
-    let inv = t
-        .core
-        .invoices()
-        .update_draft(draft.id, draft_input(&draft, lines))
-        .unwrap();
-    let conn = rusqlite::Connection::open(t.dir.path().join("billings.sqlite3")).unwrap();
-    conn.execute(
-        "UPDATE invoices SET offer_id = ?2 WHERE id = ?1",
-        [inv.id.to_string(), o.id.to_string()],
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE offers SET billing_mode = 'positions' WHERE id = ?1",
-        [o.id.to_string()],
-    )
-    .unwrap();
-    inv
+        .collect()
+}
+
+fn messages(err: CoreError) -> Vec<(String, String)> {
+    match err {
+        CoreError::Validation(i) => i.into_iter().map(|i| (i.field, i.message)).collect(),
+        other => panic!("expected validation, got {other:?}"),
+    }
 }
 
 fn reload(t: &TestCore, o: &Offer) -> Offer {
@@ -285,4 +269,201 @@ fn fully_billed_with_draft_stays_partial() {
     t.core.invoices().issue(first.id, d(2026, 12, 5)).unwrap();
     positions_invoice(&t, &o, &[(1, dec!(1))]);
     assert_eq!(reload(&t, &o).state, OfferState::PartiallyBilled);
+}
+
+#[test]
+fn bill_positions_creates_draft_with_quantities() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    let inv = positions_invoice(&t, &o, &[(0, dec!(4))]);
+    assert_eq!(inv.status, InvoiceStatus::Draft);
+    assert_eq!(inv.offer_id, Some(o.id));
+    assert_eq!(inv.project_id, o.project_id);
+    assert_eq!(inv.lines.len(), 1);
+    assert_eq!(inv.lines[0].title, "Konzept");
+    assert_eq!(inv.lines[0].quantity, dec!(4));
+    assert_eq!(inv.lines[0].offer_line_id, Some(o.lines[0].id));
+    assert_eq!(reload(&t, &o).billing_mode, Some(BillingMode::Positions));
+}
+
+#[test]
+fn second_partial_invoice_bills_the_rest() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    positions_invoice(&t, &o, &[(0, dec!(4))]);
+    let second = positions_invoice(&t, &o, &[(1, dec!(1)), (0, dec!(6))]);
+    let titles: Vec<&str> = second.lines.iter().map(|l| l.title.as_str()).collect();
+    assert_eq!(titles, ["Konzept", "Lizenz"], "offer order");
+    assert!(reload(&t, &o).billing.iter().all(|b| b.open == dec!(0)));
+}
+
+#[test]
+fn modes_do_not_mix() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    let full = t
+        .core
+        .offers()
+        .create_invoice(o.id, d(2026, 12, 5))
+        .unwrap();
+    let err = t
+        .core
+        .offers()
+        .bill_positions(o.id, quantities(&o, &[(0, dec!(1))]), d(2026, 12, 5))
+        .unwrap_err();
+    assert_eq!(
+        messages(err)[0].1,
+        "Das Angebot wird bereits als Ganzes abgerechnet"
+    );
+    t.core.invoices().issue(full.id, d(2026, 12, 5)).unwrap();
+    t.core.invoices().cancel(full.id, d(2026, 12, 6)).unwrap();
+    positions_invoice(&t, &o, &[(0, dec!(1))]);
+
+    let other = accepted_offer(&t);
+    positions_invoice(&t, &other, &[(0, dec!(1))]);
+    let err = t
+        .core
+        .offers()
+        .create_invoice(other.id, d(2026, 12, 5))
+        .unwrap_err();
+    assert_eq!(
+        messages(err)[0].1,
+        "Zu diesem Angebot gibt es bereits eine Rechnung"
+    );
+}
+
+#[test]
+fn concurrent_full_and_positions_make_one_mode() {
+    for _ in 0..10 {
+        let t = issuable_core();
+        let o = accepted_offer(&t);
+        let results: Vec<bool> = std::thread::scope(|s| {
+            let a = s.spawn(|| t.core.offers().create_invoice(o.id, d(2026, 12, 5)).is_ok());
+            let b = s.spawn(|| {
+                t.core
+                    .offers()
+                    .bill_positions(o.id, quantities(&o, &[(0, dec!(1))]), d(2026, 12, 5))
+                    .is_ok()
+            });
+            vec![a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(results.iter().filter(|ok| **ok).count(), 1, "{results:?}");
+        let drafts = t.core.invoices().list(Some(InvoiceStatus::Draft)).unwrap();
+        assert_eq!(drafts.len(), 1);
+    }
+}
+
+#[test]
+fn unchosen_optional_line_is_not_billable() {
+    let t = issuable_core();
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("Beta AG"))
+        .unwrap()
+        .id;
+    let o = t.core.offers().create_draft(c, d(2026, 12, 2)).unwrap();
+    t.core
+        .offers()
+        .update_draft(
+            o.id,
+            OfferInput {
+                customer_id: c,
+                project_id: None,
+                offer_date: o.offer_date,
+                valid_until: o.valid_until,
+                title: String::new(),
+                intro_text: String::new(),
+                closing_text: String::new(),
+                lines: vec![
+                    item("Basis", dec!(1), "C62", dec!(1000), false),
+                    item("Extra", dec!(1), "C62", dec!(200), true),
+                ],
+                expected_updated_at: None,
+            },
+        )
+        .unwrap();
+    t.core.offers().finalize(o.id, d(2026, 12, 2)).unwrap();
+    let o = t
+        .core
+        .offers()
+        .accept(o.id, vec![], d(2026, 12, 3))
+        .unwrap();
+    assert_eq!(o.billing.len(), 1);
+    let err = t
+        .core
+        .offers()
+        .bill_positions(o.id, quantities(&o, &[(1, dec!(1))]), d(2026, 12, 5))
+        .unwrap_err();
+    assert_eq!(
+        messages(err),
+        [(
+            "quantities.0".to_string(),
+            "Position gehört nicht zum Angebot".to_string()
+        )]
+    );
+}
+
+#[test]
+fn bill_positions_validates_input() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    let bill = |picks: &[(usize, Decimal)]| {
+        messages(
+            t.core
+                .offers()
+                .bill_positions(o.id, quantities(&o, picks), d(2026, 12, 5))
+                .unwrap_err(),
+        )
+    };
+    assert_eq!(
+        bill(&[(0, dec!(1)), (1, dec!(-1))]),
+        [(
+            "quantities.1".to_string(),
+            "Menge muss größer als 0 sein".to_string()
+        )]
+    );
+    assert_eq!(
+        bill(&[(0, dec!(0))]),
+        [(
+            "quantities".to_string(),
+            "Mindestens eine Position mit Menge angeben".to_string()
+        )]
+    );
+    let c = t
+        .core
+        .customers()
+        .create(customer_input("Gamma"))
+        .unwrap()
+        .id;
+    let draft = t.core.offers().create_draft(c, d(2026, 12, 2)).unwrap();
+    let err = t
+        .core
+        .offers()
+        .bill_positions(draft.id, Vec::new(), d(2026, 12, 5))
+        .unwrap_err();
+    assert_eq!(
+        messages(err),
+        [(
+            "status".to_string(),
+            "Nur angenommene Angebote können abgerechnet werden".to_string()
+        )]
+    );
+    assert!(
+        t.core
+            .invoices()
+            .list(Some(InvoiceStatus::Draft))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn over_quantity_is_allowed() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    positions_invoice(&t, &o, &[(0, dec!(12))]);
+    let o = reload(&t, &o);
+    assert!(o.billing[0].over);
+    assert_eq!(o.billing[0].open, dec!(-2));
 }

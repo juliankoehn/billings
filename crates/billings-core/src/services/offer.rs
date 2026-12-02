@@ -4,6 +4,7 @@ use super::settings::load_settings;
 use crate::calc::{LineCalcInput, Totals, compute_totals};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::customer::Customer;
+use crate::model::invoice::{DraftInput, Invoice, LineInput};
 use crate::model::offer::*;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::money::validate_scale;
@@ -661,11 +662,68 @@ impl OfferService<'_> {
     }
 
     /// Übernimmt das angenommene Angebot vollständig in einen Rechnungsentwurf.
-    pub fn create_invoice(
+    pub fn create_invoice(&self, id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        let offer = self.accepted(id)?;
+        let lines = offer
+            .lines
+            .iter()
+            .filter(|l| l.counts(true))
+            .map(|l| invoice_line(l, l.quantity))
+            .collect();
+        self.draft_from_offer(&offer, lines, BillingMode::Full, today)
+    }
+
+    /// Rechnungsentwurf über die angegebenen Mengen beauftragter Positionen.
+    /// Mehr als angeboten ist erlaubt; der Abrechnungsstand zeigt es als Mehrmenge.
+    pub fn bill_positions(
         &self,
         id: Uuid,
+        quantities: Vec<PositionQuantity>,
         today: NaiveDate,
-    ) -> Result<crate::model::invoice::Invoice> {
+    ) -> Result<Invoice> {
+        let offer = self.accepted(id)?;
+        let mut issues = Vec::new();
+        for (i, q) in quantities.iter().enumerate() {
+            if q.quantity < Decimal::ZERO {
+                issues.push(ValidationIssue::new(
+                    format!("quantities.{i}"),
+                    "Menge muss größer als 0 sein",
+                ));
+            } else if !offer
+                .lines
+                .iter()
+                .any(|l| l.id == q.offer_line_id && l.counts(true))
+            {
+                issues.push(ValidationIssue::new(
+                    format!("quantities.{i}"),
+                    "Position gehört nicht zum Angebot",
+                ));
+            }
+        }
+        if !issues.is_empty() {
+            return Err(CoreError::Validation(issues));
+        }
+        let lines: Vec<LineInput> = offer
+            .lines
+            .iter()
+            .filter(|l| l.counts(true))
+            .flat_map(|l| {
+                quantities
+                    .iter()
+                    .filter(move |q| q.offer_line_id == l.id && !q.quantity.is_zero())
+                    .map(move |q| invoice_line(l, q.quantity))
+            })
+            .collect();
+        if lines.is_empty() {
+            return Err(CoreError::invalid(
+                "quantities",
+                "Mindestens eine Position mit Menge angeben",
+            ));
+        }
+        self.draft_from_offer(&offer, lines, BillingMode::Positions, today)
+    }
+
+    fn accepted(&self, id: Uuid) -> Result<Offer> {
         let offer = self.get(id)?;
         if offer.status != OfferStatus::Accepted {
             return Err(CoreError::invalid(
@@ -673,41 +731,60 @@ impl OfferService<'_> {
                 "Nur angenommene Angebote können abgerechnet werden",
             ));
         }
-        if matches!(offer.state, OfferState::InBilling | OfferState::Billed) {
-            return Err(CoreError::invalid(
-                "status",
-                "Zu diesem Angebot gibt es bereits eine Rechnung",
-            ));
-        }
-        let lines: Vec<crate::model::invoice::LineInput> = offer
-            .lines
-            .iter()
-            .filter(|l| l.counts(true))
-            .map(|l| crate::model::invoice::LineInput {
-                article_id: l.article_id,
-                title: l.title.clone(),
-                description: l.description.clone(),
-                quantity: l.quantity,
-                unit_code: l.unit_code.clone(),
-                unit_price: l.unit_price,
-                tax_rate: l.tax_rate,
-                time_entry_ids: Vec::new(),
-                offer_line_id: Some(l.id),
-            })
-            .collect();
+        Ok(offer)
+    }
+
+    /// Legt den Entwurf an und ordnet ihn dem Angebot zu. Prüfen und Zuordnen
+    /// geschehen unter einer Sperre, damit sich die Abrechnungsarten nie mischen.
+    fn draft_from_offer(
+        &self,
+        offer: &Offer,
+        lines: Vec<LineInput>,
+        mode: BillingMode,
+        today: NaiveDate,
+    ) -> Result<Invoice> {
         let invoices = self.core.invoices();
         let draft = invoices.create_draft(offer.customer_id, today)?;
-        let claimed = self.core.conn().execute(
-            "UPDATE invoices SET offer_id = ?2 WHERE id = ?1 AND NOT EXISTS
-             (SELECT 1 FROM invoices WHERE offer_id = ?2 AND status != 'cancelled')",
-            params![draft.id.to_string(), id.to_string()],
-        )?;
-        if claimed != 1 {
-            let _ = invoices.delete_draft(draft.id);
-            return Err(CoreError::invalid(
-                "status",
-                "Zu diesem Angebot gibt es bereits eine Rechnung",
-            ));
+        let claimed = (|| -> Result<std::result::Result<(), &'static str>> {
+            let conn = self.core.conn();
+            let live: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND status != 'cancelled'",
+                [offer.id.to_string()],
+                |r| r.get(0),
+            )?;
+            if live > 0 {
+                let stored: Option<String> = conn.query_row(
+                    "SELECT billing_mode FROM offers WHERE id = ?1",
+                    [offer.id.to_string()],
+                    |r| r.get(0),
+                )?;
+                if mode == BillingMode::Full {
+                    return Ok(Err("Zu diesem Angebot gibt es bereits eine Rechnung"));
+                }
+                if stored.as_deref() != Some(BillingMode::Positions.as_str()) {
+                    return Ok(Err("Das Angebot wird bereits als Ganzes abgerechnet"));
+                }
+            }
+            conn.execute(
+                "UPDATE invoices SET offer_id = ?2 WHERE id = ?1",
+                params![draft.id.to_string(), offer.id.to_string()],
+            )?;
+            conn.execute(
+                "UPDATE offers SET billing_mode = ?2, updated_at = ?3 WHERE id = ?1",
+                params![offer.id.to_string(), mode.as_str(), ts(now())],
+            )?;
+            Ok(Ok(()))
+        })();
+        match claimed {
+            Ok(Ok(())) => {}
+            Ok(Err(message)) => {
+                let _ = invoices.delete_draft(draft.id);
+                return Err(CoreError::invalid("status", message));
+            }
+            Err(e) => {
+                let _ = invoices.delete_draft(draft.id);
+                return Err(e);
+            }
         }
         let result = (|| {
             if offer.project_id.is_some() {
@@ -716,7 +793,7 @@ impl OfferService<'_> {
             let current = invoices.get(draft.id)?;
             invoices.update_draft(
                 draft.id,
-                crate::model::invoice::DraftInput {
+                DraftInput {
                     customer_id: current.customer_id,
                     invoice_date: current.invoice_date,
                     service_time: current.service_time.clone(),
@@ -731,12 +808,7 @@ impl OfferService<'_> {
                     time_report: false,
                     expected_updated_at: None,
                 },
-            )?;
-            self.core.conn().execute(
-                "UPDATE offers SET billing_mode = 'full', updated_at = ?2 WHERE id = ?1",
-                params![id.to_string(), ts(now())],
-            )?;
-            Ok(())
+            )
         })();
         if let Err(e) = result {
             let _ = invoices.delete_draft(draft.id);
@@ -781,5 +853,19 @@ impl OfferService<'_> {
             });
         }
         Ok(out)
+    }
+}
+
+fn invoice_line(l: &OfferLine, quantity: Decimal) -> LineInput {
+    LineInput {
+        article_id: l.article_id,
+        title: l.title.clone(),
+        description: l.description.clone(),
+        quantity,
+        unit_code: l.unit_code.clone(),
+        unit_price: l.unit_price,
+        tax_rate: l.tax_rate,
+        time_entry_ids: Vec::new(),
+        offer_line_id: Some(l.id),
     }
 }

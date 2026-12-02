@@ -98,6 +98,16 @@ impl BillingMode {
     }
 }
 
+/// Menge einer Angebotsposition, die jetzt abgerechnet werden soll.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PositionQuantity {
+    pub offer_line_id: Uuid,
+    #[ts(type = "string")]
+    pub quantity: Decimal,
+}
+
 /// Abrechnungsstand einer beauftragten Angebotsposition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

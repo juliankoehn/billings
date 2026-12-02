@@ -196,6 +196,43 @@ pub(crate) fn attach_project(
     Ok(())
 }
 
+/// Übernimmt die an die Rechnung gebundenen Zeiteinträge als Stundennachweis.
+pub(crate) fn attach_time_report(
+    conn: &Connection,
+    inv: &Invoice,
+    snap: &mut InvoiceSnapshot,
+) -> Result<()> {
+    snap.time_report = None;
+    snap.billing_increment = None;
+    if !inv.time_report || inv.kind != InvoiceKind::Invoice {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT t.date, COALESCE(a.title, ''), t.note, t.minutes FROM time_entries t
+         LEFT JOIN articles a ON a.id = t.article_id
+         WHERE t.invoice_id = ?1 ORDER BY t.date, t.created_at",
+    )?;
+    let entries = stmt
+        .query_map([inv.id.to_string()], |r| {
+            Ok(SnapshotTimeEntry {
+                date: date(&r.get::<_, String>(0)?)?,
+                service: r.get(1)?,
+                note: r.get(2)?,
+                minutes: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if entries.is_empty() {
+        return Ok(());
+    }
+    if let Some(pid) = inv.project_id {
+        snap.billing_increment =
+            Some(super::project::load_project(conn, pid)?.billing_increment_minutes);
+    }
+    snap.time_report = Some(entries);
+    Ok(())
+}
+
 /// Prüft eine Projektzuordnung. `current` ist die bisherige Zuordnung: sie bleibt gültig,
 /// auch wenn das Projekt inzwischen abgeschlossen ist.
 pub(crate) fn check_project(
@@ -481,7 +518,11 @@ impl InvoiceService<'_> {
             (inv, customer, load_settings(&conn)?)
         };
         let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
-        attach_project(&self.core.conn(), &inv, &mut snap)?;
+        {
+            let conn = self.core.conn();
+            attach_project(&conn, &inv, &mut snap)?;
+            attach_time_report(&conn, &inv, &mut snap)?;
+        }
         attach_design(self.core, &settings, &mut snap, false)?;
         let logo = load_logo(self.core, &settings);
         crate::pdf::render_pdf(
@@ -535,6 +576,7 @@ impl InvoiceService<'_> {
                     let customer = load_customer(&conn, inv.customer_id)?;
                     let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
                     attach_project(&conn, &inv, &mut snap)?;
+                    attach_time_report(&conn, &inv, &mut snap)?;
                     attach_design(self.core, &settings, &mut snap, false)?;
                     (snap, true, settings)
                 }

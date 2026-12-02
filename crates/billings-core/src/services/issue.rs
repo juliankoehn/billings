@@ -283,6 +283,7 @@ impl InvoiceService<'_> {
 
         let mut snap = build_snapshot(inv, customer, settings, &number, cancels_number);
         super::invoice::attach_project(conn, inv, &mut snap)?;
+        super::invoice::attach_time_report(conn, inv, &mut snap)?;
         super::invoice::attach_design(self.core, settings, &mut snap, true)?;
         let logo = load_logo(self.core, settings);
         snap.logo = logo

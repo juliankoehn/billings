@@ -178,6 +178,21 @@ pub struct InvoiceSnapshot {
     /// Beim Stellen zugeordnetes Projekt; nachträgliche Zuordnungen ändern den Snapshot nicht.
     #[serde(default)]
     pub project: Option<SnapshotProject>,
+    /// Stundennachweis, beim Stellen eingefroren.
+    #[serde(default)]
+    pub time_report: Option<Vec<SnapshotTimeEntry>>,
+    #[serde(default)]
+    pub billing_increment: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotTimeEntry {
+    pub date: NaiveDate,
+    pub service: String,
+    pub note: String,
+    pub minutes: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

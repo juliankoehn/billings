@@ -266,3 +266,41 @@
   ))
 }
 #if d.closing != "" [#v(4mm) #d.closing]
+
+// ---------- Stundennachweis ----------
+#let report = d.at("time_report", default: none)
+#if report != none {
+  pagebreak()
+  text(size: base-size + 4pt, weight: "bold", report.title)
+  if report.subtitle != "" { linebreak(); text(fill: muted, report.subtitle) }
+  v(4mm)
+  let cols = if report.show_service { (22mm, 42mm, 1fr, 16mm) } else { (22mm, 1fr, 16mm) }
+  let heads = if report.show_service { ("Datum", "Leistung", "Notiz", "Dauer") } else { ("Datum", "Notiz", "Dauer") }
+  let rows = report.rows.map(r => if report.show_service { r } else { (r.at(0), r.at(2), r.at(3)) })
+  table(
+    columns: cols,
+    align: (col, _) => if col == cols.len() - 1 { right } else { left },
+    stroke: none,
+    inset: (x: 2mm, y: if compact { 1.1mm } else { 1.4mm }),
+    fill: (_, row) => if table-style == "striped" and row > 0 and calc.even(row) { tint } else { none },
+    table.header(..heads.map(h => text(weight: "semibold", h))),
+    table.hline(stroke: rule),
+    ..rows.flatten(),
+    table.hline(stroke: 0.4pt + muted),
+  )
+  v(2mm)
+  align(right, box(width: 80mm, {
+    set align(left)
+    grid(
+      columns: (1fr, 20mm),
+      column-gutter: 4mm,
+      row-gutter: 1.8mm,
+      ..report.groups.map(((k, v)) => (k, align(right, v))).flatten(),
+      text(weight: "semibold")[Gesamt], align(right, text(weight: "semibold", report.total)),
+    )
+  }))
+  if report.note != none {
+    v(3mm)
+    text(size: base-size - 1pt, fill: muted, report.note)
+  }
+}

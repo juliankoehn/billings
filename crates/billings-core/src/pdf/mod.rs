@@ -167,6 +167,8 @@ pub fn build_snapshot(
             EInvoiceFormat::Zugferd => None,
         },
         project: None,
+        time_report: None,
+        billing_increment: None,
     }
 }
 

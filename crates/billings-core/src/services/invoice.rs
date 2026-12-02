@@ -471,6 +471,26 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
     insert_lines(conn, n.id, &n.input.lines)
 }
 
+fn link_duplicate_to_offer(conn: &Connection, id: Uuid, offer_id: Option<Uuid>) -> Result<bool> {
+    let Some(oid) = offer_id else {
+        return Ok(false);
+    };
+    let (status, mode): (String, Option<String>) = conn.query_row(
+        "SELECT status, billing_mode FROM offers WHERE id = ?1",
+        [oid.to_string()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if status != "accepted" {
+        return Ok(false);
+    }
+    let mode = if mode.as_deref() == Some("positions") {
+        crate::model::offer::BillingMode::Positions
+    } else {
+        crate::model::offer::BillingMode::Full
+    };
+    Ok(super::offer::claim_for_offer(conn, id, oid, mode)?.is_ok())
+}
+
 /// Positionen für eine neue Rechnung (Duplikat): ohne Bindung an Zeiteinträge.
 fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
     lines
@@ -484,7 +504,7 @@ fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
             unit_price: l.unit_price,
             tax_rate: l.tax_rate,
             time_entry_ids: Vec::new(),
-            offer_line_id: None,
+            offer_line_id: l.offer_line_id,
         })
         .collect()
 }
@@ -832,6 +852,14 @@ impl InvoiceService<'_> {
                 input: &input,
             },
         )?;
+        // Kopien von Teilrechnungen (und Neuauflagen stornierter Rechnungen) gehören weiter
+        // zum Angebot, sonst stünde dort dauerhaft zu viel offen.
+        if !link_duplicate_to_offer(&conn, new_id, src.offer_id)? {
+            conn.execute(
+                "UPDATE invoice_lines SET offer_line_id = NULL WHERE invoice_id = ?1",
+                [new_id.to_string()],
+            )?;
+        }
         load_invoice(&conn, new_id)
     }
 

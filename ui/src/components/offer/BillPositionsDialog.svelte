@@ -18,8 +18,10 @@
 
   let { open = $bindable(), offer, busy, errors, onbill }: Props = $props()
   let now = $state<Record<string, string>>({})
+  let invalid = $state<string[]>([])
 
   $effect(() => {
+    if (open) invalid = []
     if (open) now = Object.fromEntries(offer.billing.map((b) => [b.offerLineId, Number(b.open) > 0 ? formatNumber(b.open) : ""]))
   })
 
@@ -30,6 +32,8 @@
   }
 
   function submit() {
+    invalid = offer.billing.filter((b) => (now[b.offerLineId] ?? "").trim() !== "" && parseDecimalDe(now[b.offerLineId]) === null).map((b) => b.offerLineId)
+    if (invalid.length) return
     onbill(offer.billing.map((b) => ({ offerLineId: b.offerLineId, quantity: parseDecimalDe(now[b.offerLineId] ?? "") ?? "0" })))
   }
 </script>
@@ -46,16 +50,17 @@
       <tbody>
         {#each offer.billing as b, i (b.offerLineId)}
           {@const over = extra(b.offered, b.billed, now[b.offerLineId] ?? "")}
+          {@const message = invalid.includes(b.offerLineId) ? "Ungültige Menge" : errors.for(`quantities.${i}`)}
           <tr>
             <td>{b.title}</td>
             <td class="num">{formatNumber(b.offered)}</td>
             <td class="num">{formatNumber(b.billed)}</td>
             <td class="num">{formatNumber(b.open)}</td>
             <td>
-              <Field invalid={errors.for(`quantities.${i}`) ? true : undefined}>
+              <Field invalid={message ? true : undefined}>
                 <Input aria-label={`Jetzt abrechnen ${b.title}`} inputmode="decimal" bind:value={now[b.offerLineId]} class="narrow" />
                 {#if over > 0}<span class="over" role="status">Mehrmenge +{formatNumber(String(over))}</span>{/if}
-                <FieldError>{errors.for(`quantities.${i}`)}</FieldError>
+                <FieldError>{message}</FieldError>
               </Field>
             </td>
           </tr>

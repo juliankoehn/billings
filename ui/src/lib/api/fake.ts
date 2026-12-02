@@ -500,8 +500,13 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       const src = refresh(get(invoiceId))
       const copy: Invoice = {
         ...src, id: id(), status: "draft", number: null, snapshot: null, pdfFile: null, issuedAt: null,
-        paidOn: null, invoiceDate: today,
+        paidOn: null, invoiceDate: today, offerId: null,
       }
+      // Wie billings-core: Kopien bleiben am Angebot, wenn sich die Abrechnungsarten nicht mischen.
+      const o = src.offerId ? offers.get(src.offerId) : undefined
+      const mode = src.offerId ? (offerModes.get(src.offerId) ?? "full") : null
+      if (o?.status === "accepted" && (mode === "positions" || !invoicesOf(o.id).length)) copy.offerId = o.id
+      if (!copy.offerId) copy.lines = copy.lines.map((l) => ({ ...l, offerLineId: null }))
       invoices.set(copy.id, copy)
       return refresh(copy)
     },
@@ -563,7 +568,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         cancelledById: null,
         paymentDays: 0,
         paidOn: null,
-        lines: inv.lines.map((l) => ({ ...l, quantity: String(-Number(l.quantity)), net: String(-Number(l.net)) })),
+        offerId: null,
+        lines: inv.lines.map((l) => ({ ...l, offerLineId: null, quantity: String(-Number(l.quantity)), net: String(-Number(l.net)) })),
         totals: { ...inv.totals, netTotal: String(-Number(inv.totals.netTotal)), taxTotal: String(-Number(inv.totals.taxTotal)), grossTotal: String(-Number(inv.totals.grossTotal)) },
       }
       storno.pdfFile = `invoices/2026/${storno.number}.pdf`

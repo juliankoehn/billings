@@ -181,3 +181,45 @@ test("full invoice hides bill positions", async () => {
   expect(screen.queryByRole("button", { name: "Rechnung erstellen" })).not.toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Rechnungsentwurf" })).toBeInTheDocument()
 })
+
+test("fake: cancelling a partial invoice frees its quantities", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  const inv = await api.offersBillPositions(offer.id, [{ offerLineId: offer.lines[0].id, quantity: "4" }])
+  await api.invoicesIssue(inv.id)
+  await api.invoicesCancel(inv.id)
+  const after = await api.offersGet(offer.id)
+  expect(after.billing[0]).toMatchObject({ billed: "0", open: "10" })
+  expect(after.state).toBe("accepted")
+})
+
+test("fake: duplicating a partial invoice stays linked to the offer", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  const inv = await api.offersBillPositions(offer.id, [{ offerLineId: offer.lines[0].id, quantity: "4" }])
+  await api.invoicesIssue(inv.id)
+  const copy = await api.invoicesDuplicate(inv.id)
+  expect(copy.offerId).toBe(offer.id)
+  expect((await api.offersGet(offer.id)).billing[0].billed).toBe("8")
+})
+
+test("fake: duplicating a full offer invoice is unlinked", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  const inv = await api.offersCreateInvoice(offer.id)
+  await api.invoicesIssue(inv.id)
+  const copy = await api.invoicesDuplicate(inv.id)
+  expect(copy.offerId).toBeNull()
+  expect(copy.lines.every((l) => !l.offerLineId)).toBe(true)
+})
+
+test("unparsable quantity shows a field error instead of dropping the line", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  start(`#/offers/${offer.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Positionen abrechnen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Positionen abrechnen" })
+  const konzept = within(dialog).getByRole("textbox", { name: "Jetzt abrechnen Konzept" })
+  await user.clear(konzept)
+  await user.type(konzept, "10h")
+  await user.click(within(dialog).getByRole("button", { name: "Rechnungsentwurf erstellen" }))
+  expect(await within(dialog).findByText("Ungültige Menge")).toBeInTheDocument()
+  expect(api.calls.offersBillPositions).toBeUndefined()
+})

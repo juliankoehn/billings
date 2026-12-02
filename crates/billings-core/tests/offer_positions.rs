@@ -467,3 +467,61 @@ fn over_quantity_is_allowed() {
     assert!(o.billing[0].over);
     assert_eq!(o.billing[0].open, dec!(-2));
 }
+
+#[test]
+fn duplicated_positions_invoice_stays_linked() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    let first = positions_invoice(&t, &o, &[(0, dec!(10))]);
+    t.core.invoices().issue(first.id, d(2026, 12, 5)).unwrap();
+    let copy = t
+        .core
+        .invoices()
+        .duplicate(first.id, d(2027, 1, 5))
+        .unwrap();
+    assert_eq!(copy.offer_id, Some(o.id));
+    assert_eq!(copy.lines[0].offer_line_id, Some(o.lines[0].id));
+    assert_eq!(reload(&t, &o).billing[0].billed, dec!(20));
+}
+
+#[test]
+fn duplicate_after_cancellation_is_billed_again() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    let first = t
+        .core
+        .offers()
+        .create_invoice(o.id, d(2026, 12, 5))
+        .unwrap();
+    t.core.invoices().issue(first.id, d(2026, 12, 5)).unwrap();
+    t.core.invoices().cancel(first.id, d(2026, 12, 6)).unwrap();
+    let copy = t
+        .core
+        .invoices()
+        .duplicate(first.id, d(2026, 12, 6))
+        .unwrap();
+    assert_eq!(copy.offer_id, Some(o.id));
+    let o = reload(&t, &o);
+    assert_eq!(o.state, OfferState::InBilling);
+    assert_eq!(o.billing[0].billed, dec!(10));
+}
+
+#[test]
+fn duplicated_full_invoice_is_unlinked_while_original_counts() {
+    let t = issuable_core();
+    let o = accepted_offer(&t);
+    let first = t
+        .core
+        .offers()
+        .create_invoice(o.id, d(2026, 12, 5))
+        .unwrap();
+    t.core.invoices().issue(first.id, d(2026, 12, 5)).unwrap();
+    let copy = t
+        .core
+        .invoices()
+        .duplicate(first.id, d(2027, 1, 5))
+        .unwrap();
+    assert_eq!(copy.offer_id, None);
+    assert!(copy.lines.iter().all(|l| l.offer_line_id.is_none()));
+    assert_eq!(reload(&t, &o).billing[0].billed, dec!(10));
+}

@@ -745,36 +745,7 @@ impl OfferService<'_> {
     ) -> Result<Invoice> {
         let invoices = self.core.invoices();
         let draft = invoices.create_draft(offer.customer_id, today)?;
-        let claimed = (|| -> Result<std::result::Result<(), &'static str>> {
-            let conn = self.core.conn();
-            let live: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND status != 'cancelled'",
-                [offer.id.to_string()],
-                |r| r.get(0),
-            )?;
-            if live > 0 {
-                let stored: Option<String> = conn.query_row(
-                    "SELECT billing_mode FROM offers WHERE id = ?1",
-                    [offer.id.to_string()],
-                    |r| r.get(0),
-                )?;
-                if mode == BillingMode::Full {
-                    return Ok(Err("Zu diesem Angebot gibt es bereits eine Rechnung"));
-                }
-                if stored.as_deref() != Some(BillingMode::Positions.as_str()) {
-                    return Ok(Err("Das Angebot wird bereits als Ganzes abgerechnet"));
-                }
-            }
-            conn.execute(
-                "UPDATE invoices SET offer_id = ?2 WHERE id = ?1",
-                params![draft.id.to_string(), offer.id.to_string()],
-            )?;
-            conn.execute(
-                "UPDATE offers SET billing_mode = ?2, updated_at = ?3 WHERE id = ?1",
-                params![offer.id.to_string(), mode.as_str(), ts(now())],
-            )?;
-            Ok(Ok(()))
-        })();
+        let claimed = claim_for_offer(&self.core.conn(), draft.id, offer.id, mode);
         match claimed {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
@@ -868,4 +839,41 @@ fn invoice_line(l: &OfferLine, quantity: Decimal) -> LineInput {
         time_entry_ids: Vec::new(),
         offer_line_id: Some(l.id),
     }
+}
+
+/// Ordnet eine Rechnung einem Angebot zu, sofern sich die Abrechnungsarten nicht mischen.
+/// Der Aufrufer hält die Verbindung für Prüfung und Zuordnung, das macht beides atomar.
+pub(crate) fn claim_for_offer(
+    conn: &Connection,
+    invoice_id: Uuid,
+    offer_id: Uuid,
+    mode: BillingMode,
+) -> Result<std::result::Result<(), &'static str>> {
+    let live: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND status != 'cancelled'",
+        [offer_id.to_string()],
+        |r| r.get(0),
+    )?;
+    if live > 0 {
+        let stored: Option<String> = conn.query_row(
+            "SELECT billing_mode FROM offers WHERE id = ?1",
+            [offer_id.to_string()],
+            |r| r.get(0),
+        )?;
+        if mode == BillingMode::Full {
+            return Ok(Err("Zu diesem Angebot gibt es bereits eine Rechnung"));
+        }
+        if stored.as_deref() != Some(BillingMode::Positions.as_str()) {
+            return Ok(Err("Das Angebot wird bereits als Ganzes abgerechnet"));
+        }
+    }
+    conn.execute(
+        "UPDATE invoices SET offer_id = ?2 WHERE id = ?1",
+        params![invoice_id.to_string(), offer_id.to_string()],
+    )?;
+    conn.execute(
+        "UPDATE offers SET billing_mode = ?2, updated_at = ?3 WHERE id = ?1",
+        params![offer_id.to_string(), mode.as_str(), ts(now())],
+    )?;
+    Ok(Ok(()))
 }

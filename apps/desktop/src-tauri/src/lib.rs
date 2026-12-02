@@ -75,6 +75,23 @@ pub fn run() {
             commands::time_stop,
             commands::time_running,
             commands::time_bill,
+            commands::offers_list,
+            commands::offers_get,
+            commands::offers_create_draft,
+            commands::offers_update_draft,
+            commands::offers_delete_draft,
+            commands::offers_finalize,
+            commands::offers_accept,
+            commands::offers_reject,
+            commands::offers_reopen,
+            commands::offers_duplicate,
+            commands::offers_preview,
+            commands::offers_pdf_file_name,
+            commands::offers_export_pdf,
+            commands::offers_confirm,
+            commands::offers_confirmations,
+            commands::confirmations_open_pdf,
+            commands::offers_create_invoice,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

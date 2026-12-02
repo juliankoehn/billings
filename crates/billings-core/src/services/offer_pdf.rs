@@ -169,6 +169,21 @@ impl OfferService<'_> {
         )
     }
 
+    pub fn suggested_file_name(&self, id: Uuid) -> Result<String> {
+        let offer = self.get(id)?;
+        let number = offer.number.unwrap_or_else(|| "Entwurf".into());
+        Ok(format!("Angebot-{}.pdf", super::issue::file_name(&number)))
+    }
+
+    pub fn export_pdf(&self, id: Uuid, target: &std::path::Path) -> Result<()> {
+        let pdf = self.preview_pdf(id)?;
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(target, pdf)?;
+        Ok(())
+    }
+
     pub fn preview_pdf(&self, id: Uuid) -> Result<Vec<u8>> {
         let (snap, draft) = self.preview_snapshot(id)?;
         let logo = snap.logo.as_ref().map(|l| (l.bytes(), l.format.clone()));

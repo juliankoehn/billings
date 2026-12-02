@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.5](https://github.com/juliankoehn/billings/compare/v0.1.4...v0.1.5) (2026-12-02)
+
+
+### Features
+
+* **core:** assign invoices to projects, also after issuing ([c5d1ed0](https://github.com/juliankoehn/billings/commit/c5d1ed01bb62a731200fb6e20ad71dedcf51c7d9))
+* **core:** bill recorded time as invoice lines ([9ab8e13](https://github.com/juliankoehn/billings/commit/9ab8e13c147ec2750171da899a177ce54e4562d2))
+* **core:** optional time report page on invoices ([5c5c9e9](https://github.com/juliankoehn/billings/commit/5c5c9e9591601ee05428070190f4cf74a7ce9b70))
+* **core:** project budget and hours statistics ([76592f9](https://github.com/juliankoehn/billings/commit/76592f9c4144fda8ae77f9dcfa1845dc6b260c3e))
+* **core:** project on invoice PDF and in e-invoice (BT-11) ([e9a90d6](https://github.com/juliankoehn/billings/commit/e9a90d6dbbdc123e9c2564c4ccf00a25d8f3418a))
+* **core:** projects with budget, rates from catalog and billing increment ([30c0365](https://github.com/juliankoehn/billings/commit/30c03655d5385f1e4ed56968cf4801203cfe9744))
+* **core:** time entries and persistent timer ([0e7a686](https://github.com/juliankoehn/billings/commit/0e7a68639a9fdb922640121d76ab9336975baa56))
+* **desktop:** project commands and API ([cd03b7f](https://github.com/juliankoehn/billings/commit/cd03b7f81cd4f97d32e7863190804aa3b76ad09a))
+* **desktop:** time tracking commands and API ([12652bc](https://github.com/juliankoehn/billings/commit/12652bcc8ed247a84b5a85ff4d90bca8c24e2d87))
+* number range for projects and a settings tab for all number ranges ([e4fbe64](https://github.com/juliankoehn/billings/commit/e4fbe6409d18cc2f0023090ee48dc7a7b8777abf))
+* **ui:** assign issued invoices to projects in the invoice view and flag capped timers ([494c49c](https://github.com/juliankoehn/billings/commit/494c49cc4bab43892da9eb25d439502768c9d5e6))
+* **ui:** projects list, project page, assignment and customer project cards ([1f46919](https://github.com/juliankoehn/billings/commit/1f46919bc738bbe03ce5513f26fd86158b2d76ab))
+* **ui:** time tracking, timer and billing hours ([782796d](https://github.com/juliankoehn/billings/commit/782796d737421148e83b20e514d4358ca460e8fb))
+
+
+### Bug Fixes
+
+* **core:** keep billed time consistent when reassigning, closing or editing projects ([54a25ef](https://github.com/juliankoehn/billings/commit/54a25ef1454d2dfdabdea8976d8df76a2b95a3a7))
+* freeze billing step per invoice and reject stale draft saves ([8fabb1b](https://github.com/juliankoehn/billings/commit/8fabb1b3b6466d701f7f228a3893b5369e096edb))
+
 ## [0.1.4](https://github.com/juliankoehn/billings/compare/v0.1.3...v0.1.4) (2026-12-01)
 
 

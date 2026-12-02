@@ -74,5 +74,13 @@ export async function createSampleApi() {
   await api.offersFinalize(portal.id)
   await api.offersAccept(portal.id, [])
   await api.offersConfirm(portal.id, { date: "2026-12-01", introText: settings.confirmationIntroText, closingText: "" })
+  const care = await makeOffer(acme.id, "Wartung 2027", [offerLine("Wartungsstunden", "40", "150"), offerLine("Monitoring", "12", "80", { unitCode: "MON" })], relaunch.id)
+  await api.offersFinalize(care.id)
+  const careAccepted = await api.offersAccept(care.id, [])
+  const firstPart = await api.offersBillPositions(care.id, [
+    { offerLineId: careAccepted.lines[0].id, quantity: "10" },
+    { offerLineId: careAccepted.lines[1].id, quantity: "3" },
+  ])
+  await api.invoicesIssue(firstPart.id)
   return api
 }

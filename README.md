@@ -32,7 +32,7 @@ Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist de
 | 🔒 **Gestellt ist gestellt** | Mit „Rechnung stellen“ bekommt sie ihre Nummer, wird als PDF/A-3 archiviert und gesperrt. Korrekturen nur per Storno – GoBD-konform. |
 | 📁 **Projekte mit Budget** | Rechnungen und Zeit je Auftrag bündeln, auch nachträglich zuordnen. Budget in Euro und Stunden, Laufzeit, Leistungen mit eigenem Stundensatz aus dem Produktkatalog. |
 | ⏱️ **Zeit erfassen und abrechnen** | Einträge oder Timer in der Kopfzeile, abrechenbar oder nicht. „Stunden abrechnen“ macht daraus Positionen im gewählten Takt – auf Wunsch mit Stundennachweis als eigener Seite. Keine Stunde wird doppelt abgerechnet. |
-| 📝 **Angebote und Auftragsbestätigungen** | Angebote mit eigenem Nummernkreis, Gültigkeit, Überschriften und optionalen Positionen – im selben Design wie die Rechnung. Nach der Zusage eine Auftragsbestätigung mit eigener Nummer, dann mit einem Klick die Rechnung. |
+| 📝 **Angebote und Auftragsbestätigungen** | Angebote mit eigenem Nummernkreis, Gültigkeit, Überschriften und optionalen Positionen – im selben Design wie die Rechnung. Nach der Zusage eine Auftragsbestätigung mit eigener Nummer, dann mit einem Klick die Rechnung – oder in Teilen nach Positionen und Mengen, mit Abrechnungsstand und markierten Mehrmengen. |
 | 🔁 **Monatsrechnung in 3 Klicks** | Duplizieren schiebt den Leistungszeitraum automatisch einen Monat weiter. |
 | 🧾 **Steuer korrekt** | Steuersatz je Position, Rundung je Satz nach EN 16931. Regelbesteuerung, §19-Kleinunternehmer, Reverse Charge und Drittland mit passenden Hinweisen. |
 | 📨 **E-Rechnung inklusive** | Jedes PDF trägt ZUGFeRD (EN 16931) in sich, für Behörden gibt es XRechnung 3.0 – geprüft mit dem offiziellen KoSIT-Validator. |
@@ -120,7 +120,8 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 - [x] Projekte mit Budget, Zeiterfassung und Stundennachweis
 - [ ] E-Rechnungen empfangen und lesen
 - [x] Angebote und Auftragsbestätigungen
-- [ ] Teilabrechnung von Angeboten nach Positionen sowie Abschlags- und Schlussrechnungen
+- [x] Teilabrechnung von Angeboten nach Positionen und Mengen
+- [ ] Abschlags- und Schlussrechnungen aus Angeboten
 - [ ] Mahnwesen und Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe
 - [ ] Sync zwischen Rechnern über S3-kompatiblen Speicher

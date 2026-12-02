@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.1.6](https://github.com/juliankoehn/billings/compare/v0.1.5...v0.1.6) (2026-12-02)
+
+
+### Features
+
+* **core:** bill offers by positions ([a53cfe8](https://github.com/juliankoehn/billings/commit/a53cfe806c84d3e846abd3d9ad672c08ba17f3c7))
+* **core:** create an invoice from an accepted offer ([0645402](https://github.com/juliankoehn/billings/commit/0645402563057e2b45060697a25687bb52423a6d))
+* **core:** invoice lines remember their offer line ([1fb7ff4](https://github.com/juliankoehn/billings/commit/1fb7ff49ba113bc2780a1b83773128e64bf59699))
+* **core:** offer and order confirmation PDFs from the invoice template ([cce83dd](https://github.com/juliankoehn/billings/commit/cce83dda9d39be9773c3fdd971b1e9a40b350ff9))
+* **core:** offer billing progress per position ([4b6f3a8](https://github.com/juliankoehn/billings/commit/4b6f3a8680169342691c767d90e9bec666487ba2))
+* **core:** offer drafts with line kinds and optional items ([8a769de](https://github.com/juliankoehn/billings/commit/8a769de5e5200cbeeb44f300ceb4c32f55e2a3ed))
+* **core:** offer lifecycle with numbers, acceptance and frozen content ([30c8179](https://github.com/juliankoehn/billings/commit/30c8179883ab44ec625a579e7747682fd717bd73))
+* **core:** order confirmations with own number range ([0747ea1](https://github.com/juliankoehn/billings/commit/0747ea170d8c4701f236a50016376467c49ebcc4))
+* **desktop:** bill offer positions command ([5867263](https://github.com/juliankoehn/billings/commit/58672639b2cdcaff9a77bc43054e2f555ca4552a))
+* **desktop:** offer commands and API ([3584194](https://github.com/juliankoehn/billings/commit/3584194dd377e590b749c400881276d2ab7d8b7b))
+* **ui:** bill offers by positions ([c220988](https://github.com/juliankoehn/billings/commit/c22098808a30a1fb02f3fe9704b48eb733972012))
+* **ui:** offer settings and number ranges ([ff7d1c7](https://github.com/juliankoehn/billings/commit/ff7d1c724c0f41e07113f0ae823d66170d8f9d52))
+* **ui:** offers list, editor, acceptance, confirmations ([61b812f](https://github.com/juliankoehn/billings/commit/61b812f646d0449ee6abeee060015b84a47445ee))
+
+
+### Bug Fixes
+
+* keep duplicated offer invoices linked, align fake storno, reject unparsable quantities ([8c653aa](https://github.com/juliankoehn/billings/commit/8c653aa876449d0ad71b45051b8c7500ce561c9f))
+* offer review findings ([75386ff](https://github.com/juliankoehn/billings/commit/75386ff9c80c459ac952816472fac8e2c04a613d))
+
 ## [0.1.5](https://github.com/juliankoehn/billings/compare/v0.1.4...v0.1.5) (2026-12-02)
 
 

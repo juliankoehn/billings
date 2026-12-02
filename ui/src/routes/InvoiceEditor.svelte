@@ -30,6 +30,7 @@
   import type { DraftInput } from "../lib/api/generated/DraftInput"
   import type { Invoice } from "../lib/api/generated/Invoice"
   import type { IssueCheck } from "../lib/api/generated/IssueCheck"
+  import type { Project } from "../lib/api/generated/Project"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
   import { formatDate, formatMoney, parseDecimalDe, todayIso } from "../lib/format"
@@ -215,6 +216,20 @@
     dirty = true
     clearTimeout(timer)
     timer = setTimeout(save, 600)
+  })
+
+  let projects = $state<Project[]>([])
+  let projectsFor = ""
+  $effect(() => {
+    const c = customerId
+    if (!c) return
+    untrack(() => {
+      if (projectsFor && projectsFor !== c) projectId = null
+      projectsFor = c
+      void api.projectsList(c, true).then((list) => {
+        projects = list.filter((p) => p.status === "active" || p.id === projectId)
+      })
+    })
   })
 
   function addLine() {
@@ -428,6 +443,24 @@
               </SelectContent>
             </Select>
           </Field>
+          {#if projects.length || projectId}
+            <Field invalid={errors.for("projectId") ? true : undefined}>
+              <FieldLabel>Projekt</FieldLabel>
+              <Select
+                value={projectId ?? "none"}
+                onValueChange={(v) => (projectId = !v || v === "none" ? null : (v as string))}
+                disabled={readOnly}
+                items={[{ value: "none", label: "Kein Projekt" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+              >
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Kein Projekt</SelectItem>
+                  {#each projects as p (p.id)}<SelectItem value={p.id}>{p.name}</SelectItem>{/each}
+                </SelectContent>
+              </Select>
+              <FieldError>{errors.for("projectId")}</FieldError>
+            </Field>
+          {/if}
           <Field invalid={errors.for("invoiceDate") ? true : undefined}>
             <FieldLabel>Rechnungsdatum</FieldLabel>
             <DateInput locale="de-DE" bind:value={invoiceDate} disabled={readOnly} />

@@ -25,10 +25,11 @@
     label?: string
     empty?: string
     hideCustomer?: boolean
+    unassignable?: boolean
     onchanged: () => void
   }
 
-  const { invoices, loaded, label = "Vorgänge", empty = "Noch keine Vorgänge.", hideCustomer = false, onchanged }: Props = $props()
+  const { invoices, loaded, label = "Vorgänge", empty = "Noch keine Vorgänge.", hideCustomer = false, unassignable = false, onchanged }: Props = $props()
   const api = useApi()
   const router = useRouter()
   const today = todayIso()
@@ -66,6 +67,11 @@
         }
         case "related":
           if (inv.relatedId) router.navigate(`#/invoices/${inv.relatedId}`)
+          break
+        case "unassign":
+          await api.invoicesSetProject(inv.id, null)
+          toast("Zuordnung gelöst")
+          onchanged()
           break
         case "paid":
           paidTarget = inv
@@ -137,6 +143,7 @@
               {#if inv.relatedId}<MenuItem value="related">{inv.kind === "cancellation" ? "Zur Originalrechnung" : "Zur Stornorechnung"}</MenuItem>{/if}
               {#if inv.kind === "invoice" && inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
               {#if inv.kind === "invoice" && (inv.status === "issued" || inv.status === "paid")}<MenuItem value="cancel">Stornieren</MenuItem>{/if}
+              {#if unassignable && inv.projectId}<MenuItem value="unassign">Zuordnung lösen</MenuItem>{/if}
             </MenuContent>
           </Menu>
         </td>

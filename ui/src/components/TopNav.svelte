@@ -7,6 +7,7 @@
   const router = useRouter()
   const items = [
     { href: "#/invoices", label: "Vorgänge", match: ["invoices", "invoice"] },
+    { href: "#/projects", label: "Projekte", match: ["projects", "project"] },
     { href: "#/customers", label: "Kunden", match: ["customers", "customer", "customerNew"] },
     { href: "#/products", label: "Produkte", match: ["products"] },
     { href: "#/settings", label: "Einstellungen", match: ["settings"] },

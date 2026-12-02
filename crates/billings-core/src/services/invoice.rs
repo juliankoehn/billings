@@ -35,7 +35,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id";
+    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report";
 
 struct Header {
     inv: Invoice,
@@ -74,6 +74,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             customer_name: String::new(),
             project_id: opt_uuid(23)?,
             project_name: None,
+            time_report: r.get(24)?,
             snapshot: None,
             pdf_file: r.get(15)?,
             pdf_sha256: r.get(16)?,
@@ -95,7 +96,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
 
 fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
     let mut stmt = conn.prepare(
-        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate
+        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids
          FROM invoice_lines WHERE invoice_id = ?1 ORDER BY position",
     )?;
     let lines = stmt
@@ -114,6 +115,7 @@ fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
                 unit_price: dec(r, 7)?,
                 tax_rate: dec(r, 8)?,
                 net: Decimal::ZERO,
+                time_entry_ids: serde_json::from_str(&r.get::<_, String>(9)?).map_err(conv)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -268,8 +270,8 @@ pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInp
         [invoice_id.to_string()],
     )?;
     let mut stmt = conn.prepare(
-        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
     )?;
     for (i, l) in lines.iter().enumerate() {
         stmt.execute(params![
@@ -283,8 +285,89 @@ pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInp
             l.unit_code,
             l.unit_price.normalize().to_string(),
             l.tax_rate.normalize().to_string(),
+            serde_json::to_string(&l.time_entry_ids)?,
         ])?;
     }
+    Ok(())
+}
+
+/// Prüft die Stunden-Positionen eines Entwurfs gegen die Zeiteinträge und setzt ihre Menge.
+/// Einträge dürfen nur offen oder schon an diese Rechnung gebunden sein.
+fn prepare_time_lines(
+    conn: &Connection,
+    invoice_id: Uuid,
+    current: &Invoice,
+    input: &mut DraftInput,
+) -> Result<()> {
+    let has_time = input.lines.iter().any(|l| !l.time_entry_ids.is_empty());
+    if !has_time {
+        return Ok(());
+    }
+    if input.customer_id != current.customer_id {
+        return Err(CoreError::invalid(
+            "customerId",
+            "Erst die Stunden-Positionen entfernen",
+        ));
+    }
+    if input.project_id != current.project_id {
+        return Err(CoreError::invalid(
+            "projectId",
+            "Erst die Stunden-Positionen entfernen",
+        ));
+    }
+    let Some(project_id) = input.project_id else {
+        return Err(CoreError::invalid("lines", "Zeit gehört zu keinem Projekt"));
+    };
+    let increment = super::project::load_project(conn, project_id)?.billing_increment_minutes;
+    let mut seen = std::collections::HashSet::new();
+    for line in input
+        .lines
+        .iter_mut()
+        .filter(|l| !l.time_entry_ids.is_empty())
+    {
+        let mut minutes = Vec::new();
+        for entry_id in &line.time_entry_ids {
+            if !seen.insert(*entry_id) {
+                return Err(CoreError::invalid(
+                    "lines",
+                    "Zeit ist doppelt in der Rechnung",
+                ));
+            }
+            let e = super::time::load_entry(conn, *entry_id)?;
+            if e.project_id != project_id {
+                return Err(CoreError::invalid(
+                    "lines",
+                    "Zeit gehört zu einem anderen Projekt",
+                ));
+            }
+            if !e.billable || e.running_since.is_some() {
+                return Err(CoreError::invalid("lines", "Zeit ist nicht abrechenbar"));
+            }
+            if e.invoice_id.is_some_and(|i| i != invoice_id) {
+                return Err(CoreError::invalid("lines", "Zeit ist bereits abgerechnet"));
+            }
+            minutes.push(e.minutes);
+        }
+        line.quantity = super::time::billed_hours(&minutes, increment);
+        line.unit_code = "HUR".into();
+    }
+    Ok(())
+}
+
+/// Bindet die Einträge der Positionen an die Rechnung und gibt nicht mehr enthaltene frei.
+fn bind_time_entries(conn: &Connection, invoice_id: Uuid, lines: &[LineInput]) -> Result<()> {
+    let ids: Vec<String> = lines
+        .iter()
+        .flat_map(|l| l.time_entry_ids.iter().map(|id| id.to_string()))
+        .collect();
+    conn.execute(
+        "UPDATE time_entries SET invoice_id = NULL WHERE invoice_id = ?1 AND id NOT IN (SELECT value FROM json_each(?2))",
+        params![invoice_id.to_string(), serde_json::to_string(&ids)?],
+    )?;
+    conn.execute(
+        "UPDATE time_entries SET invoice_id = ?1 WHERE id IN (SELECT value FROM json_each(?2))",
+        params![invoice_id.to_string(), serde_json::to_string(&ids)?],
+    )?;
     Ok(())
 }
 
@@ -300,8 +383,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
     let t = ts(now());
     conn.execute(
         "INSERT INTO invoices (id, status, kind, cancels_id, customer_id, invoice_date, service_time, payment_days,
-         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)",
+         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id, time_report)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16)",
         params![
             n.id.to_string(),
             n.status.as_str(),
@@ -317,12 +400,14 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
             n.input.closing_text,
             t,
             serde_json::to_string(&n.input.payment_method_ids)?,
-            n.input.project_id.map(|p| p.to_string())
+            n.input.project_id.map(|p| p.to_string()),
+            n.input.time_report
         ],
     )?;
     insert_lines(conn, n.id, &n.input.lines)
 }
 
+/// Positionen für eine neue Rechnung (Duplikat): ohne Bindung an Zeiteinträge.
 fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
     lines
         .iter()
@@ -334,6 +419,7 @@ fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
             unit_code: l.unit_code.clone(),
             unit_price: l.unit_price,
             tax_rate: l.tax_rate,
+            time_entry_ids: Vec::new(),
         })
         .collect()
 }
@@ -536,6 +622,7 @@ impl InvoiceService<'_> {
                     .collect()
             }),
             project_id: None,
+            time_report: false,
         };
         let id = Uuid::now_v7();
         insert_invoice(
@@ -551,7 +638,7 @@ impl InvoiceService<'_> {
         load_invoice(&conn, id)
     }
 
-    pub fn update_draft(&self, id: Uuid, input: DraftInput) -> Result<Invoice> {
+    pub fn update_draft(&self, id: Uuid, mut input: DraftInput) -> Result<Invoice> {
         let mut conn = self.core.conn();
         let current = load_invoice(&conn, id)?;
         require_draft(&current)?;
@@ -571,11 +658,13 @@ impl InvoiceService<'_> {
                 "Leistungszeitraum endet vor seinem Beginn",
             ));
         }
+        prepare_time_lines(&conn, id, &current, &mut input)?;
         validate_lines(&input.lines, &load_settings(&conn)?.tax_rates)?;
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
-             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11, project_id=?12 WHERE id=?1",
+             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11, project_id=?12,
+             time_report=?13 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -588,10 +677,12 @@ impl InvoiceService<'_> {
                 input.closing_text,
                 ts(now()),
                 serde_json::to_string(&input.payment_method_ids)?,
-                input.project_id.map(|p| p.to_string())
+                input.project_id.map(|p| p.to_string()),
+                input.time_report
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
+        bind_time_entries(&tx, id, &input.lines)?;
         tx.commit()?;
         load_invoice(&conn, id)
     }
@@ -643,6 +734,7 @@ impl InvoiceService<'_> {
             project_id: src.project_id.filter(|pid| {
                 check_project(&conn, src.customer_id, Some(*pid), None, true).is_ok()
             }),
+            time_report: false,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

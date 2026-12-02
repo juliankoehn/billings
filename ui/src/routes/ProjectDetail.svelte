@@ -47,7 +47,7 @@
         customerId: draft.customerId, invoiceDate: draft.invoiceDate, serviceTime: draft.serviceTime,
         paymentDays: draft.paymentDays, buyerReference: draft.buyerReference, orderReference: draft.orderReference,
         introText: draft.introText, closingText: draft.closingText, lines: [], paymentMethodIds: draft.paymentMethodIds,
-        projectId: project.id,
+        projectId: project.id, timeReport: false,
       })
       router.navigate(`#/invoices/${draft.id}`)
     } catch (e) {

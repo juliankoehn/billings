@@ -384,10 +384,12 @@ impl InvoiceService<'_> {
                     unit_code: l.unit_code.clone(),
                     unit_price: l.unit_price,
                     tax_rate: l.tax_rate,
+                    time_entry_ids: Vec::new(),
                 })
                 .collect(),
             payment_method_ids: Vec::new(),
             project_id: orig.project_id,
+            time_report: false,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

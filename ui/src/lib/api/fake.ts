@@ -349,7 +349,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
         customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, xmlFile: null, issuedAt: null, paidOn: null,
-        createdAt: today, updatedAt: today, projectId: null, projectName: null,
+        createdAt: today, updatedAt: today, projectId: null, projectName: null, timeReport: false,
       }
       invoices.set(inv.id, inv)
       return refresh(inv)
@@ -363,7 +363,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         ...(scale(l.unitPrice) > 4 ? [{ field: `lines.${i}.unitPrice`, message: "höchstens 4 Nachkommastellen" }] : []),
       ])
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
-      Object.assign(inv, { ...input, lines: input.lines.map((l, i) => ({ ...l, id: id(), position: i + 1, net: "0" })) })
+      Object.assign(inv, { ...input, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], id: id(), position: i + 1, net: "0" })) })
       return refresh(inv)
     },
     async invoicesDeleteDraft(invoiceId) {

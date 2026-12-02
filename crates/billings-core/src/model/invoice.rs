@@ -86,6 +86,9 @@ pub struct LineInput {
     pub unit_price: Decimal,
     #[ts(type = "string")]
     pub tax_rate: Decimal,
+    /// Zeiteinträge, aus denen die Position stammt; ihre Menge folgt dann den Einträgen.
+    #[serde(default)]
+    pub time_entry_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -109,6 +112,9 @@ pub struct DraftInput {
     pub payment_method_ids: Vec<Uuid>,
     #[serde(default)]
     pub project_id: Option<Uuid>,
+    /// Stundennachweis an die Rechnung hängen.
+    #[serde(default)]
+    pub time_report: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -129,6 +135,8 @@ pub struct Line {
     pub tax_rate: Decimal,
     #[ts(type = "string")]
     pub net: Decimal,
+    #[serde(default)]
+    pub time_entry_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -252,6 +260,7 @@ pub struct Invoice {
     pub customer_name: String,
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
+    pub time_report: bool,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,

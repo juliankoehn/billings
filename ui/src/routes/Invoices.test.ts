@@ -171,7 +171,7 @@ async function openDraftWithLines() {
   const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
   const [customer] = await api.customersList()
   const draft = await api.invoicesCreateDraft(customer.id)
-  const l = (title: string, price: string) => ({ articleId: null, title, description: "", quantity: "1", unitCode: "HUR", unitPrice: price, taxRate: "19" })
+  const l = (title: string, price: string) => ({ articleId: null, title, description: "", quantity: "1", unitCode: "HUR", unitPrice: price, taxRate: "19", timeEntryIds: [] })
   await api.invoicesUpdateDraft(draft.id, { ...draft, lines: [l("Eins", "100"), l("Zwei", "200")] })
   window.location.hash = `#/invoices/${draft.id}`
   render(App, { props: { api } })

@@ -21,8 +21,8 @@ export async function issuedInvoice(api: FakeApi, customerId: string, projectId:
   const draft = await api.invoicesCreateDraft(customerId)
   await api.invoicesUpdateDraft(draft.id, {
     customerId, invoiceDate: draft.invoiceDate, serviceTime: draft.serviceTime, paymentDays: draft.paymentDays,
-    buyerReference: "", orderReference: "", introText: "", closingText: "", paymentMethodIds: [], projectId,
-    lines: [{ articleId: null, title: "Entwicklung", description: "", quantity, unitCode: "HUR", unitPrice: price, taxRate: "19" }],
+    buyerReference: "", orderReference: "", introText: "", closingText: "", paymentMethodIds: [], projectId, timeReport: false,
+    lines: [{ articleId: null, title: "Entwicklung", description: "", quantity, unitCode: "HUR", unitPrice: price, taxRate: "19", timeEntryIds: [] }],
   })
   return api.invoicesIssue(draft.id)
 }

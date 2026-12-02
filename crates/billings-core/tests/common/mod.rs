@@ -44,6 +44,7 @@ pub fn line(title: &str, qty: Decimal, price: Decimal, rate: Decimal) -> LineInp
         unit_code: "HUR".into(),
         unit_price: price,
         tax_rate: rate,
+        time_entry_ids: Vec::new(),
     }
 }
 
@@ -60,6 +61,7 @@ pub fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
         lines,
         payment_method_ids: inv.payment_method_ids.clone(),
         project_id: inv.project_id,
+        time_report: inv.time_report,
     }
 }
 

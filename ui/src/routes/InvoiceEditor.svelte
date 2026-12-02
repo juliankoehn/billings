@@ -50,6 +50,7 @@
     unitCode: string
     unitPrice: string
     taxRate: string
+    timeEntryIds: string[]
   }
 
   const { id }: Props = $props()
@@ -76,6 +77,7 @@
   let lines = $state<LineDraft[]>([])
   let paymentMethodIds = $state<string[]>([])
   let projectId = $state<string | null>(null)
+  let timeReport = $state(false)
   let nextKey = 1
   let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
@@ -119,6 +121,7 @@
     closingText = inv.closingText
     paymentMethodIds = inv.paymentMethodIds
     projectId = inv.projectId
+    timeReport = inv.timeReport
     lines = inv.lines.map((l) => ({
       key: registerNet(l.net),
       articleId: l.articleId,
@@ -128,6 +131,7 @@
       unitCode: l.unitCode,
       unitPrice: toInput(l.unitPrice),
       taxRate: l.taxRate,
+      timeEntryIds: l.timeEntryIds,
     }))
   }
 
@@ -177,6 +181,7 @@
       closingText,
       paymentMethodIds: [...paymentMethodIds],
       projectId,
+      timeReport,
       lines: lines.map((l, i) => ({
         articleId: l.articleId,
         title: l.title,
@@ -185,6 +190,7 @@
         unitCode: l.unitCode,
         unitPrice: parsed[i].unitPrice!,
         taxRate: l.taxRate,
+        timeEntryIds: [...l.timeEntryIds],
       })),
     }
   }
@@ -211,7 +217,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId])
+    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)
@@ -234,7 +240,7 @@
 
   function addLine() {
     const rate = settings?.taxRates[0] ?? "19"
-    lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate })
+    lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate, timeEntryIds: [] })
   }
 
   function addProduct(productId: unknown) {
@@ -249,6 +255,7 @@
       unitCode: p.unitCode,
       unitPrice: toInput(p.unitPrice),
       taxRate: p.taxRate,
+      timeEntryIds: [],
     })
   }
 

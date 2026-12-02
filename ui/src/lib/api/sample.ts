@@ -20,7 +20,7 @@ export async function createSampleApi() {
   const dev = await api.articlesCreate({ title: "Beratung / Softwareentwicklung", description: "", unitCode: "HUR", unitPrice: "180", taxRate: "19" })
   const board = await api.articlesCreate({ title: "Beirat", description: "Monatliche Beiratstätigkeit", unitCode: "LS", unitPrice: "1500", taxRate: "19" })
   const [acme, nord, wlad] = await api.customersList()
-  const line = (a: typeof dev, quantity: string) => ({ articleId: a.id, title: a.title, description: a.description, quantity, unitCode: a.unitCode, unitPrice: a.unitPrice, taxRate: a.taxRate })
+  const line = (a: typeof dev, quantity: string) => ({ articleId: a.id, title: a.title, description: a.description, quantity, unitCode: a.unitCode, unitPrice: a.unitPrice, taxRate: a.taxRate, timeEntryIds: [] as string[] })
   const project = (customerId: string, name: string, extra: Partial<Parameters<typeof api.projectsCreate>[0]>) =>
     api.projectsCreate({
       customerId, name, number: "", status: "active", notes: "", budgetAmount: null, budgetHours: null,

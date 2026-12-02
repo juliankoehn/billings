@@ -1,11 +1,13 @@
 use super::Core;
 use super::project::load_project;
 use crate::error::{CoreError, Result};
+use crate::model::invoice::{DraftInput, Invoice, InvoiceStatus, LineInput};
 use crate::model::project::{Project, ProjectStatus};
-use crate::model::time::{RunningTimer, TimeEntry, TimeEntryInput};
+use crate::model::time::{BillGrouping, BillHoursInput, RunningTimer, TimeEntry, TimeEntryInput};
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, params};
+use rust_decimal::Decimal;
 use std::str::FromStr;
 use uuid::Uuid;
 
@@ -131,7 +133,227 @@ fn stop_running(conn: &Connection, at: DateTime<Utc>) -> Result<Option<Uuid>> {
     Ok(Some(id))
 }
 
+/// Abrechenbare Stunden: jeden Eintrag auf den Takt aufrunden, summieren, auf zwei Stellen runden.
+pub fn billed_hours(entry_minutes: &[u32], increment: u32) -> Decimal {
+    let step = increment.max(1);
+    let total: u32 = entry_minutes.iter().map(|m| m.div_ceil(step) * step).sum();
+    (Decimal::from(total) / Decimal::from(60))
+        .round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+}
+
+fn describe(e: &TimeEntry) -> String {
+    let date = e.date.format("%d.%m.%Y").to_string();
+    if e.note.is_empty() {
+        date
+    } else {
+        format!("{date} – {}", e.note)
+    }
+}
+
+fn group_lines(entries: &[TimeEntry], grouping: BillGrouping) -> Vec<(Vec<&TimeEntry>, String)> {
+    match grouping {
+        BillGrouping::PerEntry => entries.iter().map(|e| (vec![e], describe(e))).collect(),
+        BillGrouping::Single => vec![(
+            entries.iter().collect(),
+            entries.iter().map(describe).collect::<Vec<_>>().join("\n"),
+        )],
+        BillGrouping::PerDay => {
+            let mut days: Vec<(NaiveDate, Vec<&TimeEntry>)> = Vec::new();
+            for e in entries {
+                match days.iter_mut().find(|(d, _)| *d == e.date) {
+                    Some((_, list)) => list.push(e),
+                    None => days.push((e.date, vec![e])),
+                }
+            }
+            days.into_iter()
+                .map(|(date, list)| {
+                    let notes: Vec<&str> = list
+                        .iter()
+                        .map(|e| e.note.as_str())
+                        .filter(|n| !n.is_empty())
+                        .collect();
+                    let date = date.format("%d.%m.%Y").to_string();
+                    let text = if notes.is_empty() {
+                        date
+                    } else {
+                        format!("{date}: {}", notes.join("; "))
+                    };
+                    (list, text)
+                })
+                .collect()
+        }
+    }
+}
+
+fn bill_error(field: &str, message: &str) -> CoreError {
+    CoreError::invalid(field, message)
+}
+
 impl TimeService<'_> {
+    /// Rechnet ausgewählte Zeit als Positionen ab: in einen neuen Entwurf oder einen bestehenden
+    /// Entwurf des Projekts. Die Bindung der Einträge übernimmt `update_draft`.
+    pub fn bill(&self, input: BillHoursInput, today: NaiveDate) -> Result<Invoice> {
+        let (project, new_lines) = {
+            let conn = self.core.conn();
+            let p = load_project(&conn, input.project_id)?;
+            if !p.billable {
+                return Err(bill_error("projectId", "Projekt ist nicht abrechenbar"));
+            }
+            if input.entry_ids.is_empty() {
+                return Err(bill_error("entryIds", "Keine Zeit ausgewählt"));
+            }
+            let mut entries = Vec::new();
+            for id in &input.entry_ids {
+                let e = load_entry(&conn, *id)?;
+                if e.project_id != p.id {
+                    return Err(bill_error(
+                        "entryIds",
+                        "Zeit gehört zu einem anderen Projekt",
+                    ));
+                }
+                if !e.billable {
+                    return Err(bill_error("entryIds", "Zeit ist nicht abrechenbar"));
+                }
+                if e.running_since.is_some() {
+                    return Err(bill_error("entryIds", "Timer läuft noch – erst stoppen"));
+                }
+                if e.invoice_id.is_some() {
+                    return Err(bill_error("entryIds", "Zeit ist bereits abgerechnet"));
+                }
+                entries.push(e);
+            }
+            entries.sort_by(|a, b| a.date.cmp(&b.date).then(a.created_at.cmp(&b.created_at)));
+
+            let fallback_tax = match input.tax_rate {
+                Some(t) => t,
+                None => super::settings::load_settings(&conn)?
+                    .tax_rates
+                    .first()
+                    .copied()
+                    .unwrap_or_default(),
+            };
+            // Je Leistung (in Reihenfolge des Projekts) eine Gruppe; ohne Leistungen eine Gruppe.
+            let mut services: Vec<(Option<Uuid>, Vec<TimeEntry>)> = Vec::new();
+            for e in entries {
+                let key = if p.rates.is_empty() {
+                    None
+                } else {
+                    e.article_id.or(p.rates.first().map(|r| r.article_id))
+                };
+                match services.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, list)) => list.push(e),
+                    None => services.push((key, vec![e])),
+                }
+            }
+            let position = |k: &Option<Uuid>| {
+                p.rates
+                    .iter()
+                    .position(|r| Some(r.article_id) == *k)
+                    .unwrap_or(usize::MAX)
+            };
+            services.sort_by_key(|(k, _)| position(k));
+
+            let mut lines = Vec::new();
+            for (service, list) in &services {
+                let rate = service.and_then(|s| p.rates.iter().find(|r| r.article_id == s));
+                let (title, price, tax) = match rate {
+                    Some(r) => (r.title.clone(), r.effective_rate, r.tax_rate),
+                    None => (
+                        input
+                            .title
+                            .clone()
+                            .filter(|t| !t.trim().is_empty())
+                            .unwrap_or_else(|| "Stunden".into()),
+                        input
+                            .unit_price
+                            .ok_or_else(|| bill_error("unitPrice", "Stundensatz fehlt"))?,
+                        fallback_tax,
+                    ),
+                };
+                for (group, description) in group_lines(list, input.grouping) {
+                    let minutes: Vec<u32> = group.iter().map(|e| e.minutes).collect();
+                    lines.push(LineInput {
+                        article_id: *service,
+                        title: title.clone(),
+                        description,
+                        quantity: billed_hours(&minutes, p.billing_increment_minutes),
+                        unit_code: "HUR".into(),
+                        unit_price: price,
+                        tax_rate: tax,
+                        time_entry_ids: group.iter().map(|e| e.id).collect(),
+                    });
+                }
+            }
+            (p, lines)
+        };
+
+        let invoices = self.core.invoices();
+        let (draft, created) = match input.draft_id {
+            Some(id) => {
+                let inv = invoices.get(id)?;
+                if inv.status != InvoiceStatus::Draft {
+                    return Err(CoreError::NotDraft);
+                }
+                if inv.project_id != Some(project.id) {
+                    return Err(bill_error(
+                        "draftId",
+                        "Entwurf gehört zu einem anderen Projekt",
+                    ));
+                }
+                (inv, false)
+            }
+            None => (invoices.create_draft(project.customer_id, today)?, true),
+        };
+        let mut lines: Vec<LineInput> = draft
+            .lines
+            .iter()
+            .map(|l| LineInput {
+                article_id: l.article_id,
+                title: l.title.clone(),
+                description: l.description.clone(),
+                quantity: l.quantity,
+                unit_code: l.unit_code.clone(),
+                unit_price: l.unit_price,
+                tax_rate: l.tax_rate,
+                time_entry_ids: l.time_entry_ids.clone(),
+            })
+            .collect();
+        lines.extend(new_lines);
+        let update = DraftInput {
+            customer_id: draft.customer_id,
+            invoice_date: draft.invoice_date,
+            service_time: draft.service_time.clone(),
+            payment_days: draft.payment_days,
+            buyer_reference: draft.buyer_reference.clone(),
+            order_reference: draft.order_reference.clone(),
+            intro_text: draft.intro_text.clone(),
+            closing_text: draft.closing_text.clone(),
+            lines,
+            payment_method_ids: draft.payment_method_ids.clone(),
+            project_id: Some(project.id),
+            time_report: draft.time_report || input.time_report,
+        };
+        // Ein neuer Entwurf ohne Projekt: erst Projekt setzen, damit die Stunden-Positionen passen.
+        if created {
+            invoices.update_draft(
+                draft.id,
+                DraftInput {
+                    lines: Vec::new(),
+                    ..update.clone()
+                },
+            )?;
+        }
+        match invoices.update_draft(draft.id, update) {
+            Ok(inv) => Ok(inv),
+            Err(e) => {
+                if created {
+                    let _ = invoices.delete_draft(draft.id);
+                }
+                Err(e)
+            }
+        }
+    }
+
     pub fn list(&self, project_id: Uuid) -> Result<Vec<TimeEntry>> {
         let conn = self.core.conn();
         let mut stmt = conn.prepare(&format!(

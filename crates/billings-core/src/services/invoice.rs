@@ -97,7 +97,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
 
 fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
     let mut stmt = conn.prepare(
-        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids
+        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids, offer_line_id
          FROM invoice_lines WHERE invoice_id = ?1 ORDER BY position",
     )?;
     let lines = stmt
@@ -117,6 +117,10 @@ fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
                 tax_rate: dec(r, 8)?,
                 net: Decimal::ZERO,
                 time_entry_ids: serde_json::from_str(&r.get::<_, String>(9)?).map_err(conv)?,
+                offer_line_id: r
+                    .get::<_, Option<String>>(10)?
+                    .map(|s| parse_uuid(&s))
+                    .transpose()?,
                 kind: Default::default(),
                 optional: false,
             })
@@ -329,8 +333,8 @@ pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInp
         [invoice_id.to_string()],
     )?;
     let mut stmt = conn.prepare(
-        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids, offer_line_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?;
     for (i, l) in lines.iter().enumerate() {
         stmt.execute(params![
@@ -345,6 +349,7 @@ pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInp
             l.unit_price.normalize().to_string(),
             l.tax_rate.normalize().to_string(),
             serde_json::to_string(&l.time_entry_ids)?,
+            l.offer_line_id.map(|o| o.to_string()),
         ])?;
     }
     Ok(())
@@ -479,6 +484,7 @@ fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
             unit_price: l.unit_price,
             tax_rate: l.tax_rate,
             time_entry_ids: Vec::new(),
+            offer_line_id: None,
         })
         .collect()
 }

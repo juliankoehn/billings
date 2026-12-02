@@ -243,6 +243,7 @@ fn autosave_keeps_links_and_quantity() {
             unit_price: dec!(100),
             tax_rate: l.tax_rate,
             time_entry_ids: l.time_entry_ids.clone(),
+            offer_line_id: l.offer_line_id,
         })
         .collect();
     lines.push(line("Extra", dec!(1), dec!(10), dec!(19)));
@@ -316,6 +317,7 @@ fn customer_change_blocked_with_hour_lines() {
                 unit_price: l.unit_price,
                 tax_rate: l.tax_rate,
                 time_entry_ids: l.time_entry_ids.clone(),
+                offer_line_id: l.offer_line_id,
             })
             .collect(),
     );

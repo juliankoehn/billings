@@ -89,6 +89,9 @@ pub struct LineInput {
     /// Zeiteinträge, aus denen die Position stammt; ihre Menge folgt dann den Einträgen.
     #[serde(default)]
     pub time_entry_ids: Vec<Uuid>,
+    /// Angebotsposition, aus der die Rechnungsposition stammt.
+    #[serde(default)]
+    pub offer_line_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -146,6 +149,8 @@ pub struct Line {
     pub kind: crate::model::offer::OfferLineKind,
     #[serde(default)]
     pub optional: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offer_line_id: Option<Uuid>,
 }
 
 /// Welches Dokument ein Snapshot darstellt; Angebote und Auftragsbestätigungen nutzen

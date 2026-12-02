@@ -281,6 +281,7 @@ impl TimeService<'_> {
                         unit_price: price,
                         tax_rate: tax,
                         time_entry_ids: group.iter().map(|e| e.id).collect(),
+                        offer_line_id: None,
                     });
                 }
             }
@@ -316,6 +317,7 @@ impl TimeService<'_> {
                 unit_price: l.unit_price,
                 tax_rate: l.tax_rate,
                 time_entry_ids: l.time_entry_ids.clone(),
+                offer_line_id: l.offer_line_id,
             })
             .collect();
         lines.extend(new_lines);

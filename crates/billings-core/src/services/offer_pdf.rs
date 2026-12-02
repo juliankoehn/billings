@@ -67,6 +67,7 @@ pub(crate) fn offer_snapshot(
             tax_rate: l.tax_rate,
             net: l.net,
             time_entry_ids: Vec::new(),
+            offer_line_id: None,
             kind: l.kind,
             optional: l.optional && !confirmation,
         })

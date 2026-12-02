@@ -116,6 +116,7 @@ fn same_lines(inv: &Invoice) -> Vec<LineInput> {
             unit_price: l.unit_price,
             tax_rate: l.tax_rate,
             time_entry_ids: l.time_entry_ids.clone(),
+            offer_line_id: l.offer_line_id,
         })
         .collect()
 }

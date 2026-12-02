@@ -144,6 +144,7 @@ impl DesignService<'_> {
             tax_rate: dec!(19),
             net: crate::money::round2(qty * price),
             time_entry_ids: Vec::new(),
+            offer_line_id: None,
             kind: Default::default(),
             optional: false,
         };

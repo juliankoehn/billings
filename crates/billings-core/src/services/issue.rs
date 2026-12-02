@@ -387,6 +387,7 @@ impl InvoiceService<'_> {
                     unit_price: l.unit_price,
                     tax_rate: l.tax_rate,
                     time_entry_ids: Vec::new(),
+                    offer_line_id: None,
                 })
                 .collect(),
             payment_method_ids: Vec::new(),

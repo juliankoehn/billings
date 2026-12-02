@@ -316,6 +316,11 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         let label = format!("{} {}", p.number, p.name).trim().to_string();
         info.push(["Projekt".into(), label]);
     }
+    if s.document == DocumentType::Invoice
+        && let Some(n) = &s.offer_number
+    {
+        info.push(["Angebot".into(), n.clone()]);
+    }
     if !buyer.vat_id.is_empty() {
         info.push(["Ihre USt-IdNr.".into(), buyer.vat_id.clone()]);
     }

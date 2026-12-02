@@ -94,6 +94,7 @@ pub(crate) fn offer_snapshot(
         project_id: offer.project_id,
         project_name: offer.project_name.clone(),
         time_report: false,
+        offer_id: None,
         snapshot: None,
         pdf_file: None,
         pdf_sha256: None,

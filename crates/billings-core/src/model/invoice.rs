@@ -306,6 +306,8 @@ pub struct Invoice {
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub time_report: bool,
+    /// Angebot, aus dem die Rechnung erstellt wurde.
+    pub offer_id: Option<Uuid>,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,
@@ -335,4 +337,5 @@ pub struct InvoiceSummary {
     pub related_number: Option<String>,
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
+    pub offer_id: Option<Uuid>,
 }

@@ -159,7 +159,27 @@ pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Resul
         }
     }
     offer.confirmations = super::confirmation::summaries(conn, id)?;
+    let invoices: Vec<(String, String)> = conn
+        .prepare("SELECT id, status FROM invoices WHERE offer_id = ?1 ORDER BY created_at")?
+        .query_map([id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    offer.invoice_ids = invoices
+        .iter()
+        .map(|(i, _)| parse_uuid(i))
+        .collect::<rusqlite::Result<_>>()?;
     offer.state = derive_state(&offer, today);
+    if offer.status == OfferStatus::Accepted {
+        let live: Vec<&str> = invoices
+            .iter()
+            .map(|(_, s)| s.as_str())
+            .filter(|s| *s != "cancelled")
+            .collect();
+        if live.iter().any(|s| *s == "issued" || *s == "paid") {
+            offer.state = OfferState::Billed;
+        } else if !live.is_empty() {
+            offer.state = OfferState::InBilling;
+        }
+    }
     Ok(offer)
 }
 
@@ -553,6 +573,83 @@ impl OfferService<'_> {
                 },
             ),
         }
+    }
+
+    /// Übernimmt das angenommene Angebot vollständig in einen Rechnungsentwurf.
+    pub fn create_invoice(
+        &self,
+        id: Uuid,
+        today: NaiveDate,
+    ) -> Result<crate::model::invoice::Invoice> {
+        let offer = self.get(id)?;
+        if offer.status != OfferStatus::Accepted {
+            return Err(CoreError::invalid(
+                "status",
+                "Nur angenommene Angebote können abgerechnet werden",
+            ));
+        }
+        if matches!(offer.state, OfferState::InBilling | OfferState::Billed) {
+            return Err(CoreError::invalid(
+                "status",
+                "Zu diesem Angebot gibt es bereits eine Rechnung",
+            ));
+        }
+        let lines: Vec<crate::model::invoice::LineInput> = offer
+            .lines
+            .iter()
+            .filter(|l| l.counts(true))
+            .map(|l| crate::model::invoice::LineInput {
+                article_id: l.article_id,
+                title: l.title.clone(),
+                description: l.description.clone(),
+                quantity: l.quantity,
+                unit_code: l.unit_code.clone(),
+                unit_price: l.unit_price,
+                tax_rate: l.tax_rate,
+                time_entry_ids: Vec::new(),
+            })
+            .collect();
+        let invoices = self.core.invoices();
+        let draft = invoices.create_draft(offer.customer_id, today)?;
+        let result = (|| {
+            if offer.project_id.is_some() {
+                invoices.assign_project(draft.id, offer.project_id, false)?;
+            }
+            let current = invoices.get(draft.id)?;
+            invoices.update_draft(
+                draft.id,
+                crate::model::invoice::DraftInput {
+                    customer_id: current.customer_id,
+                    invoice_date: current.invoice_date,
+                    service_time: current.service_time.clone(),
+                    payment_days: current.payment_days,
+                    buyer_reference: current.buyer_reference.clone(),
+                    order_reference: current.order_reference.clone(),
+                    intro_text: current.intro_text.clone(),
+                    closing_text: current.closing_text.clone(),
+                    lines,
+                    payment_method_ids: current.payment_method_ids.clone(),
+                    project_id: current.project_id,
+                    time_report: false,
+                    expected_updated_at: None,
+                },
+            )?;
+            let conn = self.core.conn();
+            conn.execute(
+                "UPDATE invoices SET offer_id = ?2 WHERE id = ?1",
+                params![draft.id.to_string(), id.to_string()],
+            )?;
+            conn.execute(
+                "UPDATE offers SET billing_mode = 'full', updated_at = ?2 WHERE id = ?1",
+                params![id.to_string(), ts(now())],
+            )?;
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = invoices.delete_draft(draft.id);
+            return Err(e);
+        }
+        invoices.get(draft.id)
     }
 
     pub fn list(

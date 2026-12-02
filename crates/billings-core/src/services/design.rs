@@ -200,6 +200,7 @@ impl DesignService<'_> {
             project_id: None,
             project_name: None,
             time_report: false,
+            offer_id: None,
             snapshot: None,
             pdf_file: None,
             pdf_sha256: None,

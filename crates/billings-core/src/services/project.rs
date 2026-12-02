@@ -2,7 +2,8 @@ use super::Core;
 use super::customer::load_customer;
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::project::{
-    BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectInput, ProjectRate, ProjectStatus,
+    BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectInput, ProjectOverview, ProjectRate,
+    ProjectStats, ProjectStatus,
 };
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use chrono::NaiveDate;
@@ -326,6 +327,131 @@ impl ProjectService<'_> {
         }
         conn.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
         Ok(())
+    }
+}
+
+fn ratio(value: Decimal, budget: Option<Decimal>) -> Option<Decimal> {
+    budget
+        .filter(|b| *b > Decimal::ZERO)
+        .map(|b| (value / b).round_dp(4).normalize())
+}
+
+fn minutes_to_hours(minutes: u32) -> Decimal {
+    Decimal::from(minutes) / Decimal::from(60)
+}
+
+pub(crate) fn compute_stats(
+    conn: &Connection,
+    p: &Project,
+    today: NaiveDate,
+) -> Result<ProjectStats> {
+    use crate::model::invoice::{InvoiceKind, InvoiceStatus};
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM invoices WHERE project_id = ?1")?
+        .query_map([p.id.to_string()], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut billed_net = Decimal::ZERO;
+    let mut planned_net = Decimal::ZERO;
+    let mut open_gross = Decimal::ZERO;
+    let mut billed_hours = Decimal::ZERO;
+    for id in ids {
+        let inv = super::invoice::load_invoice(conn, parse_uuid(&id)?)?;
+        match inv.status {
+            InvoiceStatus::Draft => planned_net += inv.totals.net_total,
+            InvoiceStatus::Issued | InvoiceStatus::Paid | InvoiceStatus::Cancelled => {
+                billed_net += inv.totals.net_total;
+                billed_hours += inv
+                    .lines
+                    .iter()
+                    .filter(|l| l.unit_code == "HUR")
+                    .map(|l| l.quantity)
+                    .sum::<Decimal>();
+                if inv.status == InvoiceStatus::Issued && inv.kind == InvoiceKind::Invoice {
+                    open_gross += inv.totals.gross_total;
+                }
+            }
+        }
+    }
+
+    let mut open_minutes = 0u32;
+    let mut nonbillable_minutes = 0u32;
+    let mut unbilled = Decimal::ZERO;
+    let mut stmt = conn.prepare(
+        "SELECT minutes, billable, invoice_id IS NULL, article_id FROM time_entries
+         WHERE project_id = ?1 AND running_since IS NULL",
+    )?;
+    let rows = stmt.query_map([p.id.to_string()], |r| {
+        Ok((
+            r.get::<_, u32>(0)?,
+            r.get::<_, bool>(1)?,
+            r.get::<_, bool>(2)?,
+            r.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (minutes, billable, open, article) = row?;
+        if !billable {
+            nonbillable_minutes += minutes;
+        } else if open {
+            open_minutes += minutes;
+            let rate = article
+                .and_then(|a| p.rates.iter().find(|r| r.article_id.to_string() == a))
+                .or_else(|| p.rates.first())
+                .map(|r| r.effective_rate)
+                .unwrap_or_default();
+            unbilled += minutes_to_hours(minutes) * rate;
+        }
+    }
+
+    let effort_hours = billed_hours + minutes_to_hours(open_minutes + nonbillable_minutes);
+    Ok(ProjectStats {
+        project_id: p.id,
+        billed_net,
+        planned_net,
+        open_gross,
+        billed_hours: billed_hours.normalize(),
+        open_minutes,
+        nonbillable_minutes,
+        unbilled_value: (!p.rates.is_empty()).then(|| unbilled.round_dp(2)),
+        amount_ratio: ratio(billed_net, p.budget_amount),
+        hours_ratio: ratio(effort_hours, p.budget_hours),
+        overdue: p.status == ProjectStatus::Active && p.end_date.is_some_and(|e| e < today),
+        weekly: Vec::new(),
+    })
+}
+
+impl ProjectService<'_> {
+    pub fn stats(&self, id: Uuid, today: NaiveDate) -> Result<ProjectStats> {
+        let conn = self.core.conn();
+        let p = load_project(&conn, id)?;
+        compute_stats(&conn, &p, today)
+    }
+
+    pub fn overview(
+        &self,
+        customer_id: Option<Uuid>,
+        include_closed: bool,
+        today: NaiveDate,
+    ) -> Result<Vec<ProjectOverview>> {
+        let projects = self.list(customer_id, include_closed)?;
+        let conn = self.core.conn();
+        let mut out = projects
+            .into_iter()
+            .map(|project| {
+                let stats = compute_stats(&conn, &project, today)?;
+                Ok(ProjectOverview { project, stats })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let usage = |o: &ProjectOverview| o.stats.amount_ratio.max(o.stats.hours_ratio);
+        out.sort_by(|a, b| {
+            usage(b).cmp(&usage(a)).then_with(|| {
+                a.project
+                    .name
+                    .to_lowercase()
+                    .cmp(&b.project.name.to_lowercase())
+            })
+        });
+        Ok(out)
     }
 }
 

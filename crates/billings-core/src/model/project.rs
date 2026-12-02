@@ -130,6 +130,48 @@ impl Default for ProjectInput {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct WeekMinutes {
+    /// Montag der Woche.
+    pub week_start: NaiveDate,
+    pub minutes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectStats {
+    pub project_id: Uuid,
+    #[ts(type = "string")]
+    pub billed_net: Decimal,
+    #[ts(type = "string")]
+    pub planned_net: Decimal,
+    #[ts(type = "string")]
+    pub open_gross: Decimal,
+    #[ts(type = "string")]
+    pub billed_hours: Decimal,
+    pub open_minutes: u32,
+    pub nonbillable_minutes: u32,
+    #[ts(type = "string | null")]
+    pub unbilled_value: Option<Decimal>,
+    #[ts(type = "string | null")]
+    pub amount_ratio: Option<Decimal>,
+    #[ts(type = "string | null")]
+    pub hours_ratio: Option<Decimal>,
+    pub overdue: bool,
+    pub weekly: Vec<WeekMinutes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectOverview {
+    pub project: Project,
+    pub stats: ProjectStats,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct Project {
     pub id: Uuid,
     pub customer_id: Uuid,

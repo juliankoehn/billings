@@ -179,7 +179,7 @@
         </Field>
       {/if}
       <TextField label="Name" bind:value={name} error={err("name")} placeholder="z. B. Website-Relaunch" />
-      <TextField label="Projektnummer (optional)" bind:value={number} description="Steht auf der Rechnung und in der E-Rechnung." />
+      <TextField label="Projektnummer" bind:value={number} placeholder={project ? "" : "automatisch"} description={project ? "Steht auf der Rechnung und in der E-Rechnung." : "Leer lassen: nächste Nummer aus dem Nummernkreis."} />
 
       <div class="wide colors">
         <span class="caption" id={`${id}-color`}>Farbe</span>

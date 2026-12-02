@@ -186,6 +186,31 @@ fn write_rates(conn: &Connection, id: Uuid, input: &ProjectInput) -> Result<()> 
     Ok(())
 }
 
+/// Nächste freie Projektnummer aus dem Nummernkreis; leeres Format = keine Nummer.
+fn next_number(conn: &Connection) -> Result<String> {
+    let mut settings = super::settings::load_settings(conn)?;
+    if settings.project_number_format.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let today = chrono::Local::now().date_naive();
+    let mut n = settings.next_project_number.max(1);
+    let number = loop {
+        let candidate = crate::numbering::format_number(&settings.project_number_format, n, today)?;
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM projects WHERE number = ?1)",
+            [&candidate],
+            |r| r.get(0),
+        )?;
+        n += 1;
+        if !taken {
+            break candidate;
+        }
+    };
+    settings.next_project_number = n;
+    super::settings::save_settings(conn, settings)?;
+    Ok(number)
+}
+
 fn count(conn: &Connection, sql: &str, id: Uuid) -> Result<i64> {
     Ok(conn.query_row(sql, [id.to_string()], |r| r.get(0))?)
 }
@@ -223,7 +248,11 @@ impl ProjectService<'_> {
         } else {
             input.color.clone()
         };
+        let mut input = input;
         let tx = conn.transaction()?;
+        if input.number.trim().is_empty() {
+            input.number = next_number(&tx)?;
+        }
         tx.execute(
             &format!(
                 "INSERT INTO projects ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?15)"

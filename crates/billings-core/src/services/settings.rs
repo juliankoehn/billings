@@ -183,6 +183,20 @@ pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Set
                 "Laufnummer {NNNN} fehlt oder Format ungültig",
             )
         })?;
+        if !settings.project_number_format.trim().is_empty() {
+            validate_pattern(&settings.project_number_format).map_err(|_| {
+                CoreError::invalid(
+                    "projectNumberFormat",
+                    "Laufnummer {NNNN} fehlt oder Format ungültig",
+                )
+            })?;
+        }
+        if settings.next_project_number == 0 {
+            return Err(CoreError::invalid(
+                "nextProjectNumber",
+                "muss mindestens 1 sein",
+            ));
+        }
         if settings.next_customer_number == 0 {
             return Err(CoreError::invalid(
                 "nextCustomerNumber",

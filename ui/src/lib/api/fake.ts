@@ -45,6 +45,8 @@ export function defaultSettings(): Settings {
     logoFile: null,
     customerNumberFormat: "K-{NNNN}",
     nextCustomerNumber: 1,
+    projectNumberFormat: "P-{NNNN}",
+    nextProjectNumber: 1,
     paymentMethods: [],
     zugferd: true,
     design: {
@@ -531,7 +533,12 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async projectsCreate(input) {
       track("projectsCreate", [input])
-      const p = buildProject(id(), input, today)
+      let number = input.number.trim()
+      if (!number && settings.projectNumberFormat.trim()) {
+        number = settings.projectNumberFormat.replace(/\{(N+)\}/, (_, n: string) => String(settings.nextProjectNumber).padStart(n.length, "0"))
+        settings.nextProjectNumber += 1
+      }
+      const p = buildProject(id(), { ...input, number }, today)
       projects.set(p.id, p)
       return structuredClone(p)
     },

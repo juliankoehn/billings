@@ -388,6 +388,10 @@ fn cii_contains_procuring_project() {
         "<ram:SpecifiedProcuringProject><ram:ID>P-7</ram:ID><ram:Name>Website-Relaunch</ram:Name></ram:SpecifiedProcuringProject></ram:ApplicableHeaderTradeAgreement>"
     ));
 
+    // Ohne Projektnummer (Nummernkreis aus) wird der Name zur Projektreferenz.
+    let mut s = t.core.settings().get().unwrap();
+    s.project_number_format = String::new();
+    t.core.settings().save(s).unwrap();
     let q = t
         .core
         .projects()

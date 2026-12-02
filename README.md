@@ -30,6 +30,8 @@ Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist de
 |---|---|
 | 💶 **Geld zuerst** | Offene, überfällige und bezahlte Beträge auf einen Blick. Überfälliges bleibt rot, bis es bezahlt ist. |
 | 🔒 **Gestellt ist gestellt** | Mit „Rechnung stellen“ bekommt sie ihre Nummer, wird als PDF/A-3 archiviert und gesperrt. Korrekturen nur per Storno – GoBD-konform. |
+| 📁 **Projekte mit Budget** | Rechnungen und Zeit je Auftrag bündeln, auch nachträglich zuordnen. Budget in Euro und Stunden, Laufzeit, Leistungen mit eigenem Stundensatz aus dem Produktkatalog. |
+| ⏱️ **Zeit erfassen und abrechnen** | Einträge oder Timer in der Kopfzeile, abrechenbar oder nicht. „Stunden abrechnen“ macht daraus Positionen im gewählten Takt – auf Wunsch mit Stundennachweis als eigener Seite. Keine Stunde wird doppelt abgerechnet. |
 | 🔁 **Monatsrechnung in 3 Klicks** | Duplizieren schiebt den Leistungszeitraum automatisch einen Monat weiter. |
 | 🧾 **Steuer korrekt** | Steuersatz je Position, Rundung je Satz nach EN 16931. Regelbesteuerung, §19-Kleinunternehmer, Reverse Charge und Drittland mit passenden Hinweisen. |
 | 📨 **E-Rechnung inklusive** | Jedes PDF trägt ZUGFeRD (EN 16931) in sich, für Behörden gibt es XRechnung 3.0 – geprüft mit dem offiziellen KoSIT-Validator. |
@@ -114,6 +116,7 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 
 - [x] E-Rechnung: ZUGFeRD (EN 16931) im PDF/A-3 und XRechnung 3.0
 - [x] Rechnungsdesign: Vorlagen, Branding und eigenes Briefpapier
+- [x] Projekte mit Budget, Zeiterfassung und Stundennachweis
 - [ ] E-Rechnungen empfangen und lesen
 - [ ] Mahnwesen, Angebote, Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe

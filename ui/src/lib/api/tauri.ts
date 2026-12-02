@@ -73,5 +73,13 @@ export function createTauriApi(): BillingsApi {
     projectsOverview: (customerId, includeClosed = false) =>
       call("projects_overview", { customerId: customerId ?? null, includeClosed }),
     invoicesSetProject: (id, projectId) => call("invoices_set_project", { id, projectId }),
+    timeList: (projectId) => call("time_list", { projectId }),
+    timeCreate: (input) => call("time_create", { input }),
+    timeUpdate: (id, input) => call("time_update", { id, input }),
+    timeDelete: (id) => call("time_delete", { id }),
+    timeStart: (projectId) => call("time_start", { projectId }),
+    timeStop: () => call("time_stop"),
+    timeRunning: () => call("time_running"),
+    timeBill: (input) => call("time_bill", { input }),
   }
 }

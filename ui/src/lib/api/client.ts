@@ -15,6 +15,10 @@ import type { Project } from "./generated/Project"
 import type { ProjectInput } from "./generated/ProjectInput"
 import type { ProjectOverview } from "./generated/ProjectOverview"
 import type { ProjectStats } from "./generated/ProjectStats"
+import type { BillHoursInput } from "./generated/BillHoursInput"
+import type { RunningTimer } from "./generated/RunningTimer"
+import type { TimeEntry } from "./generated/TimeEntry"
+import type { TimeEntryInput } from "./generated/TimeEntryInput"
 import type { InvoiceDesign } from "./generated/InvoiceDesign"
 import type { LetterheadSlot } from "./generated/LetterheadSlot"
 import type { Settings } from "./generated/Settings"
@@ -68,6 +72,14 @@ export interface BillingsApi {
   projectsStats(id: string): Promise<ProjectStats>
   projectsOverview(customerId?: string, includeClosed?: boolean): Promise<ProjectOverview[]>
   invoicesSetProject(id: string, projectId: string | null): Promise<Invoice>
+  timeList(projectId: string): Promise<TimeEntry[]>
+  timeCreate(input: TimeEntryInput): Promise<TimeEntry>
+  timeUpdate(id: string, input: TimeEntryInput): Promise<TimeEntry>
+  timeDelete(id: string): Promise<void>
+  timeStart(projectId: string): Promise<TimeEntry>
+  timeStop(): Promise<TimeEntry | null>
+  timeRunning(): Promise<RunningTimer | null>
+  timeBill(input: BillHoursInput): Promise<Invoice>
 }
 
 export class ApiError extends Error {

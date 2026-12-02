@@ -1,4 +1,5 @@
 pub mod article;
+pub mod confirmation;
 pub mod customer;
 pub mod design;
 pub mod invoice;

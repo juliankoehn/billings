@@ -167,6 +167,32 @@ pub struct OfferSnapshot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct OrderConfirmationInput {
+    pub date: NaiveDate,
+    #[serde(default)]
+    pub intro_text: String,
+    #[serde(default)]
+    pub closing_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrderConfirmation {
+    pub id: Uuid,
+    pub offer_id: Uuid,
+    pub number: String,
+    pub date: NaiveDate,
+    pub intro_text: String,
+    pub closing_text: String,
+    pub pdf_file: Option<String>,
+    pub pdf_sha256: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct OrderConfirmationSummary {
     pub id: Uuid,
     pub number: String,

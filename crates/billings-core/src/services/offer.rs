@@ -158,6 +158,7 @@ pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Resul
             offer.project_name = Some(super::project::load_project(conn, pid)?.name);
         }
     }
+    offer.confirmations = super::confirmation::summaries(conn, id)?;
     offer.state = derive_state(&offer, today);
     Ok(offer)
 }

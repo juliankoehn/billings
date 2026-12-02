@@ -43,5 +43,12 @@ export async function createSampleApi() {
   await make(wlad.id, "2026-11-01", [line(board, "1")], true, "2026-11-10")
   await make(acme.id, "2026-11-28", [line(dev, "16.5")], true, undefined, relaunch.id)
   await make(wlad.id, "2026-12-01", [line(board, "1")], false)
+  const time = (date: string, minutes: number, note: string, billable = true) =>
+    api.timeCreate({ projectId: relaunch.id, date, minutes, note, articleId: null, billable })
+  await time("2026-11-17", 210, "Wireframes Startseite")
+  await time("2026-11-19", 95, "Abstimmung mit Jana", false)
+  await time("2026-11-24", 300, "Komponenten Header und Navigation")
+  await time("2026-11-26", 140, "Formulare und Validierung")
+  await time("2026-12-01", 75, "Review und Feinschliff")
   return api
 }

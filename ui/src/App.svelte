@@ -8,6 +8,7 @@
   import { restartApp, startAutoUpdate } from "./lib/updater"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
+  import { createTimer, setTimer } from "./lib/timer.svelte"
   import CustomerDetail from "./routes/CustomerDetail.svelte"
   import Customers from "./routes/Customers.svelte"
   import InvoiceEditor from "./routes/InvoiceEditor.svelte"
@@ -26,6 +27,10 @@
   const router = createRouter()
   setRouter(router)
   onDestroy(() => router.destroy())
+  const timer = createTimer(untrack(() => props.api))
+  setTimer(timer)
+  onMount(() => void timer.refresh())
+  onDestroy(() => timer.destroy())
   const update = createUpdateState()
   onMount(() => void startAutoUpdate(untrack(() => props.api), update))
 </script>

@@ -6,6 +6,9 @@
   import AssignInvoicesDialog from "../components/project/AssignInvoicesDialog.svelte"
   import BudgetBar from "../components/project/BudgetBar.svelte"
   import ProjectDialog from "../components/project/ProjectDialog.svelte"
+  import TimeEntries from "../components/project/TimeEntries.svelte"
+  import WeekChart from "../components/project/WeekChart.svelte"
+  import { useTimer } from "../lib/timer.svelte"
   import { toApiError, useApi } from "../lib/api/client"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
   import type { Project } from "../lib/api/generated/Project"
@@ -38,6 +41,11 @@
   }
 
   onMount(reload)
+
+  const timer = useTimer()
+  $effect(() => {
+    if (timer.changes) void reload()
+  })
 
   async function newInvoice() {
     if (!project) return
@@ -106,6 +114,7 @@
         { value: hours.open, tone: "soft", label: "offen" },
         { value: hours.nonbillable, tone: "hatched", label: "nicht abrechenbar" },
       ]} />
+    <WeekChart weeks={stats.weekly} color={project.color} />
   </section>
 
   <MoneyStrip
@@ -127,6 +136,8 @@
 
   <h2 class="section">Rechnungen</h2>
   <InvoiceTable {invoices} {loaded} hideCustomer unassignable label={`Rechnungen von ${project.name}`} empty="Diesem Projekt ist noch keine Rechnung zugeordnet." onchanged={reload} />
+
+  <TimeEntries {project} onchanged={reload} />
 
   <ProjectDialog bind:open={editOpen} {project} onsaved={reload} />
   <AssignInvoicesDialog bind:open={assignOpen} {project} onassigned={reload} />
@@ -179,7 +190,8 @@
   }
   .bars {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
     gap: 2rem;
     margin-bottom: 1.5rem;
   }

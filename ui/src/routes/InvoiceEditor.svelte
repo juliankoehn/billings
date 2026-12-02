@@ -17,6 +17,7 @@
   import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
+  import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { onDestroy, onMount, untrack } from "svelte"
   import PaidDialog from "../components/PaidDialog.svelte"
   import PaymentChoice from "../components/PaymentChoice.svelte"
@@ -224,6 +225,7 @@
     timer = setTimeout(save, 600)
   })
 
+  const hasTimeLines = $derived(lines.some((l) => l.timeEntryIds.length > 0))
   let projects = $state<Project[]>([])
   let projectsFor = ""
   $effect(() => {
@@ -441,7 +443,7 @@
         <div class="row">
           <Field>
             <FieldLabel>Kunde</FieldLabel>
-            <Select bind:value={customerId} disabled={readOnly} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
+            <Select bind:value={customerId} disabled={readOnly || hasTimeLines} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {#each customers as c (c.id)}
@@ -456,7 +458,7 @@
               <Select
                 value={projectId ?? "none"}
                 onValueChange={(v) => (projectId = !v || v === "none" ? null : (v as string))}
-                disabled={readOnly}
+                disabled={readOnly || hasTimeLines}
                 items={[{ value: "none", label: "Kein Projekt" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
@@ -538,13 +540,14 @@
                 </td>
                 <td class="num">
                   <Field invalid={parsed[i]?.quantity === null || errors.for(`lines.${i}.quantity`) ? true : undefined}>
-                    <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} class="narrow" />
+                    <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} readonly={line.timeEntryIds.length > 0} class="narrow" />
+                    {#if line.timeEntryIds.length}<span class="from-time">aus erfasster Zeit</span>{/if}
                     {#if parsed[i]?.quantity === null}<FieldError match>Keine gültige Zahl</FieldError>
                     {:else if errors.for(`lines.${i}.quantity`)}<FieldError match>{errors.for(`lines.${i}.quantity`)}</FieldError>{/if}
                   </Field>
                 </td>
                 <td>
-                  <Select bind:value={line.unitCode} disabled={readOnly} items={settings.units.map((u) => ({ value: u.code, label: u.label }))}>
+                  <Select bind:value={line.unitCode} disabled={readOnly || line.timeEntryIds.length > 0} items={settings.units.map((u) => ({ value: u.code, label: u.label }))}>
                     <SelectTrigger aria-label={`Einheit Position ${n}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {#each settings.units as u (u.code)}<SelectItem value={u.code}>{u.label}</SelectItem>{/each}
@@ -614,6 +617,13 @@
         {#if errors.for("paymentMethods")}<p class="error" role="alert">{errors.for("paymentMethods")}</p>{/if}
 
         <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+        {#if hasTimeLines || timeReport}
+          <div class="switch-row">
+            <Switch bind:checked={timeReport} disabled={readOnly} aria-labelledby="time-report-label"><SwitchThumb /></Switch>
+            <span id="time-report-label">Stundennachweis anhängen</span>
+          </div>
+        {/if}
+        {#if hasTimeLines && !readOnly}<p class="hint">Kunde und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
 
         {#if !readOnly}
           <div class="danger">
@@ -833,5 +843,21 @@
   }
   .danger {
     padding-top: 1rem;
+  }
+  .from-time {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--quiet);
+    white-space: nowrap;
+  }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .hint {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--quiet);
   }
 </style>

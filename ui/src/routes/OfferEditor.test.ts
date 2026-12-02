@@ -121,3 +121,63 @@ test("fake bills positions and reports progress", async () => {
   expect(after.billingMode).toBe("positions")
   await expect(api.offersCreateInvoice(o.id)).rejects.toThrow("Zu diesem Angebot gibt es bereits eine Rechnung")
 })
+
+async function acceptedTwoLines() {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100"), offerItem("Lizenz", "1", "500", { unitCode: "C62" })])
+  await api.offersFinalize(o.id)
+  const accepted = await api.offersAccept(o.id, [])
+  return { api, offer: accepted }
+}
+
+test("bill positions creates a draft with chosen quantities", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  start(`#/offers/${offer.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Positionen abrechnen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Positionen abrechnen" })
+  const konzept = within(dialog).getByRole("textbox", { name: "Jetzt abrechnen Konzept" })
+  expect(konzept).toHaveValue("10")
+  await user.clear(konzept)
+  await user.type(konzept, "4")
+  await user.clear(within(dialog).getByRole("textbox", { name: "Jetzt abrechnen Lizenz" }))
+  await user.click(within(dialog).getByRole("button", { name: "Rechnungsentwurf erstellen" }))
+  await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/invoices\//))
+  const inv = await api.invoicesGet(window.location.hash.split("/")[2])
+  expect(inv.lines).toMatchObject([{ title: "Konzept", quantity: "4", offerLineId: offer.lines[0].id }])
+})
+
+test("over quantity shows a warning", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  start(`#/offers/${offer.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Positionen abrechnen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Positionen abrechnen" })
+  const konzept = within(dialog).getByRole("textbox", { name: "Jetzt abrechnen Konzept" })
+  await user.clear(konzept)
+  await user.type(konzept, "12")
+  expect(within(dialog).getByText("Mehrmenge +2")).toBeInTheDocument()
+})
+
+test("billing section shows progress and numbered invoices", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  const inv = await api.offersBillPositions(offer.id, [{ offerLineId: offer.lines[0].id, quantity: "4" }])
+  const issued = await api.invoicesIssue(inv.id)
+  start(`#/offers/${offer.id}`, api)
+  const section = await screen.findByRole("region", { name: "Abrechnung" })
+  expect(within(section).getByRole("link", { name: `Rechnung ${issued.number}` })).toBeInTheDocument()
+  const table = within(section).getByRole("table", { name: "Abrechnungsstand" })
+  const row = within(table).getByRole("row", { name: /Konzept/ })
+  expect(within(row).getAllByRole("cell").map((c) => c.textContent?.trim())).toEqual(["Konzept", "10", "4", "6"])
+  expect(screen.getByText("teilweise abgerechnet")).toBeInTheDocument()
+})
+
+test("full invoice hides bill positions", async () => {
+  const { api, offer } = await acceptedTwoLines()
+  await api.offersCreateInvoice(offer.id)
+  start(`#/offers/${offer.id}`, api)
+  await screen.findByRole("region", { name: "Abrechnung" })
+  expect(screen.queryByRole("button", { name: "Positionen abrechnen…" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Rechnung erstellen" })).not.toBeInTheDocument()
+  expect(screen.getByRole("link", { name: "Rechnungsentwurf" })).toBeInTheDocument()
+})

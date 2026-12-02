@@ -53,7 +53,8 @@
   }
   .state[data-state="accepted"],
   .state[data-state="billed"],
-  .state[data-state="inBilling"] {
+  .state[data-state="inBilling"],
+  .state[data-state="partiallyBilled"] {
     border-color: var(--ink);
   }
   .state[data-state="expired"],

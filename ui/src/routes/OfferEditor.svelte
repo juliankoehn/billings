@@ -17,12 +17,15 @@
   import PdfPreview from "../components/PdfPreview.svelte"
   import TextField from "../components/TextField.svelte"
   import AcceptDialog from "../components/offer/AcceptDialog.svelte"
+  import BillPositionsDialog from "../components/offer/BillPositionsDialog.svelte"
+  import OfferBilling from "../components/offer/OfferBilling.svelte"
   import ConfirmationDialog from "../components/offer/ConfirmationDialog.svelte"
   import { toApiError, useApi } from "../lib/api/client"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { Offer } from "../lib/api/generated/Offer"
   import type { OfferInput } from "../lib/api/generated/OfferInput"
+  import type { PositionQuantity } from "../lib/api/generated/PositionQuantity"
   import type { Project } from "../lib/api/generated/Project"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
@@ -59,6 +62,7 @@
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
   let previewVersion = $state(0)
   let acceptOpen = $state(false)
+  let billOpen = $state(false)
   let confirmOpen = $state(false)
   let busy = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -234,6 +238,22 @@
     }
   }
 
+  async function billPositions(quantities: PositionQuantity[]) {
+    if (busy) return
+    busy = true
+    errors.clear()
+    try {
+      const inv = await api.offersBillPositions(id, quantities)
+      billOpen = false
+      router.navigate(`#/invoices/${inv.id}`)
+    } catch (e) {
+      errors.take(e)
+      toast(toApiError(e).message)
+    } finally {
+      busy = false
+    }
+  }
+
   async function duplicate() {
     if (busy) return
     busy = true
@@ -314,7 +334,8 @@
         {:else if offer.status === "accepted"}
           {#if canReopenAccepted}<Button onclick={() => run(() => api.offersReopen(id), "Zurück auf offen")}>Zurück auf offen</Button>{/if}
           <Button onclick={() => (confirmOpen = true)}>Auftragsbestätigung…</Button>
-          {#if offer.state === "accepted"}<Button data-variant="solid" disabled={busy} onclick={createInvoice}>Rechnung erstellen</Button>{/if}
+          {#if offer.billingMode !== "full"}<Button disabled={busy} onclick={() => (billOpen = true)}>Positionen abrechnen…</Button>{/if}
+          {#if offer.billingMode === null}<Button data-variant="solid" disabled={busy} onclick={createInvoice}>Rechnung erstellen</Button>{/if}
         {/if}
       {/if}
     </div>
@@ -333,15 +354,8 @@
       </ul>
     </section>
   {/if}
-  {#if offer.invoiceIds.length}
-    <section class="linked" aria-labelledby="invoices-title">
-      <h2 id="invoices-title">Rechnung</h2>
-      <ul>
-        {#each offer.invoiceIds as invoiceId (invoiceId)}
-          <li><a href={`#/invoices/${invoiceId}`}>Rechnung öffnen</a></li>
-        {/each}
-      </ul>
-    </section>
+  {#if offer.invoices.length}
+    <OfferBilling {offer} />
   {/if}
 
   <div class="layout">
@@ -403,6 +417,7 @@
   </div>
 
   <AcceptDialog bind:open={acceptOpen} {offer} onaccept={accept} />
+  <BillPositionsDialog bind:open={billOpen} {offer} {busy} {errors} onbill={billPositions} />
   <ConfirmationDialog bind:open={confirmOpen} introDefault={settings.confirmationIntroText} {busy} onconfirm={confirm} />
 {/if}
 

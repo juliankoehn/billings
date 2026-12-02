@@ -30,7 +30,7 @@
     filter === "all"
       ? offers
       : filter === "billed"
-        ? offers.filter((o) => o.state === "billed" || o.state === "inBilling")
+        ? offers.filter((o) => o.state === "billed" || o.state === "inBilling" || o.state === "partiallyBilled")
         : filter === "open"
           ? offers.filter((o) => o.state === "open" || o.state === "expired")
           : offers.filter((o) => o.state === filter),

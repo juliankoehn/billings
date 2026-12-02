@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ArrowDown, ArrowUp, Trash2 } from "@lucide/svelte"
   import {
     AlertDialog,
     AlertDialogBackdrop,
@@ -13,7 +12,6 @@
   import { DateInput } from "@ui-sdk/svelte/date-input"
   import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
   import { Input } from "@ui-sdk/svelte/input"
-  import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu"
   import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
@@ -25,6 +23,8 @@
   import RLabel from "../components/RLabel.svelte"
   import StatusBadge from "../components/StatusBadge.svelte"
   import TextField from "../components/TextField.svelte"
+  import LineItems from "../components/LineItems.svelte"
+  import type { LineDraft } from "../lib/lineDraft"
   import { toApiError, useApi } from "../lib/api/client"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
@@ -42,17 +42,6 @@
     id: string
   }
 
-  interface LineDraft {
-    key: number
-    articleId: string | null
-    title: string
-    description: string
-    quantity: string
-    unitCode: string
-    unitPrice: string
-    taxRate: string
-    timeEntryIds: string[]
-  }
 
   const { id }: Props = $props()
   const api = useApi()
@@ -125,6 +114,8 @@
     timeReport = inv.timeReport
     lines = inv.lines.map((l) => ({
       key: registerNet(l.net),
+      kind: "item" as const,
+      optional: false,
       articleId: l.articleId,
       title: l.title,
       description: l.description,
@@ -267,31 +258,6 @@
     }
   }
 
-  function addLine() {
-    const rate = settings?.taxRates[0] ?? "19"
-    lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate, timeEntryIds: [] })
-  }
-
-  function addProduct(productId: unknown) {
-    const p = products.find((x) => x.id === productId)
-    if (!p) return
-    lines.push({
-      key: nextKey++,
-      articleId: p.id,
-      title: p.title,
-      description: p.description,
-      quantity: "1",
-      unitCode: p.unitCode,
-      unitPrice: toInput(p.unitPrice),
-      taxRate: p.taxRate,
-      timeEntryIds: [],
-    })
-  }
-
-  function move(index: number, delta: number) {
-    const [line] = lines.splice(index, 1)
-    lines.splice(index + delta, 0, line)
-  }
 
   async function startIssue() {
     clearTimeout(timer)
@@ -547,94 +513,7 @@
 
         <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
 
-        <table class="lines" aria-label="Positionen">
-          <colgroup>
-            <col />
-            <col style="width: 4.5rem" />
-            <col style="width: 7rem" />
-            <col style="width: 6.5rem" />
-            <col style="width: 5.75rem" />
-            <col style="width: 6rem" />
-            <col style="width: 6.25rem" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Bezeichnung</th>
-              <th class="num">Menge</th>
-              <th>Einheit</th>
-              <th class="num">Einzelpreis €</th>
-              <th>USt</th>
-              <th class="num">Gesamt €</th>
-              <th><span class="sr-only">Aktionen</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each lines as line, i (line.key)}
-              {@const n = i + 1}
-              <tr>
-                <td>
-                  <Input aria-label={`Bezeichnung Position ${n}`} bind:value={line.title} disabled={readOnly} />
-                  <Input aria-label={`Beschreibung Position ${n}`} placeholder="Beschreibung (optional)" bind:value={line.description} disabled={readOnly} class="desc" />
-                </td>
-                <td class="num">
-                  <Field invalid={parsed[i]?.quantity === null || errors.for(`lines.${i}.quantity`) ? true : undefined}>
-                    <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} readonly={line.timeEntryIds.length > 0} class="narrow" />
-                    {#if line.timeEntryIds.length}<span class="from-time">aus erfasster Zeit</span>{/if}
-                    {#if parsed[i]?.quantity === null}<FieldError match>Keine gültige Zahl</FieldError>
-                    {:else if errors.for(`lines.${i}.quantity`)}<FieldError match>{errors.for(`lines.${i}.quantity`)}</FieldError>{/if}
-                  </Field>
-                </td>
-                <td>
-                  <Select bind:value={line.unitCode} disabled={readOnly || line.timeEntryIds.length > 0} items={settings.units.map((u) => ({ value: u.code, label: u.label }))}>
-                    <SelectTrigger aria-label={`Einheit Position ${n}`}><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {#each settings.units as u (u.code)}<SelectItem value={u.code}>{u.label}</SelectItem>{/each}
-                    </SelectContent>
-                  </Select>
-                </td>
-                <td class="num">
-                  <Field invalid={parsed[i]?.unitPrice === null || errors.for(`lines.${i}.unitPrice`) ? true : undefined}>
-                    <Input aria-label={`Einzelpreis Position ${n}`} inputmode="decimal" bind:value={line.unitPrice} disabled={readOnly} class="narrow" />
-                    {#if parsed[i]?.unitPrice === null}<FieldError match>{line.unitPrice.trim() === "" ? "Preis fehlt" : "Keine gültige Zahl"}</FieldError>
-                    {:else if errors.for(`lines.${i}.unitPrice`)}<FieldError match>{errors.for(`lines.${i}.unitPrice`)}</FieldError>{/if}
-                  </Field>
-                </td>
-                <td>
-                  <Select bind:value={line.taxRate} disabled={readOnly} items={settings.taxRates.map((r) => ({ value: r, label: `${r} %` }))}>
-                    <SelectTrigger aria-label={`Steuersatz Position ${n}`}><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {#each settings.taxRates as r (r)}<SelectItem value={r}>{r} %</SelectItem>{/each}
-                    </SelectContent>
-                  </Select>
-                </td>
-                <td class="num">{nets[line.key] ? formatMoney(nets[line.key]).replace(/\s?€/, "") : "—"}</td>
-                <td class="row-actions">
-                  {#if !readOnly}
-                    <Button aria-label={`Position ${n} nach oben`} disabled={i === 0} onclick={() => move(i, -1)}><ArrowUp aria-hidden="true" size={16} /></Button>
-                    <Button aria-label={`Position ${n} nach unten`} disabled={i === lines.length - 1} onclick={() => move(i, 1)}><ArrowDown aria-hidden="true" size={16} /></Button>
-                    <Button aria-label={`Position ${n} entfernen`} onclick={() => lines.splice(i, 1)}><Trash2 aria-hidden="true" size={16} /></Button>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-        {#if errors.for("lines")}<p class="error">{errors.for("lines")}</p>{/if}
-        {#if !readOnly}
-          <div class="add-row">
-            <Menu onAction={addProduct}>
-              <MenuTrigger data-variant="solid">Produkt hinzufügen</MenuTrigger>
-              <MenuContent>
-                {#each products as p (p.id)}
-                  <MenuItem value={p.id}>{p.title} · {formatMoney(p.unitPrice)}</MenuItem>
-                {:else}
-                  <MenuItem value="" disabled>Noch keine Produkte angelegt</MenuItem>
-                {/each}
-              </MenuContent>
-            </Menu>
-            <Button onclick={addLine}>Position hinzufügen</Button>
-          </div>
-        {/if}
+        <LineItems bind:lines {settings} {products} {readOnly} {nets} {parsed} {errors} newKey={() => nextKey++} />
 
         <dl class="totals">
           <dt>Nettobetrag</dt>
@@ -761,12 +640,6 @@
     border-top: var(--frame);
     padding-top: 0.75rem;
   }
-  .lines thead th {
-    border-bottom: var(--frame);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-size: 0.7rem;
-  }
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
@@ -803,48 +676,6 @@
     gap: 1rem;
     align-items: end;
   }
-  .lines {
-    width: 100%;
-    border-collapse: collapse;
-    table-layout: fixed;
-  }
-  .lines :global(input),
-  .lines :global([data-slot="select-trigger"]) {
-    width: 100%;
-    box-sizing: border-box;
-    min-width: 0;
-  }
-  .lines th {
-    text-align: start;
-    font-size: 0.8rem;
-    color: var(--ui-muted-foreground);
-    font-weight: 600;
-    padding: 0.3rem;
-  }
-  .lines td {
-    padding: 0.3rem;
-    vertical-align: top;
-    border-bottom: 1px solid var(--ui-border);
-  }
-  .lines .num {
-    text-align: end;
-    font-variant-numeric: tabular-nums;
-  }
-  .lines :global(.narrow) {
-    text-align: end;
-  }
-  .lines :global(.desc) {
-    margin-top: 0.3rem;
-    font-size: 0.85rem;
-  }
-  .row-actions {
-    white-space: nowrap;
-  }
-  .row-actions :global([data-slot="button"]) {
-    width: calc(var(--ui-spacing) * 6.5);
-    height: calc(var(--ui-spacing) * 6.5);
-    padding: 0;
-  }
   .totals {
     display: grid;
     grid-template-columns: 1fr auto;
@@ -868,17 +699,6 @@
   .error {
     color: var(--ui-destructive);
   }
-  .sr-only {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .add-row {
-    display: flex;
-    gap: 0.5rem;
-  }
   .danger {
     padding-top: 1rem;
   }
@@ -891,12 +711,6 @@
   }
   .assign :global([data-slot="field"]) {
     min-width: 16rem;
-  }
-  .from-time {
-    display: block;
-    font-size: 0.72rem;
-    color: var(--quiet);
-    white-space: nowrap;
   }
   .switch-row {
     display: flex;

@@ -7,6 +7,7 @@
   import BudgetBar from "../components/project/BudgetBar.svelte"
   import ProjectDialog from "../components/project/ProjectDialog.svelte"
   import TimeEntries from "../components/project/TimeEntries.svelte"
+  import OfferList from "../components/offer/OfferList.svelte"
   import WeekChart from "../components/project/WeekChart.svelte"
   import { useTimer } from "../lib/timer.svelte"
   import { toApiError, useApi } from "../lib/api/client"
@@ -139,6 +140,8 @@
 
   <TimeEntries {project} onchanged={reload} />
 
+  <div class="offers"><OfferList customerId={project.customerId} projectId={project.id} /></div>
+
   <ProjectDialog bind:open={editOpen} {project} onsaved={reload} />
   <AssignInvoicesDialog bind:open={assignOpen} {project} onassigned={reload} />
 {/if}
@@ -198,6 +201,9 @@
   .note {
     margin: -1rem 0 2rem;
     max-width: 70ch;
+  }
+  .offers {
+    margin-top: 2.5rem;
   }
   .section {
     font-size: 1.15rem;

@@ -1,0 +1,84 @@
+import { render, screen, within } from "@testing-library/svelte"
+import userEvent from "@testing-library/user-event"
+import App from "../App.svelte"
+import { type FakeApi, offerItem, offerWith, seedOffers } from "./offerFixtures"
+
+function start(hash: string, api: FakeApi) {
+  window.location.hash = hash
+  render(App, { props: { api } })
+}
+
+test("editor saves heading text and optional lines", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await api.offersCreateDraft(acme.id)
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await screen.findByRole("heading", { level: 1, name: /Angebotsentwurf/ })
+  await user.click(screen.getByRole("button", { name: "Überschrift" }))
+  await user.type(screen.getByRole("textbox", { name: "Überschrift 1 Text" }), "Phase 1")
+  await user.click(screen.getByRole("button", { name: "Position hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Bezeichnung Position 1" }), "Konzept")
+  await user.type(screen.getByRole("textbox", { name: "Einzelpreis Position 1" }), "800")
+  await user.click(screen.getByRole("checkbox", { name: "Position 1 optional" }))
+  await vi.waitFor(
+    () =>
+      expect(api.calls.offersUpdateDraft?.at(-1)?.[1]).toMatchObject({
+        lines: [{ kind: "heading", title: "Phase 1" }, { kind: "item", title: "Konzept", unitPrice: "800", optional: true }],
+      }),
+    { timeout: 3000 },
+  )
+})
+
+test("finalize assigns a number", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")])
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Angebot abschließen" }))
+  expect(await screen.findByRole("heading", { level: 1, name: /Angebot AN-2026-0001/ })).toBeInTheDocument()
+})
+
+test("accept with optional selection", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Basis", "1", "1000"), offerItem("Extra", "1", "200", { optional: true })])
+  await api.offersFinalize(o.id)
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Angenommen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Angebot angenommen" })
+  await user.click(within(dialog).getByRole("checkbox", { name: /Extra/ }))
+  await user.click(within(dialog).getByRole("button", { name: "Als angenommen markieren" }))
+  await vi.waitFor(() => expect(api.calls.offersAccept?.[0]?.[1]).toHaveLength(1))
+  expect(await screen.findByText("angenommen")).toBeInTheDocument()
+})
+
+test("confirmation creates numbered document", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Basis", "1", "1000")])
+  await api.offersFinalize(o.id)
+  await api.offersAccept(o.id, [])
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Auftragsbestätigung…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Auftragsbestätigung erstellen" })
+  expect(within(dialog).getByRole("textbox", { name: "Einleitungstext" })).toHaveValue(
+    "Vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihren Auftrag zu unserem Angebot {Nummer} vom {Datum}.",
+  )
+  await user.click(within(dialog).getByRole("button", { name: "Auftragsbestätigung erstellen" }))
+  const section = await screen.findByRole("region", { name: "Auftragsbestätigungen" })
+  expect(await within(section).findByText("AB-2026-0001")).toBeInTheDocument()
+})
+
+test("create invoice opens editor with offer lines", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Basis", "2", "500")])
+  await api.offersFinalize(o.id)
+  await api.offersAccept(o.id, [])
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Rechnung erstellen" }))
+  await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/invoices\//))
+  expect(await screen.findByDisplayValue("Basis")).toBeInTheDocument()
+  const inv = await api.invoicesGet(window.location.hash.split("/")[2])
+  expect(inv.offerId).toBe(o.id)
+})

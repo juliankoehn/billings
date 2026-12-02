@@ -59,3 +59,22 @@ test("every control on the project list, project page and project dialog has a n
   await tick()
   expect(named()).toEqual(expect.arrayContaining(["Name", "Abrechnungstakt", "Aus Katalog übernehmen", "Speichern"]))
 })
+
+test("every control on the offer list and offer editor has a name", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
+  const [c] = await api.customersList()
+  const o = await api.offersCreateDraft(c.id)
+
+  window.location.hash = "#/offers"
+  const view = render(App, { props: { api } })
+  await screen.findByRole("table", { name: "Angebote" })
+  await tick()
+  expect(named()).toEqual(expect.arrayContaining(["Neues Angebot", "Angebote filtern"]))
+  view.unmount()
+
+  window.location.hash = `#/offers/${o.id}`
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: /Angebotsentwurf/ })
+  await tick()
+  expect(named()).toEqual(expect.arrayContaining(["Kunde", "Angebotsdatum", "Gültig bis", "Überschrift", "Angebot abschließen"]))
+})

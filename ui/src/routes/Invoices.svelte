@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DocumentsSwitch from "../components/DocumentsSwitch.svelte"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { onMount } from "svelte"
   import InvoiceTable from "../components/InvoiceTable.svelte"
@@ -55,6 +56,7 @@
 />
 
 <div class="toolbar">
+  <DocumentsSwitch current="invoices" />
   <SegmentedControl aria-label="Vorgänge filtern" bind:value={filter as string | null}>
     <SegmentedControlIndicator />
     <SegmentedControlItem value="all">Alle</SegmentedControlItem>

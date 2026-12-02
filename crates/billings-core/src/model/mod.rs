@@ -2,7 +2,9 @@ pub mod article;
 pub mod customer;
 pub mod design;
 pub mod invoice;
+pub mod project;
 pub mod settings;
+pub mod time;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 

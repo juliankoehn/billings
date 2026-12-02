@@ -17,6 +17,7 @@
   import { NumberInput, NumberInputControl, NumberInputGroup } from "@ui-sdk/svelte/number-input"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
+  import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { onDestroy, onMount, untrack } from "svelte"
   import PaidDialog from "../components/PaidDialog.svelte"
   import PaymentChoice from "../components/PaymentChoice.svelte"
@@ -30,6 +31,7 @@
   import type { DraftInput } from "../lib/api/generated/DraftInput"
   import type { Invoice } from "../lib/api/generated/Invoice"
   import type { IssueCheck } from "../lib/api/generated/IssueCheck"
+  import type { Project } from "../lib/api/generated/Project"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
   import { formatDate, formatMoney, parseDecimalDe, todayIso } from "../lib/format"
@@ -49,6 +51,7 @@
     unitCode: string
     unitPrice: string
     taxRate: string
+    timeEntryIds: string[]
   }
 
   const { id }: Props = $props()
@@ -74,6 +77,8 @@
   let closingText = $state("")
   let lines = $state<LineDraft[]>([])
   let paymentMethodIds = $state<string[]>([])
+  let projectId = $state<string | null>(null)
+  let timeReport = $state(false)
   let nextKey = 1
   let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
@@ -116,6 +121,8 @@
     introText = inv.introText
     closingText = inv.closingText
     paymentMethodIds = inv.paymentMethodIds
+    projectId = inv.projectId
+    timeReport = inv.timeReport
     lines = inv.lines.map((l) => ({
       key: registerNet(l.net),
       articleId: l.articleId,
@@ -125,6 +132,7 @@
       unitCode: l.unitCode,
       unitPrice: toInput(l.unitPrice),
       taxRate: l.taxRate,
+      timeEntryIds: l.timeEntryIds,
     }))
   }
 
@@ -173,6 +181,8 @@
       introText,
       closingText,
       paymentMethodIds: [...paymentMethodIds],
+      projectId,
+      timeReport,
       lines: lines.map((l, i) => ({
         articleId: l.articleId,
         title: l.title,
@@ -181,24 +191,42 @@
         unitCode: l.unitCode,
         unitPrice: parsed[i].unitPrice!,
         taxRate: l.taxRate,
+        timeEntryIds: [...l.timeEntryIds],
       })),
     }
   }
 
-  async function save(): Promise<boolean> {
+  // Speichern läuft nacheinander, damit jede Speicherung auf dem Stand der vorigen aufbaut.
+  let queue: Promise<boolean> = Promise.resolve(true)
+  function save(): Promise<boolean> {
+    queue = queue.then(saveNow, saveNow)
+    return queue
+  }
+
+  async function saveNow(): Promise<boolean> {
     const input = buildInput()
     if (!input || !invoice || readOnly) return false
     saveState = "saving"
     dirty = false
     const keys = lines.map((l) => l.key)
     try {
-      invoice = await api.invoicesUpdateDraft(id, input)
+      invoice = await api.invoicesUpdateDraft(id, { ...input, expectedUpdatedAt: invoice.updatedAt })
       nets = Object.fromEntries(keys.map((k, i) => [k, invoice!.lines[i]?.net ?? ""]))
       errors.clear()
       saveState = "saved"
       previewVersion++
       return true
     } catch (e) {
+      const err = toApiError(e)
+      if (err.issueFor("updatedAt")) {
+        load(await api.invoicesGet(id))
+        dirty = false
+        clearTimeout(timer)
+        saveState = "idle"
+        previewVersion++
+        toast("Der Entwurf wurde inzwischen geändert – neu geladen")
+        return false
+      }
       errors.take(e)
       saveState = "error"
       dirty = true
@@ -207,16 +235,41 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds])
+    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)
     timer = setTimeout(save, 600)
   })
 
+  const hasTimeLines = $derived(lines.some((l) => l.timeEntryIds.length > 0))
+  let projects = $state<Project[]>([])
+  let projectsFor = ""
+  $effect(() => {
+    const c = customerId
+    if (!c) return
+    untrack(() => {
+      if (projectsFor && projectsFor !== c) projectId = null
+      projectsFor = c
+      void api.projectsList(c, true).then((list) => {
+        projects = list.filter((p) => p.status === "active" || p.id === projectId)
+      })
+    })
+  })
+
+  async function assignIssued(next: string | null) {
+    try {
+      invoice = await api.invoicesSetProject(id, next)
+      projectId = next
+      toast(next ? "Projekt zugeordnet" : "Zuordnung gelöst")
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
+  }
+
   function addLine() {
     const rate = settings?.taxRates[0] ?? "19"
-    lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate })
+    lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate, timeEntryIds: [] })
   }
 
   function addProduct(productId: unknown) {
@@ -231,6 +284,7 @@
       unitCode: p.unitCode,
       unitPrice: toInput(p.unitPrice),
       taxRate: p.taxRate,
+      timeEntryIds: [],
     })
   }
 
@@ -410,13 +464,39 @@
     </div>
   {/if}
 
+  {#snippet projectField(onchange: (projectId: string | null) => void, locked: boolean)}
+    <Field invalid={errors.for("projectId") ? true : undefined}>
+      <FieldLabel>Projekt</FieldLabel>
+      <Select
+        value={projectId ?? "none"}
+        onValueChange={(v) => onchange(!v || v === "none" ? null : (v as string))}
+        disabled={locked}
+        items={[{ value: "none", label: "Kein Projekt" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+      >
+        <SelectTrigger><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">Kein Projekt</SelectItem>
+          {#each projects as p (p.id)}<SelectItem value={p.id}>{p.name}</SelectItem>{/each}
+        </SelectContent>
+      </Select>
+      <FieldError>{errors.for("projectId")}</FieldError>
+    </Field>
+  {/snippet}
+
+  {#if readOnly && invoice.kind === "invoice" && (projects.length || projectId)}
+    <div class="assign">
+      {@render projectField(assignIssued, hasTimeLines)}
+      <p class="hint">{hasTimeLines ? "Enthält erfasste Zeit – die Zuordnung bleibt beim Projekt." : "Ändert nur die Zuordnung. PDF und E-Rechnung bleiben unverändert."}</p>
+    </div>
+  {/if}
+
   <div class="layout">
     <form class="editor" onsubmit={(e) => e.preventDefault()}>
       <fieldset disabled={readOnly}>
         <div class="row">
           <Field>
             <FieldLabel>Kunde</FieldLabel>
-            <Select bind:value={customerId} disabled={readOnly} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
+            <Select bind:value={customerId} disabled={readOnly || hasTimeLines} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 {#each customers as c (c.id)}
@@ -425,6 +505,9 @@
               </SelectContent>
             </Select>
           </Field>
+          {#if !readOnly && (projects.length || projectId)}
+            {@render projectField((v) => (projectId = v), hasTimeLines)}
+          {/if}
           <Field invalid={errors.for("invoiceDate") ? true : undefined}>
             <FieldLabel>Rechnungsdatum</FieldLabel>
             <DateInput locale="de-DE" bind:value={invoiceDate} disabled={readOnly} />
@@ -495,13 +578,14 @@
                 </td>
                 <td class="num">
                   <Field invalid={parsed[i]?.quantity === null || errors.for(`lines.${i}.quantity`) ? true : undefined}>
-                    <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} class="narrow" />
+                    <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} readonly={line.timeEntryIds.length > 0} class="narrow" />
+                    {#if line.timeEntryIds.length}<span class="from-time">aus erfasster Zeit</span>{/if}
                     {#if parsed[i]?.quantity === null}<FieldError match>Keine gültige Zahl</FieldError>
                     {:else if errors.for(`lines.${i}.quantity`)}<FieldError match>{errors.for(`lines.${i}.quantity`)}</FieldError>{/if}
                   </Field>
                 </td>
                 <td>
-                  <Select bind:value={line.unitCode} disabled={readOnly} items={settings.units.map((u) => ({ value: u.code, label: u.label }))}>
+                  <Select bind:value={line.unitCode} disabled={readOnly || line.timeEntryIds.length > 0} items={settings.units.map((u) => ({ value: u.code, label: u.label }))}>
                     <SelectTrigger aria-label={`Einheit Position ${n}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {#each settings.units as u (u.code)}<SelectItem value={u.code}>{u.label}</SelectItem>{/each}
@@ -571,6 +655,13 @@
         {#if errors.for("paymentMethods")}<p class="error" role="alert">{errors.for("paymentMethods")}</p>{/if}
 
         <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+        {#if hasTimeLines || timeReport}
+          <div class="switch-row">
+            <Switch bind:checked={timeReport} disabled={readOnly} aria-labelledby="time-report-label"><SwitchThumb /></Switch>
+            <span id="time-report-label">Stundennachweis anhängen</span>
+          </div>
+        {/if}
+        {#if hasTimeLines && !readOnly}<p class="hint">Kunde und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
 
         {#if !readOnly}
           <div class="danger">
@@ -790,5 +881,31 @@
   }
   .danger {
     padding-top: 1rem;
+  }
+  .assign {
+    display: flex;
+    align-items: flex-end;
+    gap: 1rem;
+    max-width: 40rem;
+    margin-bottom: 1.25rem;
+  }
+  .assign :global([data-slot="field"]) {
+    min-width: 16rem;
+  }
+  .from-time {
+    display: block;
+    font-size: 0.72rem;
+    color: var(--quiet);
+    white-space: nowrap;
+  }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .hint {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--quiet);
   }
 </style>

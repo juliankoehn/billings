@@ -203,4 +203,99 @@ fn write_zugferd_sample() {
         format!("{out}/zugferd-designed.pdf"),
     )
     .unwrap();
+
+    // Projektreferenz (BT-11) in ZUGFeRD und XRechnung.
+    for (format, leitweg, file) in [
+        (EInvoiceFormat::Zugferd, "", "zugferd-project.pdf"),
+        (
+            EInvoiceFormat::Xrechnung,
+            "04011000-12345-34",
+            "zugferd-xrechnung-project.pdf",
+        ),
+    ] {
+        let mut input = common::customer_input("Stadt Musterhausen");
+        input.e_invoice_format = format;
+        input.email = "rechnung@musterhausen.example".into();
+        input.leitweg_id = leitweg.into();
+        let c = t.core.customers().create(input).unwrap();
+        let p = t
+            .core
+            .projects()
+            .create(billings_core::model::project::ProjectInput {
+                customer_id: c.id,
+                name: "Website-Relaunch".into(),
+                number: "P-7".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let inv = common::draft_with(
+            &t,
+            c.id,
+            Some(p.id),
+            vec![line("Beratung", dec!(4), dec!(180), dec!(19))],
+        );
+        let inv = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+        std::fs::copy(
+            t.dir.path().join(inv.pdf_file.unwrap()),
+            format!("{out}/{file}"),
+        )
+        .unwrap();
+    }
+
+    // Abgerechnete Zeit mit Stundennachweis als zusätzlicher Seite (PDF/A muss gültig bleiben).
+    let c = t
+        .core
+        .customers()
+        .create(common::customer_input("Zeitkunde GmbH"))
+        .unwrap();
+    let p = t
+        .core
+        .projects()
+        .create(billings_core::model::project::ProjectInput {
+            customer_id: c.id,
+            name: "Wartung".into(),
+            billing_increment_minutes: 15,
+            ..Default::default()
+        })
+        .unwrap();
+    let ids: Vec<_> = [(3, 95, "Updates"), (4, 40, "Backup prüfen")]
+        .into_iter()
+        .map(|(day, minutes, note)| {
+            t.core
+                .time()
+                .create(billings_core::model::time::TimeEntryInput {
+                    project_id: p.id,
+                    date: d(2026, 11, day),
+                    minutes,
+                    note: note.into(),
+                    article_id: None,
+                    billable: true,
+                })
+                .unwrap()
+                .id
+        })
+        .collect();
+    let inv = t
+        .core
+        .time()
+        .bill(
+            billings_core::model::time::BillHoursInput {
+                project_id: p.id,
+                entry_ids: ids,
+                grouping: billings_core::model::time::BillGrouping::PerEntry,
+                draft_id: None,
+                title: Some("Wartung".into()),
+                unit_price: Some(dec!(90)),
+                tax_rate: None,
+                time_report: true,
+            },
+            d(2026, 12, 1),
+        )
+        .unwrap();
+    let inv = t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    std::fs::copy(
+        t.dir.path().join(inv.pdf_file.unwrap()),
+        format!("{out}/zugferd-time-report.pdf"),
+    )
+    .unwrap();
 }

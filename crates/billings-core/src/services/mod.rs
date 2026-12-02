@@ -3,7 +3,9 @@ pub mod customer;
 pub mod design;
 pub mod invoice;
 pub mod issue;
+pub mod project;
 pub mod settings;
+pub mod time;
 
 use crate::db;
 use crate::error::Result;
@@ -80,5 +82,13 @@ impl Core {
 impl Core {
     pub fn articles(&self) -> article::ArticleService<'_> {
         article::ArticleService { core: self }
+    }
+
+    pub fn projects(&self) -> project::ProjectService<'_> {
+        project::ProjectService { core: self }
+    }
+
+    pub fn time(&self) -> time::TimeService<'_> {
+        time::TimeService { core: self }
     }
 }

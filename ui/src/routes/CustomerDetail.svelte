@@ -4,6 +4,7 @@
   import CustomerDialog from "../components/CustomerDialog.svelte"
   import InvoiceTable from "../components/InvoiceTable.svelte"
   import MoneyStrip from "../components/MoneyStrip.svelte"
+  import ProjectCards from "../components/project/ProjectCards.svelte"
   import { toApiError, useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
@@ -98,6 +99,8 @@
   />
 
   {#if customer.note}<p class="note"><span class="label-caps">Notiz</span> {customer.note}</p>{/if}
+
+  <ProjectCards customerId={id} />
 
   <h2 class="section">Vorgänge</h2>
   <InvoiceTable {invoices} {loaded} hideCustomer label={`Vorgänge von ${name}`} empty="Für diesen Kunden gibt es noch keine Vorgänge." onchanged={reload} />

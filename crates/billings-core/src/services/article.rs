@@ -98,6 +98,13 @@ impl ArticleService<'_> {
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let conn = self.core.conn();
         load(&conn, id)?;
+        let users = super::project::projects_using_article(&conn, id)?;
+        if !users.is_empty() {
+            return Err(crate::error::CoreError::invalid(
+                "id",
+                format!("Produkt wird in Projekten verwendet: {}", users.join(", ")),
+            ));
+        }
         conn.execute(
             "UPDATE articles SET deleted_at = ?2 WHERE id = ?1",
             params![id.to_string(), ts(now())],

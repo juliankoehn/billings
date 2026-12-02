@@ -4,7 +4,9 @@ use billings_core::model::article::{Article, ArticleInput};
 use billings_core::model::customer::{Customer, CustomerInput};
 use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
+use billings_core::model::project::{Project, ProjectInput, ProjectOverview, ProjectStats};
 use billings_core::model::settings::{NumberSequence, Settings};
+use billings_core::model::time::{BillHoursInput, RunningTimer, TimeEntry, TimeEntryInput};
 use billings_core::services::issue::IssueCheck;
 use chrono::NaiveDate;
 use tauri::State;
@@ -217,6 +219,99 @@ pub async fn articles_update(core: State<'_, Core>, id: Uuid, input: ArticleInpu
 #[tauri::command]
 pub async fn articles_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
     core.articles().delete(id)
+}
+
+#[tauri::command]
+pub async fn projects_list(
+    core: State<'_, Core>,
+    customer_id: Option<Uuid>,
+    include_closed: bool,
+) -> R<Vec<Project>> {
+    core.projects().list(customer_id, include_closed)
+}
+
+#[tauri::command]
+pub async fn projects_get(core: State<'_, Core>, id: Uuid) -> R<Project> {
+    core.projects().get(id)
+}
+
+#[tauri::command]
+pub async fn projects_create(core: State<'_, Core>, input: ProjectInput) -> R<Project> {
+    core.projects().create(input)
+}
+
+#[tauri::command]
+pub async fn projects_update(core: State<'_, Core>, id: Uuid, input: ProjectInput) -> R<Project> {
+    core.projects().update(id, input)
+}
+
+#[tauri::command]
+pub async fn projects_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.projects().delete(id)
+}
+
+#[tauri::command]
+pub async fn projects_stats(core: State<'_, Core>, id: Uuid) -> R<ProjectStats> {
+    core.projects().stats(id, today())
+}
+
+#[tauri::command]
+pub async fn projects_overview(
+    core: State<'_, Core>,
+    customer_id: Option<Uuid>,
+    include_closed: bool,
+) -> R<Vec<ProjectOverview>> {
+    core.projects()
+        .overview(customer_id, include_closed, today())
+}
+
+#[tauri::command]
+pub async fn invoices_set_project(
+    core: State<'_, Core>,
+    id: Uuid,
+    project_id: Option<Uuid>,
+) -> R<Invoice> {
+    core.invoices().set_project(id, project_id)
+}
+
+#[tauri::command]
+pub async fn time_list(core: State<'_, Core>, project_id: Uuid) -> R<Vec<TimeEntry>> {
+    core.time().list(project_id)
+}
+
+#[tauri::command]
+pub async fn time_create(core: State<'_, Core>, input: TimeEntryInput) -> R<TimeEntry> {
+    core.time().create(input)
+}
+
+#[tauri::command]
+pub async fn time_update(core: State<'_, Core>, id: Uuid, input: TimeEntryInput) -> R<TimeEntry> {
+    core.time().update(id, input)
+}
+
+#[tauri::command]
+pub async fn time_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.time().delete(id)
+}
+
+#[tauri::command]
+pub async fn time_start(core: State<'_, Core>, project_id: Uuid) -> R<TimeEntry> {
+    core.time().start(project_id, chrono::Utc::now())
+}
+
+#[tauri::command]
+pub async fn time_stop(core: State<'_, Core>) -> R<Option<TimeEntry>> {
+    core.time().stop(chrono::Utc::now())
+}
+
+#[tauri::command]
+pub async fn time_running(core: State<'_, Core>) -> R<Option<RunningTimer>> {
+    core.time().running()
+}
+
+#[tauri::command]
+pub async fn time_bill(core: State<'_, Core>, input: BillHoursInput) -> R<Invoice> {
+    core.time().bill(input, today())
 }
 
 #[tauri::command]

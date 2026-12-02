@@ -79,6 +79,7 @@
         <TabsTab value="payment">Zahlung</TabsTab>
         <TabsTab value="tax">Steuer</TabsTab>
         <TabsTab value="invoice">Rechnung</TabsTab>
+        <TabsTab value="numbers">Nummernkreise</TabsTab>
         <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
         <TabsTab value="info">Info</TabsTab>
@@ -133,11 +134,36 @@
 
       <TabsPanel value="invoice">
         <div class="grid">
+          <Field class="wide">
+            <label class="switch-row">
+              <Switch bind:checked={settings.zugferd}><SwitchThumb /></Switch>
+              E-Rechnung (ZUGFeRD) in jede Rechnung einbetten
+            </label>
+            <FieldDescription>Das PDF enthält zusätzlich die strukturierte Rechnung nach EN 16931. Buchhaltungsprogramme lesen sie automatisch aus, für Menschen bleibt es ein normales PDF.</FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel>Zahlungsziel in Tagen</FieldLabel>
+            <NumberInput bind:value={settings.defaultPaymentDays} min={0} step={1}>
+              <NumberInputGroup>
+                <NumberInputDecrement aria-label="Zahlungsziel verringern" />
+                <NumberInputControl />
+                <NumberInputIncrement aria-label="Zahlungsziel erhöhen" />
+              </NumberInputGroup>
+            </NumberInput>
+          </Field>
+          <TextField label="Einleitungstext" bind:value={settings.introText} multiline class="wide" />
+          <TextField label="Schlusstext" bind:value={settings.closingText} multiline class="wide" />
+        </div>
+      </TabsPanel>
+
+      <TabsPanel value="numbers">
+        <p class="intro">Platzhalter überall: {"{YYYY}"} Jahr, {"{YY}"} kurzes Jahr, {"{MM}"} Monat, {"{NNNN}"} Laufnummer mit Stellenzahl.</p>
+        <h2 class="group">Rechnungen</h2>
+        <div class="grid">
           <TextField
             label="Nummernformat"
             bind:value={settings.numberFormat}
             error={errors.for("numberFormat")}
-            description={"Platzhalter: {YYYY} Jahr, {YY} kurzes Jahr, {MM} Monat, {NNNN} Laufnummer"}
           />
           <Field invalid={errors.for("nextNumber") ? true : undefined}>
             <FieldLabel>Nächste Laufnummer</FieldLabel>
@@ -154,27 +180,13 @@
           <p class="preview wide">Nächste Nummer: {preview}</p>
           <Field class="wide">
             <label class="switch-row">
-              <Switch bind:checked={settings.zugferd}><SwitchThumb /></Switch>
-              E-Rechnung (ZUGFeRD) in jede Rechnung einbetten
-            </label>
-            <FieldDescription>Das PDF enthält zusätzlich die strukturierte Rechnung nach EN 16931. Buchhaltungsprogramme lesen sie automatisch aus, für Menschen bleibt es ein normales PDF.</FieldDescription>
-          </Field>
-          <Field class="wide">
-            <label class="switch-row">
               <Switch bind:checked={settings.yearlyReset}><SwitchThumb /></Switch>
               Laufnummer jedes Jahr neu bei 1 beginnen
             </label>
           </Field>
-          <Field>
-            <FieldLabel>Zahlungsziel in Tagen</FieldLabel>
-            <NumberInput bind:value={settings.defaultPaymentDays} min={0} step={1}>
-              <NumberInputGroup>
-                <NumberInputDecrement aria-label="Zahlungsziel verringern" />
-                <NumberInputControl />
-                <NumberInputIncrement aria-label="Zahlungsziel erhöhen" />
-              </NumberInputGroup>
-            </NumberInput>
-          </Field>
+        </div>
+        <h2 class="group">Kunden</h2>
+        <div class="grid">
           <TextField
             label="Format Kundennummer"
             bind:value={settings.customerNumberFormat}
@@ -193,8 +205,27 @@
             <FieldDescription>Nächste: {formatNumberPreview(settings.customerNumberFormat, settings.nextCustomerNumber ?? 1)}</FieldDescription>
             {#if errors.for("nextCustomerNumber")}<FieldError match>{errors.for("nextCustomerNumber")}</FieldError>{/if}
           </Field>
-          <TextField label="Einleitungstext" bind:value={settings.introText} multiline class="wide" />
-          <TextField label="Schlusstext" bind:value={settings.closingText} multiline class="wide" />
+        </div>
+        <h2 class="group">Projekte</h2>
+        <div class="grid">
+          <TextField
+            label="Format Projektnummer"
+            bind:value={settings.projectNumberFormat}
+            error={errors.for("projectNumberFormat")}
+            description={"Leer lassen, wenn Projekte keine Nummer bekommen sollen"}
+          />
+          <Field invalid={errors.for("nextProjectNumber") ? true : undefined}>
+            <FieldLabel>Nächste Projektnummer</FieldLabel>
+            <NumberInput bind:value={settings.nextProjectNumber} min={1} step={1}>
+              <NumberInputGroup>
+                <NumberInputDecrement aria-label="Projektnummer verringern" />
+                <NumberInputControl />
+                <NumberInputIncrement aria-label="Projektnummer erhöhen" />
+              </NumberInputGroup>
+            </NumberInput>
+            <FieldDescription>{settings.projectNumberFormat.trim() ? `Nächste: ${formatNumberPreview(settings.projectNumberFormat, settings.nextProjectNumber ?? 1)}` : "Ausgeschaltet"}</FieldDescription>
+            {#if errors.for("nextProjectNumber")}<FieldError match>{errors.for("nextProjectNumber")}</FieldError>{/if}
+          </Field>
         </div>
       </TabsPanel>
 
@@ -250,6 +281,14 @@
   }
   .actions {
     margin-top: 1rem;
+  }
+  .intro {
+    margin: 1rem 0 0;
+    color: var(--ui-muted-foreground);
+  }
+  h2.group {
+    font-size: 1rem;
+    margin: 1.5rem 0 0;
   }
   .about {
     padding-block: 1rem;

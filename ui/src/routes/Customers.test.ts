@@ -52,7 +52,7 @@ test("customer dashboard shows the customer's invoices and money", async () => {
   const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }, { contactName: "Wladimir Petrov" }] })
   const [acme, wlad] = await api.customersList()
   const a = await api.invoicesCreateDraft(acme.id)
-  await api.invoicesUpdateDraft(a.id, { ...a, lines: [{ articleId: null, title: "Beirat", description: "", quantity: "1", unitCode: "LS", unitPrice: "1000", taxRate: "19" }] })
+  await api.invoicesUpdateDraft(a.id, { ...a, lines: [{ articleId: null, title: "Beirat", description: "", quantity: "1", unitCode: "LS", unitPrice: "1000", taxRate: "19", timeEntryIds: [] }] })
   await api.invoicesCreateDraft(wlad.id)
   start("#/customers", api)
   const user = userEvent.setup()

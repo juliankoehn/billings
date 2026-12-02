@@ -44,6 +44,7 @@ pub fn line(title: &str, qty: Decimal, price: Decimal, rate: Decimal) -> LineInp
         unit_code: "HUR".into(),
         unit_price: price,
         tax_rate: rate,
+        time_entry_ids: Vec::new(),
     }
 }
 
@@ -59,5 +60,50 @@ pub fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
         closing_text: inv.closing_text.clone(),
         lines,
         payment_method_ids: inv.payment_method_ids.clone(),
+        project_id: inv.project_id,
+        time_report: inv.time_report,
+        expected_updated_at: None,
     }
+}
+
+/// Core mit vollständigen Firmendaten und Bankverbindung, sodass Rechnungen gestellt werden können.
+pub fn issuable_core() -> TestCore {
+    let t = core();
+    let mut s = t.core.settings().get().unwrap();
+    s.company.name = "Julian Köhn Software".into();
+    s.company.street = "Musterweg 5".into();
+    s.company.postal_code = "50667".into();
+    s.company.city = "Köln".into();
+    s.company.tax_number = "215/5555/1234".into();
+    s.payment_methods = vec![billings_core::model::settings::PaymentMethod {
+        id: uuid::Uuid::now_v7(),
+        kind: billings_core::model::settings::PaymentKind::Bank,
+        label: "Hauptkonto".into(),
+        account_holder: "Julian Köhn".into(),
+        iban: "DE02120300000000202051".into(),
+        bic: String::new(),
+        bank_name: "Testbank".into(),
+        paypal_me: String::new(),
+        show_qr: true,
+        default_on: true,
+    }];
+    t.core.settings().save(s).unwrap();
+    t
+}
+
+/// Entwurf mit den gegebenen Positionen für einen Kunden, optional mit Projekt.
+pub fn draft_with(
+    t: &TestCore,
+    customer_id: uuid::Uuid,
+    project_id: Option<uuid::Uuid>,
+    lines: Vec<LineInput>,
+) -> Invoice {
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(customer_id, d(2026, 12, 1))
+        .unwrap();
+    let mut input = draft_input(&inv, lines);
+    input.project_id = project_id;
+    t.core.invoices().update_draft(inv.id, input).unwrap()
 }

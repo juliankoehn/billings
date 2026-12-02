@@ -1,0 +1,119 @@
+<script lang="ts">
+  import { Button } from "@ui-sdk/svelte/button"
+  import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
+  import { onMount } from "svelte"
+  import MoneyStrip from "../components/MoneyStrip.svelte"
+  import BudgetBar from "../components/project/BudgetBar.svelte"
+  import ProjectDialog from "../components/project/ProjectDialog.svelte"
+  import { useApi } from "../lib/api/client"
+  import type { ProjectOverview } from "../lib/api/generated/ProjectOverview"
+  import { formatDate, formatMoney } from "../lib/format"
+  import { effortHours, formatHours, usage } from "../lib/projects"
+
+  const api = useApi()
+  const id = $props.id()
+  let rows = $state<ProjectOverview[]>([])
+  let loaded = $state(false)
+  let showClosed = $state(false)
+  let dialogOpen = $state(false)
+
+  async function reload() {
+    rows = await api.projectsOverview(undefined, showClosed)
+    loaded = true
+  }
+
+  onMount(reload)
+
+  const active = $derived(rows.filter((r) => r.project.status === "active"))
+  const openMinutes = $derived(active.reduce((s, r) => s + r.stats.openMinutes, 0))
+  const openValue = $derived(active.reduce((s, r) => s + Number(r.stats.unbilledValue ?? 0), 0))
+  const nearLimit = $derived(active.filter((r) => (usage(r.stats) ?? 0) >= 0.8).length)
+</script>
+
+<header class="page-header">
+  <h1>Projekte</h1>
+  <Button data-variant="solid" onclick={() => (dialogOpen = true)}>Neues Projekt</Button>
+</header>
+
+<MoneyStrip
+  label="Projektübersicht"
+  cells={[
+    { label: "Aktive Projekte", value: String(active.length), money: false, hint: "laufen gerade" },
+    { label: "Stunden offen", value: formatHours(openMinutes / 60), money: false, hint: `${formatMoney(String(openValue))} noch nicht abgerechnet` },
+    { label: "Über 80 %", value: String(nearLimit), money: false, alert: nearLimit > 0, hint: "Budget fast aufgebraucht" },
+  ]}
+/>
+
+<div class="filters">
+  <Switch bind:checked={showClosed} onCheckedChange={() => void Promise.resolve().then(reload)} aria-labelledby={`${id}-closed`}><SwitchThumb /></Switch>
+  <span id={`${id}-closed`}>Abgeschlossene zeigen</span>
+</div>
+
+<table class="data" aria-label="Projekte">
+  <thead>
+    <tr><th>Projekt</th><th>Kunde</th><th>Ende</th><th>Budget</th><th>Stunden</th><th class="num">Offen</th></tr>
+  </thead>
+  <tbody>
+    {#each rows as { project: p, stats: s } (p.id)}
+      {@const h = effortHours(s)}
+      <tr data-closed={p.status === "closed" ? "" : undefined}>
+        <td>
+          <span class="dot" style:background={p.color} aria-hidden="true"></span>
+          <a href={`#/projects/${p.id}`}>{p.name}</a>
+          {#if p.number}<span class="muted"> {p.number}</span>{/if}
+          {#if p.status === "closed"}<span class="muted"> · abgeschlossen</span>{/if}
+        </td>
+        <td><a class="plain" href={`#/customers/${p.customerId}`}>{p.customerName}</a></td>
+        <td class:overdue={s.overdue}>{p.endDate ? `${formatDate(p.endDate)}${s.overdue ? " · überschritten" : ""}` : "–"}</td>
+        <td>
+          <BudgetBar label={`Budget ${p.name}`} unit="eur" max={p.budgetAmount ? Number(p.budgetAmount) : null}
+            segments={[{ value: Number(s.billedNet), tone: "solid", label: "abgerechnet" }]} />
+        </td>
+        <td>
+          <BudgetBar label={`Stunden ${p.name}`} unit="hours" max={p.budgetHours ? Number(p.budgetHours) : null}
+            segments={[
+              { value: h.billed, tone: "solid", label: "abgerechnet" },
+              { value: h.open, tone: "soft", label: "offen" },
+              { value: h.nonbillable, tone: "hatched", label: "nicht abrechenbar" },
+            ]} />
+        </td>
+        <td class="num">{formatMoney(s.openGross)}</td>
+      </tr>
+    {:else}
+      {#if loaded}
+        <tr><td colspan="6" class="empty">Noch keine Projekte. Lege mit „Neues Projekt“ dein erstes an.</td></tr>
+      {/if}
+    {/each}
+  </tbody>
+</table>
+
+<ProjectDialog bind:open={dialogOpen} project={null} onsaved={reload} />
+
+<style>
+  .filters {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: -1rem 0 1rem;
+  }
+  .dot {
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.7rem;
+    margin-right: 0.4rem;
+    vertical-align: baseline;
+  }
+  .muted {
+    color: var(--quiet);
+  }
+  .plain {
+    color: inherit;
+  }
+  .overdue {
+    color: var(--alert);
+    font-weight: 600;
+  }
+  tr[data-closed] {
+    opacity: 0.7;
+  }
+</style>

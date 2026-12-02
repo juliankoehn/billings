@@ -86,6 +86,9 @@ pub struct LineInput {
     pub unit_price: Decimal,
     #[ts(type = "string")]
     pub tax_rate: Decimal,
+    /// Zeiteinträge, aus denen die Position stammt; ihre Menge folgt dann den Einträgen.
+    #[serde(default)]
+    pub time_entry_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -107,6 +110,15 @@ pub struct DraftInput {
     pub lines: Vec<LineInput>,
     #[serde(default)]
     pub payment_method_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
+    /// Stundennachweis an die Rechnung hängen.
+    #[serde(default)]
+    pub time_report: bool,
+    /// Stand, auf dem die Eingabe beruht; weicht er ab, wurde der Entwurf inzwischen geändert.
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -127,6 +139,8 @@ pub struct Line {
     pub tax_rate: Decimal,
     #[ts(type = "string")]
     pub net: Decimal,
+    #[serde(default)]
+    pub time_entry_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -165,6 +179,32 @@ pub struct InvoiceSnapshot {
     pub payments: Vec<SnapshotPayment>,
     #[serde(default)]
     pub e_invoice: Option<crate::model::customer::EInvoiceFormat>,
+    /// Beim Stellen zugeordnetes Projekt; nachträgliche Zuordnungen ändern den Snapshot nicht.
+    #[serde(default)]
+    pub project: Option<SnapshotProject>,
+    /// Stundennachweis, beim Stellen eingefroren.
+    #[serde(default)]
+    pub time_report: Option<Vec<SnapshotTimeEntry>>,
+    #[serde(default)]
+    pub billing_increment: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotTimeEntry {
+    pub date: NaiveDate,
+    pub service: String,
+    pub note: String,
+    pub minutes: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotProject {
+    pub name: String,
+    pub number: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -237,6 +277,9 @@ pub struct Invoice {
     pub totals: Totals,
     pub payment_method_ids: Vec<Uuid>,
     pub customer_name: String,
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
+    pub time_report: bool,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,
@@ -264,4 +307,6 @@ pub struct InvoiceSummary {
     pub paid_on: Option<NaiveDate>,
     pub related_id: Option<Uuid>,
     pub related_number: Option<String>,
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
 }

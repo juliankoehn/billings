@@ -5,7 +5,11 @@ import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
 import type { Invoice } from "./generated/Invoice"
 import type { NumberSequence } from "./generated/NumberSequence"
+import type { Project } from "./generated/Project"
+import type { ProjectInput } from "./generated/ProjectInput"
+import type { ProjectStats } from "./generated/ProjectStats"
 import type { Settings } from "./generated/Settings"
+import type { TimeEntry } from "./generated/TimeEntry"
 import type { Totals } from "./generated/Totals"
 
 // In-memory stand-in for the Rust core, for UI tests only.
@@ -41,6 +45,8 @@ export function defaultSettings(): Settings {
     logoFile: null,
     customerNumberFormat: "K-{NNNN}",
     nextCustomerNumber: 1,
+    projectNumberFormat: "P-{NNNN}",
+    nextProjectNumber: 1,
     paymentMethods: [],
     zugferd: true,
     design: {
@@ -101,6 +107,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const customers = new Map<string, Customer>()
   const invoices = new Map<string, Invoice>()
   const articles = new Map<string, Article>()
+  const projects = new Map<string, Project>()
+  const entries = new Map<string, TimeEntry>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
   let idCounter = 0
@@ -142,8 +150,102 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     inv.lines = inv.lines.map((l, i) => ({ ...l, net: t.lineNets[i] }))
     inv.customerName = c.companyName || c.contactName
     inv.dueDate = addDays(inv.invoiceDate, inv.paymentDays)
+    inv.projectName = inv.projectId ? (projects.get(inv.projectId)?.name ?? null) : null
     return structuredClone(inv)
   }
+
+  const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
+
+  const buildProject = (projectId: string, input: ProjectInput, createdAt: string): Project => {
+    const c = customers.get(input.customerId)
+    if (!c) throw notFound()
+    if (!input.name.trim())
+      throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "name", message: "Name fehlt" }] })
+    return {
+      ...input,
+      id: projectId,
+      name: input.name.trim(),
+      color: input.color || "#1e4078",
+      customerName: c.companyName || c.contactName,
+      rates: input.rates.map((r) => {
+        const a = articles.get(r.articleId)!
+        return {
+          articleId: r.articleId, title: a.title, catalogPrice: a.unitPrice, hourlyRate: r.hourlyRate,
+          effectiveRate: r.hourlyRate ?? a.unitPrice, taxRate: a.taxRate,
+        }
+      }),
+      createdAt, updatedAt: today,
+    }
+  }
+
+  // Testdouble: vereinfachte Kennzahlen; die echte Rechnung liegt in billings-core.
+  const mineEntries = (projectId: string) => [...entries.values()].filter((e) => e.projectId === projectId)
+  const openOf = (p: Project) => mineEntries(p.id).filter((e) => e.billable && !e.invoiceId && !e.runningSince)
+  const rateOf = (p: Project, articleId: string | null) => p.rates.find((r) => r.articleId === articleId) ?? p.rates[0]
+  const weeklyOf = (projectId: string) => {
+    const d = new Date(`${today}T00:00:00Z`)
+    d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) - 77)
+    return Array.from({ length: 12 }, (_, i) => {
+      const start = addDays(d.toISOString().slice(0, 10), i * 7)
+      const end = addDays(start, 7)
+      const minutes = mineEntries(projectId).filter((e) => !e.runningSince && e.date >= start && e.date < end).reduce((s, e) => s + e.minutes, 0)
+      return { weekStart: start, minutes }
+    })
+  }
+  const billedHours = (minutes: number[], increment: number) =>
+    String(Math.round((minutes.reduce((s, m) => s + Math.ceil(m / increment) * increment, 0) / 60) * 100) / 100)
+  const bindEntries = (inv: Invoice) => {
+    const ids = new Set(inv.lines.flatMap((l) => l.timeEntryIds))
+    for (const e of entries.values()) {
+      if (e.invoiceId === inv.id && !ids.has(e.id)) e.invoiceId = null
+      if (ids.has(e.id)) e.invoiceId = inv.id
+    }
+  }
+  const entryError = (message: string, field = "id") => new ApiError({ code: "validation", message, issues: [{ field, message }] })
+  const editable = (entryId: string) => {
+    const e = entries.get(entryId)
+    if (!e) throw notFound()
+    if (e.invoiceId) throw entryError("Zeit ist abgerechnet – erst die Position aus der Rechnung entfernen")
+    if (e.runningSince) throw entryError("Timer läuft noch – erst stoppen")
+    return e
+  }
+  const withInvoice = (e: TimeEntry): TimeEntry => ({ ...structuredClone(e), invoiceNumber: e.invoiceId ? (invoices.get(e.invoiceId)?.number ?? null) : null })
+  const stopTimer = () => {
+    const e = [...entries.values()].find((x) => x.runningSince)
+    if (!e) return null
+    e.minutes = Math.min(1440, Math.max(1, Math.round((Date.now() - Date.parse(e.runningSince!)) / 60000)))
+    e.runningSince = null
+    return e
+  }
+
+  const statsFor = (p: Project): ProjectStats => {
+    const mine = [...invoices.values()].filter((i) => i.projectId === p.id).map(refresh)
+    const billed = mine.filter((i) => i.status !== "draft")
+    const billedNet = billed.reduce((s, i) => s + Number(i.totals.netTotal), 0)
+    const billedHours = billed.flatMap((i) => i.lines).filter((l) => l.unitCode === "HUR").reduce((s, l) => s + Number(l.quantity), 0)
+    const ratio = (v: number, b: string | null) => (b && Number(b) > 0 ? String(Math.round((v / Number(b)) * 10000) / 10000) : null)
+    return {
+      projectId: p.id,
+      billedNet: fix(billedNet),
+      plannedNet: fix(mine.filter((i) => i.status === "draft").reduce((s, i) => s + Number(i.totals.netTotal), 0)),
+      openGross: fix(billed.filter((i) => i.status === "issued" && i.kind === "invoice").reduce((s, i) => s + Number(i.totals.grossTotal), 0)),
+      billedHours: String(billedHours),
+      openMinutes: openOf(p).reduce((s, e) => s + e.minutes, 0),
+      nonbillableMinutes: mineEntries(p.id).filter((e) => !e.billable && !e.runningSince).reduce((s, e) => s + e.minutes, 0),
+      unbilledValue: p.rates.length
+        ? fix(openOf(p).reduce((s, e) => s + (e.minutes / 60) * Number(rateOf(p, e.articleId)?.effectiveRate ?? 0), 0))
+        : null,
+      amountRatio: ratio(billedNet, p.budgetAmount),
+      hoursRatio: ratio(billedHours, p.budgetHours),
+      overdue: p.status === "active" && !!p.endDate && p.endDate < today,
+      weekly: weeklyOf(p.id),
+    }
+  }
+
+  const listProjects = (customerId?: string, includeClosed = false) =>
+    [...projects.values()]
+      .filter((p) => (!customerId || p.customerId === customerId) && (includeClosed || p.status === "active"))
+      .sort((a, b) => a.name.localeCompare(b.name))
 
   const get = (invoiceId: string) => {
     const inv = invoices.get(invoiceId)
@@ -276,6 +378,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
           relatedNumber: invoices.get(i.cancelledById ?? i.cancelsId ?? "")?.number ?? null,
           id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
           invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
+          projectId: i.projectId, projectName: i.projectName,
         }))
     },
     async invoicesGet(invoiceId) {
@@ -291,7 +394,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
         customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, xmlFile: null, issuedAt: null, paidOn: null,
-        createdAt: today, updatedAt: today,
+        createdAt: today, updatedAt: today, projectId: null, projectName: null, timeReport: false,
       }
       invoices.set(inv.id, inv)
       return refresh(inv)
@@ -299,18 +402,25 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesUpdateDraft(invoiceId, input: DraftInput) {
       track("invoicesUpdateDraft", [invoiceId, input])
       const inv = draft(invoiceId)
+      if (input.expectedUpdatedAt && input.expectedUpdatedAt !== inv.updatedAt) {
+        const message = "Der Entwurf wurde inzwischen geändert – bitte neu laden"
+        throw new ApiError({ code: "validation", message, issues: [{ field: "updatedAt", message }] })
+      }
       const scale = (v: string) => (v.split(".")[1] ?? "").replace(/0+$/, "").length
       const issues = input.lines.flatMap((l, i) => [
         ...(scale(l.quantity) > 3 ? [{ field: `lines.${i}.quantity`, message: "höchstens 3 Nachkommastellen" }] : []),
         ...(scale(l.unitPrice) > 4 ? [{ field: `lines.${i}.unitPrice`, message: "höchstens 4 Nachkommastellen" }] : []),
       ])
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
-      Object.assign(inv, { ...input, lines: input.lines.map((l, i) => ({ ...l, id: id(), position: i + 1, net: "0" })) })
+      const { expectedUpdatedAt: _, ...rest } = input
+      Object.assign(inv, { ...rest, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], id: id(), position: i + 1, net: "0" })) })
+      bindEntries(inv)
       return refresh(inv)
     },
     async invoicesDeleteDraft(invoiceId) {
       draft(invoiceId)
       invoices.delete(invoiceId)
+      for (const e of entries.values()) if (e.invoiceId === invoiceId) e.invoiceId = null
     },
     async invoicesDuplicate(invoiceId) {
       const src = refresh(get(invoiceId))
@@ -417,6 +527,143 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async articlesDelete(articleId) {
       articles.delete(articleId)
+    },
+    async projectsList(customerId, includeClosed) {
+      return structuredClone(listProjects(customerId, includeClosed))
+    },
+    async projectsGet(projectId) {
+      const p = projects.get(projectId)
+      if (!p) throw notFound()
+      return structuredClone(p)
+    },
+    async projectsCreate(input) {
+      track("projectsCreate", [input])
+      let number = input.number.trim()
+      if (!number && settings.projectNumberFormat.trim()) {
+        number = settings.projectNumberFormat.replace(/\{(N+)\}/, (_, n: string) => String(settings.nextProjectNumber).padStart(n.length, "0"))
+        settings.nextProjectNumber += 1
+      }
+      const p = buildProject(id(), { ...input, number }, today)
+      projects.set(p.id, p)
+      return structuredClone(p)
+    },
+    async projectsUpdate(projectId, input) {
+      track("projectsUpdate", [projectId, input])
+      const current = projects.get(projectId)
+      if (!current) throw notFound()
+      const p = buildProject(projectId, { ...input, color: input.color || current.color }, current.createdAt)
+      projects.set(projectId, p)
+      return structuredClone(p)
+    },
+    async projectsDelete(projectId) {
+      projects.delete(projectId)
+    },
+    async projectsStats(projectId) {
+      const p = projects.get(projectId)
+      if (!p) throw notFound()
+      return statsFor(p)
+    },
+    async projectsOverview(customerId, includeClosed) {
+      const usage = (s: ProjectStats) => Math.max(Number(s.amountRatio ?? -1), Number(s.hoursRatio ?? -1))
+      return listProjects(customerId, includeClosed)
+        .map((project) => ({ project: structuredClone(project), stats: statsFor(project) }))
+        .sort((a, b) => usage(b.stats) - usage(a.stats))
+    },
+    async timeList(projectId) {
+      return mineEntries(projectId).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)).map(withInvoice)
+    },
+    async timeCreate(input) {
+      track("timeCreate", [input])
+      const p = projects.get(input.projectId)
+      if (!p) throw notFound()
+      if (input.minutes < 1 || input.minutes > 1440) throw entryError("Dauer zwischen 1 Minute und 24 Stunden", "minutes")
+      const articleId = input.articleId ?? p.rates[0]?.articleId ?? null
+      const e: TimeEntry = {
+        id: id(), projectId: p.id, date: input.date, minutes: input.minutes, note: input.note.trim(), user: "",
+        runningSince: null, invoiceId: null, invoiceNumber: null, articleId,
+        serviceTitle: p.rates.find((r) => r.articleId === articleId)?.title ?? null,
+        billable: input.billable && p.billable, createdAt: new Date(Date.now() + idCounter).toISOString(), updatedAt: today,
+      }
+      entries.set(e.id, e)
+      return withInvoice(e)
+    },
+    async timeUpdate(entryId, input) {
+      const e = editable(entryId)
+      Object.assign(e, { date: input.date, minutes: input.minutes, note: input.note.trim(), billable: input.billable, articleId: input.articleId ?? e.articleId })
+      return withInvoice(e)
+    },
+    async timeDelete(entryId) {
+      editable(entryId)
+      entries.delete(entryId)
+    },
+    async timeStart(projectId) {
+      track("timeStart", [projectId])
+      const p = projects.get(projectId)
+      if (!p) throw notFound()
+      stopTimer()
+      const e: TimeEntry = {
+        id: id(), projectId, date: today, minutes: 0, note: "", user: "", runningSince: new Date().toISOString(),
+        invoiceId: null, invoiceNumber: null, articleId: p.rates[0]?.articleId ?? null, serviceTitle: p.rates[0]?.title ?? null,
+        billable: p.billable, createdAt: new Date().toISOString(), updatedAt: today,
+      }
+      entries.set(e.id, e)
+      return withInvoice(e)
+    },
+    async timeStop() {
+      track("timeStop", [])
+      const e = stopTimer()
+      return e ? withInvoice(e) : null
+    },
+    async timeRunning() {
+      const e = [...entries.values()].find((x) => x.runningSince)
+      if (!e) return null
+      const p = projects.get(e.projectId)!
+      return { entry: withInvoice(e), projectName: p.name, projectColor: p.color }
+    },
+    async timeBill(input) {
+      track("timeBill", [input])
+      // Testdouble: Gruppierung je Leistung und Gruppierung wie billings-core, ohne alle Prüfungen.
+      const p = projects.get(input.projectId)
+      if (!p) throw notFound()
+      const chosen = input.entryIds.map((x) => entries.get(x)!).sort((a, b) => a.date.localeCompare(b.date))
+      if (chosen.some((e) => e.invoiceId)) throw entryError("Zeit ist bereits abgerechnet", "entryIds")
+      if (!p.rates.length && !input.unitPrice) throw entryError("Stundensatz fehlt", "unitPrice")
+      const describe = (e: TimeEntry) => `${e.date.split("-").reverse().join(".")}${e.note ? ` – ${e.note}` : ""}`
+      const services = new Map<string | null, TimeEntry[]>()
+      for (const e of chosen) {
+        const key = p.rates.length ? (e.articleId ?? p.rates[0].articleId) : null
+        services.set(key, [...(services.get(key) ?? []), e])
+      }
+      const lines = [...services].flatMap(([service, list]) => {
+        const rate = p.rates.find((r) => r.articleId === service)
+        const groups: [TimeEntry[], string][] =
+          input.grouping === "single" ? [[list, list.map(describe).join("\n")]]
+          : input.grouping === "perDay" ? [...new Set(list.map((e) => e.date))].map((d) => [list.filter((e) => e.date === d), d.split("-").reverse().join(".")])
+          : list.map((e) => [[e], describe(e)])
+        return groups.map(([g, description]) => ({
+          articleId: service, title: rate?.title ?? input.title ?? "Stunden", description,
+          quantity: billedHours(g.map((e) => e.minutes), p.billingIncrementMinutes), unitCode: "HUR",
+          unitPrice: rate?.effectiveRate ?? input.unitPrice!, taxRate: rate?.taxRate ?? input.taxRate ?? settings.taxRates[0],
+          timeEntryIds: g.map((e) => e.id),
+        }))
+      })
+      const draft = input.draftId ? get(input.draftId) : get((await api.invoicesCreateDraft(p.customerId)).id)
+      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds }))
+      return api.invoicesUpdateDraft(draft.id, {
+        customerId: draft.customerId, invoiceDate: draft.invoiceDate, serviceTime: draft.serviceTime, paymentDays: draft.paymentDays,
+        buyerReference: draft.buyerReference, orderReference: draft.orderReference, introText: draft.introText, closingText: draft.closingText,
+        paymentMethodIds: draft.paymentMethodIds, projectId: p.id, timeReport: draft.timeReport || input.timeReport,
+        lines: [...existing, ...lines],
+      })
+    },
+    async invoicesSetProject(invoiceId, projectId) {
+      track("invoicesSetProject", [invoiceId, projectId])
+      const inv = get(invoiceId)
+      for (const target of [inv.id, inv.cancelsId, inv.cancelledById]) {
+        const t = target ? invoices.get(target) : undefined
+        if (t) t.projectId = projectId
+      }
+      return refresh(inv)
     },
   }
   return Object.assign(api, { calls })

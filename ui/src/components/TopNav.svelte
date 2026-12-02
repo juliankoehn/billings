@@ -2,11 +2,13 @@
   import { isDesktop, isMac } from "../lib/desktop"
   import { useRouter } from "../lib/router.svelte"
   import NewInvoiceDialog from "./NewInvoiceDialog.svelte"
+  import TimerBadge from "./TimerBadge.svelte"
   import WindowControls from "./WindowControls.svelte"
 
   const router = useRouter()
   const items = [
     { href: "#/invoices", label: "Vorgänge", match: ["invoices", "invoice"] },
+    { href: "#/projects", label: "Projekte", match: ["projects", "project"] },
     { href: "#/customers", label: "Kunden", match: ["customers", "customer", "customerNew"] },
     { href: "#/products", label: "Produkte", match: ["products"] },
     { href: "#/settings", label: "Einstellungen", match: ["settings"] },
@@ -20,7 +22,7 @@
       <a href={item.href} aria-current={item.match.includes(router.route.name) ? "page" : undefined}>{item.label}</a>
     {/each}
   </nav>
-  <div class="cta" data-tauri-drag-region><NewInvoiceDialog /></div>
+  <div class="cta" data-tauri-drag-region><TimerBadge /><NewInvoiceDialog /></div>
   {#if isDesktop && !isMac}<WindowControls />{/if}
 </header>
 
@@ -93,6 +95,7 @@
     justify-content: flex-end;
     display: flex;
     align-items: center;
+    gap: 0.75rem;
   }
   .cta :global(.new-invoice) {
     background: var(--ink);

@@ -134,6 +134,77 @@ pub struct RenderData {
     payment_text: String,
     payments: Vec<RenderPayment>,
     footer: [Vec<String>; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time_report: Option<RenderTimeReport>,
+}
+
+#[derive(Serialize)]
+pub struct RenderTimeReport {
+    title: String,
+    subtitle: String,
+    show_service: bool,
+    rows: Vec<[String; 4]>,
+    groups: Vec<[String; 2]>,
+    total: String,
+    note: Option<String>,
+}
+
+fn fmt_duration(minutes: u32) -> String {
+    format!("{}:{:02}", minutes / 60, minutes % 60)
+}
+
+fn render_time_report(s: &InvoiceSnapshot, number: &str) -> Option<RenderTimeReport> {
+    let entries = s.time_report.as_ref().filter(|e| !e.is_empty())?;
+    let mut groups: Vec<(String, u32)> = Vec::new();
+    for e in entries {
+        match groups.iter_mut().find(|(k, _)| *k == e.service) {
+            Some((_, m)) => *m += e.minutes,
+            None => groups.push((e.service.clone(), e.minutes)),
+        }
+    }
+    let total: u32 = entries.iter().map(|e| e.minutes).sum();
+    let subtitle = match &s.project {
+        Some(p) => format!("{} {}", p.number, p.name).trim().to_string(),
+        None => String::new(),
+    };
+    Some(RenderTimeReport {
+        title: format!("Stundennachweis zu Rechnung {number}"),
+        subtitle,
+        show_service: entries.iter().any(|e| !e.service.is_empty()),
+        rows: entries
+            .iter()
+            .map(|e| {
+                [
+                    fmt_date(e.date),
+                    e.service.clone(),
+                    e.note.clone(),
+                    fmt_duration(e.minutes),
+                ]
+            })
+            .collect(),
+        groups: if groups.len() > 1 {
+            groups
+                .into_iter()
+                .map(|(k, m)| {
+                    [
+                        if k.is_empty() {
+                            "Ohne Leistung".into()
+                        } else {
+                            k
+                        },
+                        fmt_duration(m),
+                    ]
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
+        total: fmt_duration(total),
+        note: s
+            .billing_increment
+            .filter(|i| *i > 1)
+            .map(|i| format!("Abgerechnet im Takt von {i} Minuten je Eintrag.")),
+    })
 }
 
 fn non_empty(v: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -205,6 +276,10 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     }
     if !s.order_reference.is_empty() {
         info.push(["Bestellnr.".into(), s.order_reference.clone()]);
+    }
+    if let Some(p) = &s.project {
+        let label = format!("{} {}", p.number, p.name).trim().to_string();
+        info.push(["Projekt".into(), label]);
     }
     if !buyer.vat_id.is_empty() {
         info.push(["Ihre USt-IdNr.".into(), buyer.vat_id.clone()]);
@@ -286,6 +361,7 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         footer_bank(s),
     ];
 
+    let time_report = render_time_report(s, &number);
     RenderData {
         draft,
         title,
@@ -310,6 +386,7 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         payment_text,
         payments: render_payments(s),
         footer,
+        time_report,
     }
 }
 

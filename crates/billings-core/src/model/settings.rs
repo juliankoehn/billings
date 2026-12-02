@@ -134,6 +134,9 @@ pub struct Settings {
     pub logo_file: Option<String>,
     pub customer_number_format: String,
     pub next_customer_number: u32,
+    /// Leer = Projekte bekommen keine automatische Nummer.
+    pub project_number_format: String,
+    pub next_project_number: u32,
     pub payment_methods: Vec<PaymentMethod>,
     pub zugferd: bool,
     pub design: crate::model::design::InvoiceDesign,
@@ -166,6 +169,8 @@ impl Default for Settings {
             logo_file: None,
             customer_number_format: "K-{NNNN}".into(),
             next_customer_number: 1,
+            project_number_format: "P-{NNNN}".into(),
+            next_project_number: 1,
             payment_methods: Vec::new(),
             zugferd: true,
             design: Default::default(),

@@ -8,11 +8,14 @@
   import { restartApp, startAutoUpdate } from "./lib/updater"
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
+  import { createTimer, setTimer } from "./lib/timer.svelte"
   import CustomerDetail from "./routes/CustomerDetail.svelte"
   import Customers from "./routes/Customers.svelte"
   import InvoiceEditor from "./routes/InvoiceEditor.svelte"
   import Invoices from "./routes/Invoices.svelte"
   import Products from "./routes/Products.svelte"
+  import ProjectDetail from "./routes/ProjectDetail.svelte"
+  import Projects from "./routes/Projects.svelte"
   import Settings from "./routes/Settings.svelte"
 
   interface Props {
@@ -24,6 +27,10 @@
   const router = createRouter()
   setRouter(router)
   onDestroy(() => router.destroy())
+  const timer = createTimer(untrack(() => props.api))
+  setTimer(timer)
+  onMount(() => void timer.refresh())
+  onDestroy(() => timer.destroy())
   const update = createUpdateState()
   onMount(() => void startAutoUpdate(untrack(() => props.api), update))
 </script>
@@ -43,6 +50,10 @@
       {#key router.route.id}<CustomerDetail id={router.route.id} />{/key}
     {:else if router.route.name === "products"}
       <Products />
+    {:else if router.route.name === "projects"}
+      <Projects />
+    {:else if router.route.name === "project"}
+      {#key router.route.id}<ProjectDetail id={router.route.id} />{/key}
     {:else if router.route.name === "settings"}
       <Settings />
     {/if}

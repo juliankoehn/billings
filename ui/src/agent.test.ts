@@ -32,3 +32,30 @@ test("every control on settings, customers and the editor has a name", async () 
   await tick()
   expect(named()).toEqual(expect.arrayContaining(["Kunde", "Rechnungsdatum", "Rechnung stellen"]))
 })
+
+test("every control on the project list, project page and project dialog has a name", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
+  const [c] = await api.customersList()
+  const p = await api.projectsCreate({
+    customerId: c.id, name: "Relaunch", number: "", status: "active", notes: "", budgetAmount: "1000", budgetHours: "10",
+    billingIncrementMinutes: 1, billable: true, startDate: null, endDate: null, color: "", includeTimeReport: true, rates: [],
+  })
+
+  window.location.hash = "#/projects"
+  const view = render(App, { props: { api } })
+  await screen.findByRole("table", { name: "Projekte" })
+  await tick()
+  expect(named()).toEqual(expect.arrayContaining(["Neues Projekt", "Abgeschlossene zeigen", "Budget Relaunch"]))
+  view.unmount()
+
+  window.location.hash = `#/projects/${p.id}`
+  render(App, { props: { api } })
+  await screen.findByRole("heading", { level: 1, name: "Relaunch" })
+  await tick()
+  expect(named()).toEqual(expect.arrayContaining(["Bearbeiten", "Rechnungen zuordnen", "Abschließen"]))
+  const result = await agent.act({ steps: [{ ref: "Bearbeiten", action: "click" }] })
+  expect(result.ok, result.error?.message).toBe(true)
+  await screen.findByRole("dialog", { name: "Projekt bearbeiten" })
+  await tick()
+  expect(named()).toEqual(expect.arrayContaining(["Name", "Abrechnungstakt", "Aus Katalog übernehmen", "Speichern"]))
+})

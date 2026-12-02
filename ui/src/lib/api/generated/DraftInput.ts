@@ -2,4 +2,12 @@
 import type { LineInput } from "./LineInput";
 import type { ServiceTime } from "./ServiceTime";
 
-export type DraftInput = { customerId: string, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<LineInput>, paymentMethodIds: Array<string>, };
+export type DraftInput = { customerId: string, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<LineInput>, paymentMethodIds: Array<string>, projectId: string | null, 
+/**
+ * Stundennachweis an die Rechnung hängen.
+ */
+timeReport: boolean, 
+/**
+ * Stand, auf dem die Eingabe beruht; weicht er ab, wurde der Entwurf inzwischen geändert.
+ */
+expectedUpdatedAt?: string, };

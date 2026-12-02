@@ -209,6 +209,12 @@ impl CustomerService<'_> {
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let conn = self.core.conn();
         load_customer(&conn, id)?;
+        if super::project::customer_has_projects(&conn, id)? {
+            return Err(crate::error::CoreError::invalid(
+                "id",
+                "Kunde hat laufende Projekte – erst abschließen",
+            ));
+        }
         conn.execute(
             "UPDATE customers SET deleted_at = ?2 WHERE id = ?1",
             params![id.to_string(), ts(now())],

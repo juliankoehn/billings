@@ -7,6 +7,8 @@ export type Route =
   | { name: "customer"; id: string }
   | { name: "customerNew" }
   | { name: "products" }
+  | { name: "projects" }
+  | { name: "project"; id: string }
   | { name: "settings" }
 
 export function parseHash(hash: string): Route {
@@ -19,6 +21,8 @@ export function parseHash(hash: string): Route {
       return parts[1] ? { name: "customer", id: parts[1] } : { name: "customers" }
     case "products":
       return { name: "products" }
+    case "projects":
+      return parts[1] ? { name: "project", id: parts[1] } : { name: "projects" }
     case "settings":
       return { name: "settings" }
     default:

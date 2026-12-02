@@ -143,6 +143,7 @@ impl DesignService<'_> {
             unit_price: price,
             tax_rate: dec!(19),
             net: crate::money::round2(qty * price),
+            time_entry_ids: Vec::new(),
         };
         let lines = vec![
             line(
@@ -194,6 +195,9 @@ impl DesignService<'_> {
                 .map(|m| m.id)
                 .collect(),
             customer_name: customer.display_name(),
+            project_id: None,
+            project_name: None,
+            time_report: false,
             snapshot: None,
             pdf_file: None,
             pdf_sha256: None,

@@ -26,7 +26,7 @@ test("saves the tax number", async () => {
 test("shows the next invoice number and rejects a pattern without sequence", async () => {
   await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
   expect(await screen.findByText("Nächste Nummer: 2026-0043")).toBeInTheDocument()
   const format = screen.getByRole("textbox", { name: "Nummernformat" })
   await user.clear(format)
@@ -50,7 +50,7 @@ test("small business switch is saved", async () => {
 test("customer number format is configurable", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
   const format = screen.getByRole("textbox", { name: "Format Kundennummer" })
   expect(format).toHaveValue("K-{NNNN}")
   await user.clear(format)
@@ -59,6 +59,28 @@ test("customer number format is configurable", async () => {
   await user.click(screen.getByRole("button", { name: "Speichern" }))
   const saved = api.calls.settingsSave.at(-1)![0] as { customerNumberFormat: string }
   expect(saved.customerNumberFormat).toBe("KD-{NNN}")
+})
+
+test("project number range is configurable", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
+  const format = screen.getByRole("textbox", { name: "Format Projektnummer" })
+  expect(format).toHaveValue("P-{NNNN}")
+  await user.clear(format)
+  await user.type(format, "PRJ-{{NNN}")
+  expect(screen.getByText("Nächste: PRJ-001")).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  const saved = api.calls.settingsSave.at(-1)![0] as { projectNumberFormat: string }
+  expect(saved.projectNumberFormat).toBe("PRJ-{NNN}")
+})
+
+test("number ranges are no longer on the invoice tab", async () => {
+  await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  expect(screen.queryByRole("textbox", { name: "Nummernformat" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("textbox", { name: "Format Kundennummer" })).not.toBeInTheDocument()
 })
 
 test("tax rates are added and removed immediately with confirmation", async () => {

@@ -10,6 +10,8 @@ import type { ServiceTime } from "./ServiceTime";
 import type { SnapshotLetterheads } from "./SnapshotLetterheads";
 import type { SnapshotLogo } from "./SnapshotLogo";
 import type { SnapshotPayment } from "./SnapshotPayment";
+import type { SnapshotProject } from "./SnapshotProject";
+import type { SnapshotTimeEntry } from "./SnapshotTimeEntry";
 import type { Totals } from "./Totals";
 
 export type InvoiceSnapshot = { seller: Company, bank: BankAccount, smallBusiness: boolean, buyer: Customer, number: string, kind: InvoiceKind, cancelsNumber: string | null, invoiceDate: string, serviceTime: ServiceTime, dueDate: string, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<Line>, unitLabels: { [key in string]: string }, totals: Totals, taxNote: string | null, currency: string, logo: SnapshotLogo | null, 
@@ -20,4 +22,12 @@ design: InvoiceDesign | null,
 /**
  * Beim Stellen eingebettetes Briefpapier (konvertierte Bytes), unabhängig von Dateien im Datenordner.
  */
-letterheads: SnapshotLetterheads | null, payments: Array<SnapshotPayment>, eInvoice: EInvoiceFormat | null, };
+letterheads: SnapshotLetterheads | null, payments: Array<SnapshotPayment>, eInvoice: EInvoiceFormat | null, 
+/**
+ * Beim Stellen zugeordnetes Projekt; nachträgliche Zuordnungen ändern den Snapshot nicht.
+ */
+project: SnapshotProject | null, 
+/**
+ * Stundennachweis, beim Stellen eingefroren.
+ */
+timeReport: Array<SnapshotTimeEntry> | null, billingIncrement: number | null, };

@@ -202,6 +202,8 @@ impl DesignService<'_> {
             project_name: None,
             time_report: false,
             offer_id: None,
+            deductions: Vec::new(),
+            amount_due: rust_decimal::Decimal::ZERO,
             snapshot: None,
             pdf_file: None,
             pdf_sha256: None,

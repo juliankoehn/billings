@@ -164,6 +164,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     const c = customers.get(inv.customerId)!
     const t = totals(inv, c, settings)
     inv.totals = t
+    inv.amountDue = String(Number(t.grossTotal) - (inv.deductions ?? []).reduce((s, d) => s + Number(d.gross), 0))
     inv.lines = inv.lines.map((l, i) => ({ ...l, net: t.lineNets[i] }))
     inv.customerName = c.companyName || c.contactName
     inv.dueDate = addDays(inv.invoiceDate, inv.paymentDays)
@@ -210,7 +211,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       billingMode,
       invoices: all.map((i) => {
         const r = refresh(i)
-        return { id: r.id, number: r.number, status: r.status, invoiceDate: r.invoiceDate, netTotal: r.totals.netTotal }
+        return { id: r.id, number: r.number, status: r.status, invoiceDate: r.invoiceDate, netTotal: r.totals.netTotal, kind: r.kind }
       }),
       invoiceIds: all.map((i) => i.id),
       lines: o.lines.map((l) => ({ ...l, net: l.kind === "item" ? fix(round2(Number(l.quantity) * Number(l.unitPrice))) : "0" })),
@@ -461,7 +462,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesCreateDraft(customerId) {
       const c = customers.get(customerId)!
       const inv: Invoice = {
-        id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null,
+        id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null, deductions: [], amountDue: "0",
         customerId, invoiceDate: today, serviceTime: { type: "period", from: "2026-11-01", to: "2026-11-30" },
         paymentDays: c.paymentDays ?? settings.defaultPaymentDays, dueDate: today,
         paymentMethodIds: c.paymentMethodIds ?? settings.paymentMethods.filter((m) => m.defaultOn).map((m) => m.id), buyerReference: "",
@@ -758,7 +759,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         projectId: null, projectName: null, offerDate: today, validUntil: addDays(today, settings.offerValidDays), title: "",
         introText: settings.offerIntroText, closingText: settings.offerClosingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, paymentPlan: [], acceptedAt: null,
-        invoiceIds: [], invoices: [], billing: [], billingMode: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
+        invoiceIds: [], invoices: [], billing: [], billingMode: null, remainingNet: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
       }
       offers.set(o.id, o)
       return offerView(o)

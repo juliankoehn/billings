@@ -4,6 +4,7 @@ use crate::model::invoice::{Invoice, InvoiceKind, LineInput};
 use crate::model::offer::{BillingMode, InstallmentInput};
 use crate::money::round2;
 use chrono::NaiveDate;
+use rusqlite::Connection;
 use rust_decimal::Decimal;
 use std::collections::BTreeMap;
 use uuid::Uuid;
@@ -54,15 +55,30 @@ impl OfferService<'_> {
                 )]));
             }
         };
-        let n = {
+        // Bisherige Abschläge je Steuersatz; der Abschlag, der 100 % erreicht, nimmt genau den Rest,
+        // damit Abschläge und Schlussrechnung ohne Cent-Differenz aufgehen.
+        let previous: Vec<Invoice> = {
             let conn = self.core.conn();
-            let count: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND kind = 'installment' AND status != 'cancelled'",
-                [id.to_string()],
-                |r| r.get(0),
-            )?;
-            count + 1
+            let ids: Vec<String> = conn
+                .prepare(
+                    "SELECT id FROM invoices WHERE offer_id = ?1 AND kind = 'installment' AND status != 'cancelled'",
+                )?
+                .query_map([id.to_string()], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            ids.iter()
+                .map(|i| super::invoice::load_invoice(&conn, crate::model::parse_uuid(i)?))
+                .collect::<Result<_>>()?
         };
+        let n = previous.len() + 1;
+        let mut billed_by_rate: BTreeMap<Decimal, Decimal> = BTreeMap::new();
+        for inv in &previous {
+            for l in &inv.lines {
+                *billed_by_rate.entry(l.tax_rate.normalize()).or_default() += l.net;
+            }
+        }
+        let billed: Decimal = billed_by_rate.values().sum();
+        let closing =
+            input.percent.is_some() && (billed + net - base).abs() <= Decimal::new(n as i64, 2);
         let number = offer.number.clone().unwrap_or_default();
         let label = if input.label.trim().is_empty() {
             "Abschlag".to_string()
@@ -76,7 +92,14 @@ impl OfferService<'_> {
         let top = groups.keys().next_back().copied();
         let mut rest = net;
         let mut shares: Vec<(Decimal, Decimal)> = Vec::new();
-        for (rate, group_net) in &groups {
+        if closing {
+            rest = Decimal::ZERO;
+            for (rate, group_net) in &groups {
+                let open = *group_net - billed_by_rate.get(rate).copied().unwrap_or_default();
+                shares.push((*rate, open));
+            }
+        }
+        for (rate, group_net) in groups.iter().filter(|_| !closing) {
             if Some(*rate) == top {
                 continue;
             }
@@ -88,7 +111,7 @@ impl OfferService<'_> {
             rest -= share;
             shares.push((*rate, share));
         }
-        if let Some(rate) = top {
+        if let Some(rate) = top.filter(|_| !closing) {
             shares.push((rate, rest));
         }
         shares.sort_by_key(|s| std::cmp::Reverse(s.0));
@@ -121,4 +144,133 @@ impl OfferService<'_> {
             },
         )
     }
+
+    /// Schlussrechnung: alle beauftragten Positionen; bezahlte Abschläge werden abgezogen.
+    pub fn create_final_invoice(&self, id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        let offer = self.accepted(id)?;
+        {
+            let conn = self.core.conn();
+            let kinds: Vec<String> = conn
+                .prepare("SELECT kind FROM invoices WHERE offer_id = ?1 AND status != 'cancelled'")?
+                .query_map([id.to_string()], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            if kinds.iter().any(|k| k == "final") {
+                return Err(CoreError::invalid(
+                    "status",
+                    "Zu diesem Angebot gibt es bereits eine Schlussrechnung",
+                ));
+            }
+            if !kinds.iter().any(|k| k == "installment") {
+                return Err(CoreError::invalid(
+                    "status",
+                    "Ohne Abschläge bitte „Rechnung erstellen“ verwenden",
+                ));
+            }
+            check_installments_settled(&conn, id)?;
+        }
+        let lines = offer
+            .lines
+            .iter()
+            .filter(|l| l.counts(true))
+            .map(|l| LineInput {
+                article_id: l.article_id,
+                title: l.title.clone(),
+                description: l.description.clone(),
+                quantity: l.quantity,
+                unit_code: l.unit_code.clone(),
+                unit_price: l.unit_price,
+                tax_rate: l.tax_rate,
+                time_entry_ids: Vec::new(),
+                offer_line_id: Some(l.id),
+            })
+            .collect();
+        self.draft_from_offer(
+            &offer,
+            InvoiceKind::Final,
+            lines,
+            BillingMode::Installments,
+            today,
+            |_| {},
+        )
+    }
+}
+
+/// Die Schlussrechnung setzt voraus, dass kein Abschlag mehr Entwurf oder offen ist.
+pub(crate) fn check_installments_settled(conn: &Connection, offer_id: Uuid) -> Result<()> {
+    let rows: Vec<(String, Option<String>)> = conn
+        .prepare(
+            "SELECT status, number FROM invoices WHERE offer_id = ?1 AND kind = 'installment'
+             AND status IN ('draft', 'issued') ORDER BY invoice_date, number",
+        )?
+        .query_map([offer_id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if rows.iter().any(|(s, _)| s == "draft") {
+        return Err(CoreError::invalid(
+            "status",
+            "Abschlag im Entwurf – erst stellen oder löschen",
+        ));
+    }
+    let open: Vec<String> = rows.into_iter().filter_map(|(_, n)| n).collect();
+    match open.len() {
+        0 => Ok(()),
+        1 => Err(CoreError::invalid(
+            "status",
+            format!(
+                "Abschlag {} ist noch offen – als bezahlt markieren oder stornieren",
+                open[0]
+            ),
+        )),
+        _ => Err(CoreError::invalid(
+            "status",
+            format!(
+                "Abschläge {} sind noch offen – als bezahlt markieren oder stornieren",
+                open.join(", ")
+            ),
+        )),
+    }
+}
+
+/// Storno eines Abschlags ist gesperrt, solange eine nicht stornierte Schlussrechnung existiert.
+pub(crate) fn check_installment_cancellable(conn: &Connection, inv: &Invoice) -> Result<()> {
+    let (InvoiceKind::Installment, Some(oid)) = (inv.kind, inv.offer_id) else {
+        return Ok(());
+    };
+    let finals: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND kind = 'final' AND status != 'cancelled'",
+        [oid.to_string()],
+        |r| r.get(0),
+    )?;
+    if finals > 0 {
+        return Err(CoreError::invalid(
+            "status",
+            "Erst die Schlussrechnung stornieren",
+        ));
+    }
+    Ok(())
+}
+
+/// Ein abgezogener Abschlag darf nicht wieder als unbezahlt gelten.
+pub(crate) fn check_not_deducted(conn: &Connection, inv: &Invoice) -> Result<()> {
+    let (InvoiceKind::Installment, Some(oid)) = (inv.kind, inv.offer_id) else {
+        return Ok(());
+    };
+    let finals: Vec<String> = conn
+        .prepare(
+            "SELECT id FROM invoices WHERE offer_id = ?1 AND kind = 'final' AND status IN ('issued', 'paid')",
+        )?
+        .query_map([oid.to_string()], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    for id in finals {
+        let fin = super::invoice::load_invoice(conn, crate::model::parse_uuid(&id)?)?;
+        if fin.deductions.iter().any(|d| d.invoice_id == inv.id) {
+            return Err(CoreError::invalid(
+                "status",
+                format!(
+                    "Abschlag ist in Schlussrechnung {} abgezogen",
+                    fin.number.unwrap_or_default()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }

@@ -1,4 +1,4 @@
-use crate::calc::Totals;
+use crate::calc::{TaxGroup, Totals};
 use crate::model::customer::Customer;
 use crate::model::settings::{BankAccount, Company};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -226,6 +226,8 @@ pub struct InvoiceSnapshot {
     pub offer_number: Option<String>,
     #[serde(default)]
     pub offer_date: Option<NaiveDate>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deductions: Vec<Deduction>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -321,6 +323,12 @@ pub struct Invoice {
     pub time_report: bool,
     /// Angebot, aus dem die Rechnung erstellt wurde.
     pub offer_id: Option<Uuid>,
+    /// Abgezogene, bezahlte Abschläge (nur Schlussrechnung und deren Storno).
+    #[serde(default)]
+    pub deductions: Vec<Deduction>,
+    /// Zahlbetrag: Brutto abzüglich der Abschläge; sonst gleich dem Brutto.
+    #[ts(type = "string")]
+    pub amount_due: Decimal,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,
@@ -351,4 +359,51 @@ pub struct InvoiceSummary {
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub offer_id: Option<Uuid>,
+}
+
+/// Bezahlter Abschlag, den eine Schlussrechnung abzieht (§ 14 Abs. 5 S. 2 UStG).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Deduction {
+    pub invoice_id: Uuid,
+    pub number: String,
+    pub invoice_date: NaiveDate,
+    pub paid_on: NaiveDate,
+    #[ts(type = "string")]
+    pub net: Decimal,
+    pub groups: Vec<TaxGroup>,
+    #[ts(type = "string")]
+    pub gross: Decimal,
+}
+
+impl Deduction {
+    /// Gespiegelt für die Stornorechnung einer Schlussrechnung.
+    pub fn negated(&self) -> Self {
+        Deduction {
+            net: -self.net,
+            gross: -self.gross,
+            groups: self
+                .groups
+                .iter()
+                .map(|g| TaxGroup {
+                    net: -g.net,
+                    tax: -g.tax,
+                    ..g.clone()
+                })
+                .collect(),
+            ..self.clone()
+        }
+    }
+}
+
+/// Zahlbetrag aus Brutto und Abzügen.
+pub fn amount_due(totals: &Totals, deductions: &[Deduction]) -> Decimal {
+    totals.gross_total - deductions.iter().map(|d| d.gross).sum::<Decimal>()
+}
+
+impl InvoiceSnapshot {
+    pub fn amount_due(&self) -> Decimal {
+        amount_due(&self.totals, &self.deductions)
+    }
 }

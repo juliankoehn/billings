@@ -254,6 +254,9 @@ impl InvoiceService<'_> {
         let tx = conn.transaction()?;
         let inv = load_invoice(&tx, id)?;
         require_draft(&inv)?;
+        if let (InvoiceKind::Final, Some(oid)) = (inv.kind, inv.offer_id) {
+            super::installment::check_installments_settled(&tx, oid)?;
+        }
         let c = check(&tx, &inv, today)?;
         if !c.issues.is_empty() {
             return Err(CoreError::Validation(c.issues));
@@ -364,6 +367,7 @@ impl InvoiceService<'_> {
                 ));
             }
         };
+        super::installment::check_installment_cancellable(&tx, &orig)?;
         let input = DraftInput {
             customer_id: orig.customer_id,
             invoice_date: today,
@@ -460,6 +464,7 @@ impl InvoiceService<'_> {
                 "Rechnung ist nicht als bezahlt markiert",
             ));
         }
+        super::installment::check_not_deducted(&conn, &inv)?;
         conn.execute(
             "UPDATE invoices SET status = 'issued', paid_on = NULL, updated_at = ?2 WHERE id = ?1",
             params![id.to_string(), ts(now())],

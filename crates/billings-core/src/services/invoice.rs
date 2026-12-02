@@ -76,6 +76,8 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             project_name: None,
             time_report: r.get(24)?,
             offer_id: opt_uuid(25)?,
+            deductions: Vec::new(),
+            amount_due: Decimal::ZERO,
             snapshot: None,
             pdf_file: r.get(15)?,
             pdf_sha256: r.get(16)?,
@@ -151,6 +153,7 @@ pub(crate) fn load_invoice(conn: &Connection, id: Uuid) -> Result<Invoice> {
         let snap: InvoiceSnapshot = serde_json::from_str(&json)?;
         inv.lines = snap.lines.clone();
         inv.totals = snap.totals.clone();
+        inv.deductions = snap.deductions.clone();
         inv.customer_name = snap.buyer.display_name();
         inv.snapshot = Some(snap);
     } else {
@@ -166,7 +169,9 @@ pub(crate) fn load_invoice(conn: &Connection, id: Uuid) -> Result<Invoice> {
             l.net = *net;
         }
         inv.customer_name = customer.display_name();
+        inv.deductions = draft_deductions(conn, &inv)?;
     }
+    inv.amount_due = crate::model::invoice::amount_due(&inv.totals, &inv.deductions);
     if let Some(pid) = inv.project_id {
         inv.project_name = Some(conn.query_row(
             "SELECT name FROM projects WHERE id = ?1",
@@ -175,6 +180,51 @@ pub(crate) fn load_invoice(conn: &Connection, id: Uuid) -> Result<Invoice> {
         )?);
     }
     Ok(inv)
+}
+
+/// Abzüge eines Entwurfs: die Schlussrechnung zieht die bezahlten Abschläge ihres Angebots ab,
+/// der Storno einer Schlussrechnung spiegelt deren eingefrorene Abzüge.
+fn draft_deductions(conn: &Connection, inv: &Invoice) -> Result<Vec<Deduction>> {
+    match (inv.kind, inv.offer_id, inv.cancels_id) {
+        (InvoiceKind::Final, Some(oid), _) => paid_installments(conn, oid),
+        (InvoiceKind::Cancellation, _, Some(orig)) => {
+            let json: Option<String> = conn.query_row(
+                "SELECT snapshot FROM invoices WHERE id = ?1",
+                [orig.to_string()],
+                |r| r.get(0),
+            )?;
+            let Some(json) = json else {
+                return Ok(Vec::new());
+            };
+            let snap: InvoiceSnapshot = serde_json::from_str(&json)?;
+            Ok(snap.deductions.iter().map(Deduction::negated).collect())
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
+pub(crate) fn paid_installments(conn: &Connection, offer_id: Uuid) -> Result<Vec<Deduction>> {
+    let ids: Vec<String> = conn
+        .prepare(
+            "SELECT id FROM invoices WHERE offer_id = ?1 AND kind = 'installment' AND status = 'paid'
+             ORDER BY invoice_date, number",
+        )?
+        .query_map([offer_id.to_string()], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    ids.iter()
+        .map(|id| {
+            let inv = load_invoice(conn, parse_uuid(id)?)?;
+            Ok(Deduction {
+                invoice_id: inv.id,
+                number: inv.number.clone().unwrap_or_default(),
+                invoice_date: inv.invoice_date,
+                paid_on: inv.paid_on.unwrap_or(inv.invoice_date),
+                net: inv.totals.net_total,
+                groups: inv.totals.groups.clone(),
+                gross: inv.totals.gross_total,
+            })
+        })
+        .collect()
 }
 
 /// Übernimmt das zugeordnete Projekt in den Snapshot. Eine Stornorechnung übernimmt das Projekt

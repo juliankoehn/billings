@@ -169,6 +169,7 @@ pub struct OfferInvoiceRef {
     pub invoice_date: NaiveDate,
     #[ts(type = "string")]
     pub net_total: Decimal,
+    pub kind: crate::model::invoice::InvoiceKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -321,6 +322,9 @@ pub struct Offer {
     pub invoices: Vec<OfferInvoiceRef>,
     pub billing: Vec<OfferLineBilling>,
     pub billing_mode: Option<BillingMode>,
+    /// Im Modus Abschläge: Angebotsnetto abzüglich der nicht stornierten Abschläge.
+    #[ts(type = "string | null")]
+    pub remaining_net: Option<Decimal>,
     pub confirmations: Vec<OrderConfirmationSummary>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

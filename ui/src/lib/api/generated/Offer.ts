@@ -9,4 +9,8 @@ import type { OrderConfirmationSummary } from "./OrderConfirmationSummary";
 import type { PaymentPlanItem } from "./PaymentPlanItem";
 import type { Totals } from "./Totals";
 
-export type Offer = { id: string, number: string | null, status: OfferStatus, state: OfferState, customerId: string, customerName: string, projectId: string | null, projectName: string | null, offerDate: string, validUntil: string, title: string, introText: string, closingText: string, lines: Array<OfferLine>, totals: Totals, paymentPlan: Array<PaymentPlanItem>, acceptedAt: string | null, invoiceIds: Array<string>, invoices: Array<OfferInvoiceRef>, billing: Array<OfferLineBilling>, billingMode: BillingMode | null, confirmations: Array<OrderConfirmationSummary>, createdAt: string, updatedAt: string, };
+export type Offer = { id: string, number: string | null, status: OfferStatus, state: OfferState, customerId: string, customerName: string, projectId: string | null, projectName: string | null, offerDate: string, validUntil: string, title: string, introText: string, closingText: string, lines: Array<OfferLine>, totals: Totals, paymentPlan: Array<PaymentPlanItem>, acceptedAt: string | null, invoiceIds: Array<string>, invoices: Array<OfferInvoiceRef>, billing: Array<OfferLineBilling>, billingMode: BillingMode | null, 
+/**
+ * Im Modus Abschläge: Angebotsnetto abzüglich der nicht stornierten Abschläge.
+ */
+remainingNet: string | null, confirmations: Array<OrderConfirmationSummary>, createdAt: string, updatedAt: string, };

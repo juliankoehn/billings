@@ -4,7 +4,7 @@ use super::settings::load_settings;
 use crate::calc::{LineCalcInput, Totals, compute_totals};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::customer::Customer;
-use crate::model::invoice::{DraftInput, Invoice, InvoiceKind, LineInput};
+use crate::model::invoice::{DraftInput, Invoice, InvoiceKind, InvoiceStatus, LineInput};
 use crate::model::offer::*;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::money::validate_scale;
@@ -72,6 +72,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             invoices: Vec::new(),
             billing: Vec::new(),
             billing_mode: None,
+            remaining_net: None,
             confirmations: Vec::new(),
             created_at: parse_ts(&r.get::<_, String>(12)?)?,
             updated_at: parse_ts(&r.get::<_, String>(13)?)?,
@@ -190,6 +191,7 @@ pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Resul
                 status: inv.status,
                 invoice_date: inv.invoice_date,
                 net_total: inv.totals.net_total,
+                kind: inv.kind,
             })
         })
         .collect::<Result<_>>()?;
@@ -221,8 +223,39 @@ pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Resul
                     OfferState::Billed
                 }
                 BillingMode::Positions => OfferState::PartiallyBilled,
-                BillingMode::Installments => OfferState::InBilling,
+                BillingMode::Installments => {
+                    let live = || {
+                        offer
+                            .invoices
+                            .iter()
+                            .filter(|i| i.status != InvoiceStatus::Cancelled)
+                    };
+                    let settled = |i: &&OfferInvoiceRef| {
+                        matches!(i.status, InvoiceStatus::Issued | InvoiceStatus::Paid)
+                    };
+                    if live().filter(settled).any(|i| i.kind == InvoiceKind::Final) {
+                        OfferState::Billed
+                    } else if live()
+                        .filter(settled)
+                        .any(|i| i.kind == InvoiceKind::Installment)
+                    {
+                        OfferState::PartiallyBilled
+                    } else {
+                        OfferState::InBilling
+                    }
+                }
             };
+            if mode == BillingMode::Installments {
+                let billed: Decimal = offer
+                    .invoices
+                    .iter()
+                    .filter(|i| {
+                        i.kind == InvoiceKind::Installment && i.status != InvoiceStatus::Cancelled
+                    })
+                    .map(|i| i.net_total)
+                    .sum();
+                offer.remaining_net = Some(offer.totals.net_total - billed);
+            }
         }
     }
     Ok(offer)

@@ -79,7 +79,7 @@ fn payments(
     number: &str,
 ) -> Vec<crate::model::invoice::SnapshotPayment> {
     use crate::model::settings::PaymentKind;
-    let gross = inv.totals.gross_total;
+    let gross = crate::model::invoice::amount_due(&inv.totals, &inv.deductions);
     let remittance = if number.is_empty() {
         "Rechnung".to_string()
     } else {
@@ -173,6 +173,7 @@ pub fn build_snapshot(
         valid_until: None,
         offer_number: None,
         offer_date: None,
+        deductions: inv.deductions.clone(),
     }
 }
 

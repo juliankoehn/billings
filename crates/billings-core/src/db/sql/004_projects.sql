@@ -45,5 +45,6 @@ CREATE INDEX time_entries_invoice ON time_entries(invoice_id);
 
 ALTER TABLE invoices ADD COLUMN project_id TEXT REFERENCES projects(id);
 ALTER TABLE invoices ADD COLUMN time_report INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE invoices ADD COLUMN billing_increment INTEGER;
 CREATE INDEX invoices_project ON invoices(project_id);
 ALTER TABLE invoice_lines ADD COLUMN time_entry_ids TEXT NOT NULL DEFAULT '[]';

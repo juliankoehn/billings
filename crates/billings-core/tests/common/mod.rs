@@ -62,6 +62,7 @@ pub fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
         payment_method_ids: inv.payment_method_ids.clone(),
         project_id: inv.project_id,
         time_report: inv.time_report,
+        expected_updated_at: None,
     }
 }
 

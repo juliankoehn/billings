@@ -225,10 +225,11 @@ pub(crate) fn attach_time_report(
     if entries.is_empty() {
         return Ok(());
     }
-    if let Some(pid) = inv.project_id {
-        snap.billing_increment =
-            Some(super::project::load_project(conn, pid)?.billing_increment_minutes);
-    }
+    snap.billing_increment = conn.query_row(
+        "SELECT billing_increment FROM invoices WHERE id = ?1",
+        [inv.id.to_string()],
+        |r| r.get(0),
+    )?;
     snap.time_report = Some(entries);
     Ok(())
 }
@@ -335,10 +336,10 @@ fn prepare_time_lines(
     invoice_id: Uuid,
     current: &Invoice,
     input: &mut DraftInput,
-) -> Result<()> {
+) -> Result<Option<u32>> {
     let has_time = input.lines.iter().any(|l| !l.time_entry_ids.is_empty());
     if !has_time {
-        return Ok(());
+        return Ok(None);
     }
     if input.customer_id != current.customer_id {
         return Err(CoreError::invalid(
@@ -388,7 +389,7 @@ fn prepare_time_lines(
         line.quantity = super::time::billed_hours(&minutes, increment);
         line.unit_code = "HUR".into();
     }
-    Ok(())
+    Ok(Some(increment))
 }
 
 /// Bindet die Einträge der Positionen an die Rechnung und gibt nicht mehr enthaltene frei.
@@ -665,6 +666,7 @@ impl InvoiceService<'_> {
             }),
             project_id: None,
             time_report: false,
+            expected_updated_at: None,
         };
         let id = Uuid::now_v7();
         insert_invoice(
@@ -684,6 +686,15 @@ impl InvoiceService<'_> {
         let mut conn = self.core.conn();
         let current = load_invoice(&conn, id)?;
         require_draft(&current)?;
+        if input
+            .expected_updated_at
+            .is_some_and(|t| t != current.updated_at)
+        {
+            return Err(CoreError::invalid(
+                "updatedAt",
+                "Der Entwurf wurde inzwischen geändert – bitte neu laden",
+            ));
+        }
         load_customer(&conn, input.customer_id)?;
         check_project(
             &conn,
@@ -700,13 +711,13 @@ impl InvoiceService<'_> {
                 "Leistungszeitraum endet vor seinem Beginn",
             ));
         }
-        prepare_time_lines(&conn, id, &current, &mut input)?;
+        let increment = prepare_time_lines(&conn, id, &current, &mut input)?;
         validate_lines(&input.lines, &load_settings(&conn)?.tax_rates)?;
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
              order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11, project_id=?12,
-             time_report=?13 WHERE id=?1",
+             time_report=?13, billing_increment=?14 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -720,7 +731,8 @@ impl InvoiceService<'_> {
                 ts(now()),
                 serde_json::to_string(&input.payment_method_ids)?,
                 input.project_id.map(|p| p.to_string()),
-                input.time_report
+                input.time_report,
+                increment
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
@@ -777,6 +789,7 @@ impl InvoiceService<'_> {
                 check_project(&conn, src.customer_id, Some(*pid), None, true).is_ok()
             }),
             time_report: false,
+            expected_updated_at: None,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

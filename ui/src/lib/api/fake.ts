@@ -402,13 +402,18 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesUpdateDraft(invoiceId, input: DraftInput) {
       track("invoicesUpdateDraft", [invoiceId, input])
       const inv = draft(invoiceId)
+      if (input.expectedUpdatedAt && input.expectedUpdatedAt !== inv.updatedAt) {
+        const message = "Der Entwurf wurde inzwischen geändert – bitte neu laden"
+        throw new ApiError({ code: "validation", message, issues: [{ field: "updatedAt", message }] })
+      }
       const scale = (v: string) => (v.split(".")[1] ?? "").replace(/0+$/, "").length
       const issues = input.lines.flatMap((l, i) => [
         ...(scale(l.quantity) > 3 ? [{ field: `lines.${i}.quantity`, message: "höchstens 3 Nachkommastellen" }] : []),
         ...(scale(l.unitPrice) > 4 ? [{ field: `lines.${i}.unitPrice`, message: "höchstens 4 Nachkommastellen" }] : []),
       ])
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
-      Object.assign(inv, { ...input, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], id: id(), position: i + 1, net: "0" })) })
+      const { expectedUpdatedAt: _, ...rest } = input
+      Object.assign(inv, { ...rest, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], id: id(), position: i + 1, net: "0" })) })
       bindEntries(inv)
       return refresh(inv)
     },

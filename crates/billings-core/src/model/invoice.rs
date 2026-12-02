@@ -115,6 +115,10 @@ pub struct DraftInput {
     /// Stundennachweis an die Rechnung hängen.
     #[serde(default)]
     pub time_report: bool,
+    /// Stand, auf dem die Eingabe beruht; weicht er ab, wurde der Entwurf inzwischen geändert.
+    #[serde(default)]
+    #[ts(optional)]
+    pub expected_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

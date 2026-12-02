@@ -332,6 +332,7 @@ impl TimeService<'_> {
             payment_method_ids: draft.payment_method_ids.clone(),
             project_id: Some(project.id),
             time_report: draft.time_report || input.time_report,
+            expected_updated_at: None,
         };
         // Ein neuer Entwurf bekommt zuerst das Projekt, auch wenn es schon abgeschlossen ist:
         // Restzeit nach dem Abschließen abzurechnen ist der Normalfall.

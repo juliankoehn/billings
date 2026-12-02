@@ -6,4 +6,8 @@ export type DraftInput = { customerId: string, invoiceDate: string, serviceTime:
 /**
  * Stundennachweis an die Rechnung hängen.
  */
-timeReport: boolean, };
+timeReport: boolean, 
+/**
+ * Stand, auf dem die Eingabe beruht; weicht er ab, wurde der Entwurf inzwischen geändert.
+ */
+expectedUpdatedAt?: string, };

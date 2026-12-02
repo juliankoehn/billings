@@ -196,20 +196,37 @@
     }
   }
 
-  async function save(): Promise<boolean> {
+  // Speichern läuft nacheinander, damit jede Speicherung auf dem Stand der vorigen aufbaut.
+  let queue: Promise<boolean> = Promise.resolve(true)
+  function save(): Promise<boolean> {
+    queue = queue.then(saveNow, saveNow)
+    return queue
+  }
+
+  async function saveNow(): Promise<boolean> {
     const input = buildInput()
     if (!input || !invoice || readOnly) return false
     saveState = "saving"
     dirty = false
     const keys = lines.map((l) => l.key)
     try {
-      invoice = await api.invoicesUpdateDraft(id, input)
+      invoice = await api.invoicesUpdateDraft(id, { ...input, expectedUpdatedAt: invoice.updatedAt })
       nets = Object.fromEntries(keys.map((k, i) => [k, invoice!.lines[i]?.net ?? ""]))
       errors.clear()
       saveState = "saved"
       previewVersion++
       return true
     } catch (e) {
+      const err = toApiError(e)
+      if (err.issueFor("updatedAt")) {
+        load(await api.invoicesGet(id))
+        dirty = false
+        clearTimeout(timer)
+        saveState = "idle"
+        previewVersion++
+        toast("Der Entwurf wurde inzwischen geändert – neu geladen")
+        return false
+      }
       errors.take(e)
       saveState = "error"
       dirty = true

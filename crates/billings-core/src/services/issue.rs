@@ -391,6 +391,7 @@ impl InvoiceService<'_> {
             payment_method_ids: Vec::new(),
             project_id: orig.project_id,
             time_report: false,
+            expected_updated_at: None,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

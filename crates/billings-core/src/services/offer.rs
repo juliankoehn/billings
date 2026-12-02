@@ -67,6 +67,9 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
                 .map(|s| parse_ts(&s))
                 .transpose()?,
             invoice_ids: Vec::new(),
+            invoices: Vec::new(),
+            billing: Vec::new(),
+            billing_mode: None,
             confirmations: Vec::new(),
             created_at: parse_ts(&r.get::<_, String>(12)?)?,
             updated_at: parse_ts(&r.get::<_, String>(13)?)?,
@@ -167,20 +170,84 @@ pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Resul
         .iter()
         .map(|(i, _)| parse_uuid(i))
         .collect::<rusqlite::Result<_>>()?;
+    offer.invoices = offer
+        .invoice_ids
+        .iter()
+        .map(|iid| {
+            let inv = super::invoice::load_invoice(conn, *iid)?;
+            Ok(OfferInvoiceRef {
+                id: inv.id,
+                number: inv.number,
+                status: inv.status,
+                invoice_date: inv.invoice_date,
+                net_total: inv.totals.net_total,
+            })
+        })
+        .collect::<Result<_>>()?;
     offer.state = derive_state(&offer, today);
     if offer.status == OfferStatus::Accepted {
+        offer.billing = billing_progress(conn, &offer)?;
         let live: Vec<&str> = invoices
             .iter()
             .map(|(_, s)| s.as_str())
             .filter(|s| *s != "cancelled")
             .collect();
-        if live.iter().any(|s| *s == "issued" || *s == "paid") {
-            offer.state = OfferState::Billed;
-        } else if !live.is_empty() {
-            offer.state = OfferState::InBilling;
+        if !live.is_empty() {
+            let mode: Option<String> = conn.query_row(
+                "SELECT billing_mode FROM offers WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )?;
+            let mode = if mode.as_deref() == Some("positions") {
+                BillingMode::Positions
+            } else {
+                BillingMode::Full
+            };
+            offer.billing_mode = Some(mode);
+            let drafts = live.contains(&"draft");
+            offer.state = match mode {
+                BillingMode::Full if live.iter().any(|s| *s == "issued" || *s == "paid") => {
+                    OfferState::Billed
+                }
+                BillingMode::Full => OfferState::InBilling,
+                BillingMode::Positions
+                    if !drafts && offer.billing.iter().all(|b| b.open <= Decimal::ZERO) =>
+                {
+                    OfferState::Billed
+                }
+                BillingMode::Positions => OfferState::PartiallyBilled,
+            };
         }
     }
     Ok(offer)
+}
+
+/// Angeboten, abgerechnet und offen je beauftragter Position; Entwürfe zählen mit,
+/// stornierte Rechnungen nicht.
+fn billing_progress(conn: &Connection, offer: &Offer) -> Result<Vec<OfferLineBilling>> {
+    let mut stmt = conn.prepare(
+        "SELECT il.quantity FROM invoice_lines il JOIN invoices i ON i.id = il.invoice_id
+         WHERE i.offer_id = ?1 AND i.status != 'cancelled' AND il.offer_line_id = ?2",
+    )?;
+    offer
+        .lines
+        .iter()
+        .filter(|l| l.counts(true))
+        .map(|l| {
+            let billed = stmt
+                .query_map([offer.id.to_string(), l.id.to_string()], |r| dec(r, 0))?
+                .sum::<rusqlite::Result<Decimal>>()?;
+            Ok(OfferLineBilling {
+                offer_line_id: l.id,
+                title: l.title.clone(),
+                unit_code: l.unit_code.clone(),
+                offered: l.quantity,
+                billed: billed.normalize(),
+                open: (l.quantity - billed).normalize(),
+                over: billed > l.quantity,
+            })
+        })
+        .collect()
 }
 
 pub(crate) fn derive_state(offer: &Offer, today: NaiveDate) -> OfferState {

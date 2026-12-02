@@ -3,4 +3,4 @@
 /**
  * Angezeigter Zustand: aus Status, Gültigkeit und Rechnungen abgeleitet.
  */
-export type OfferState = "draft" | "open" | "expired" | "accepted" | "rejected" | "inBilling" | "billed";
+export type OfferState = "draft" | "open" | "expired" | "accepted" | "rejected" | "inBilling" | "partiallyBilled" | "billed";

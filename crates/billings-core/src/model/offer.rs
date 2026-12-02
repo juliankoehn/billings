@@ -75,7 +75,56 @@ pub enum OfferState {
     Accepted,
     Rejected,
     InBilling,
+    PartiallyBilled,
     Billed,
+}
+
+/// Wie ein angenommenes Angebot abgerechnet wird; gilt, solange es nicht stornierte
+/// Rechnungen dazu gibt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BillingMode {
+    Full,
+    Positions,
+}
+
+impl BillingMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BillingMode::Full => "full",
+            BillingMode::Positions => "positions",
+        }
+    }
+}
+
+/// Abrechnungsstand einer beauftragten Angebotsposition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OfferLineBilling {
+    pub offer_line_id: Uuid,
+    pub title: String,
+    pub unit_code: String,
+    #[ts(type = "string")]
+    pub offered: Decimal,
+    #[ts(type = "string")]
+    pub billed: Decimal,
+    #[ts(type = "string")]
+    pub open: Decimal,
+    pub over: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OfferInvoiceRef {
+    pub id: Uuid,
+    pub number: Option<String>,
+    pub status: crate::model::invoice::InvoiceStatus,
+    pub invoice_date: NaiveDate,
+    #[ts(type = "string")]
+    pub net_total: Decimal,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -220,6 +269,9 @@ pub struct Offer {
     pub totals: Totals,
     pub accepted_at: Option<DateTime<Utc>>,
     pub invoice_ids: Vec<Uuid>,
+    pub invoices: Vec<OfferInvoiceRef>,
+    pub billing: Vec<OfferLineBilling>,
+    pub billing_mode: Option<BillingMode>,
     pub confirmations: Vec<OrderConfirmationSummary>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

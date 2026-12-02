@@ -193,7 +193,7 @@ pub(crate) fn derive_state(offer: &Offer, today: NaiveDate) -> OfferState {
     }
 }
 
-fn validate(conn: &Connection, input: &OfferInput) -> Result<()> {
+fn validate(conn: &Connection, input: &OfferInput, current_project: Option<Uuid>) -> Result<()> {
     load_customer(conn, input.customer_id)?;
     let rates = load_settings(conn)?.tax_rates;
     let mut issues = Vec::new();
@@ -203,9 +203,13 @@ fn validate(conn: &Connection, input: &OfferInput) -> Result<()> {
             "Gültig bis liegt vor dem Angebotsdatum",
         ));
     }
-    if let Err(CoreError::Validation(mut v)) =
-        super::invoice::check_project(conn, input.customer_id, input.project_id, None, true)
-    {
+    if let Err(CoreError::Validation(mut v)) = super::invoice::check_project(
+        conn,
+        input.customer_id,
+        input.project_id,
+        current_project,
+        true,
+    ) {
         issues.append(&mut v);
     }
     for (i, l) in input.lines.iter().enumerate() {
@@ -315,7 +319,7 @@ impl OfferService<'_> {
                 "Das Angebot wurde inzwischen geändert – bitte neu laden",
             ));
         }
-        validate(&conn, &input)?;
+        validate(&conn, &input, current.project_id)?;
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE offers SET customer_id=?2, project_id=?3, offer_date=?4, valid_until=?5, title=?6,
@@ -404,7 +408,21 @@ impl OfferService<'_> {
                 "Das Angebot ist bereits abgeschlossen",
             ));
         }
-        if !offer.lines.iter().any(|l| l.counts(false)) {
+        let titles: Vec<ValidationIssue> = offer
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind == OfferLineKind::Item && l.title.trim().is_empty())
+            .map(|(i, _)| ValidationIssue::new(format!("lines.{i}.title"), "Bezeichnung fehlt"))
+            .collect();
+        if !titles.is_empty() {
+            return Err(CoreError::Validation(titles));
+        }
+        if !offer
+            .lines
+            .iter()
+            .any(|l| l.counts(false) && !l.net.is_zero())
+        {
             return Err(CoreError::invalid(
                 "lines",
                 "Das Angebot braucht mindestens eine Position mit Preis",
@@ -611,6 +629,18 @@ impl OfferService<'_> {
             .collect();
         let invoices = self.core.invoices();
         let draft = invoices.create_draft(offer.customer_id, today)?;
+        let claimed = self.core.conn().execute(
+            "UPDATE invoices SET offer_id = ?2 WHERE id = ?1 AND NOT EXISTS
+             (SELECT 1 FROM invoices WHERE offer_id = ?2 AND status != 'cancelled')",
+            params![draft.id.to_string(), id.to_string()],
+        )?;
+        if claimed != 1 {
+            let _ = invoices.delete_draft(draft.id);
+            return Err(CoreError::invalid(
+                "status",
+                "Zu diesem Angebot gibt es bereits eine Rechnung",
+            ));
+        }
         let result = (|| {
             if offer.project_id.is_some() {
                 invoices.assign_project(draft.id, offer.project_id, false)?;
@@ -634,12 +664,7 @@ impl OfferService<'_> {
                     expected_updated_at: None,
                 },
             )?;
-            let conn = self.core.conn();
-            conn.execute(
-                "UPDATE invoices SET offer_id = ?2 WHERE id = ?1",
-                params![draft.id.to_string(), id.to_string()],
-            )?;
-            conn.execute(
+            self.core.conn().execute(
                 "UPDATE offers SET billing_mode = 'full', updated_at = ?2 WHERE id = ?1",
                 params![id.to_string(), ts(now())],
             )?;

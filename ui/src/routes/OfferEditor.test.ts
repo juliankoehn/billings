@@ -82,3 +82,28 @@ test("create invoice opens editor with offer lines", async () => {
   const inv = await api.invoicesGet(window.location.hash.split("/")[2])
   expect(inv.offerId).toBe(o.id)
 })
+
+test("draft can be deleted after confirmation", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")])
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Entwurf löschen" }))
+  const dialog = await screen.findByRole("alertdialog", { name: "Entwurf löschen?" })
+  await user.click(within(dialog).getByRole("button", { name: "Löschen" }))
+  await vi.waitFor(() => expect(window.location.hash).toBe("#/offers"))
+  await expect(api.offersGet(o.id)).rejects.toBeTruthy()
+})
+
+test("pending edits are saved before the accept dialog opens", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Basis", "1", "1000"), offerItem("Extra", "1", "200", { optional: true })])
+  await api.offersFinalize(o.id)
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.type(await screen.findByRole("textbox", { name: "Bezeichnung Position 2" }), " Plus")
+  await user.click(screen.getByRole("button", { name: "Angenommen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Angebot angenommen" })
+  expect(api.calls.offersUpdateDraft?.at(-1)?.[1]).toMatchObject({ lines: [{ title: "Basis" }, { title: "Extra Plus" }] })
+  expect(within(dialog).getByRole("checkbox", { name: /Extra Plus/ })).toBeInTheDocument()
+})

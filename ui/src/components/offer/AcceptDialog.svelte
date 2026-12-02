@@ -45,7 +45,7 @@
     {/if}
     <div class="dialog-actions">
       <DialogClose type="button">Abbrechen</DialogClose>
-      <Button type="button" data-variant="solid" onclick={() => onaccept(chosen)}>Als angenommen markieren</Button>
+      <Button type="button" data-variant="solid" onclick={() => onaccept(chosen.filter((c) => optional.some((l) => l.id === c)))}>Als angenommen markieren</Button>
     </div>
   </DialogContent>
 </Dialog>

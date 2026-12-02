@@ -1,4 +1,13 @@
 <script lang="ts">
+  import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogClose,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+  } from "@ui-sdk/svelte/alert-dialog"
   import { Button } from "@ui-sdk/svelte/button"
   import { DateInput } from "@ui-sdk/svelte/date-input"
   import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
@@ -199,20 +208,58 @@
     }
   }
 
+  async function openAccept() {
+    busy = true
+    try {
+      if (!(await flush())) {
+        toast("Bitte zuerst die markierten Eingaben korrigieren")
+        return
+      }
+      acceptOpen = true
+    } finally {
+      busy = false
+    }
+  }
+
   async function createInvoice() {
+    if (busy) return
+    busy = true
     try {
       const inv = await api.offersCreateInvoice(id)
       router.navigate(`#/invoices/${inv.id}`)
     } catch (e) {
       toast(toApiError(e).message)
+    } finally {
+      busy = false
     }
   }
 
   async function duplicate() {
-    await flush()
-    const copy = await api.offersDuplicate(id)
-    toast("Angebot dupliziert")
-    router.navigate(`#/offers/${copy.id}`)
+    if (busy) return
+    busy = true
+    try {
+      await flush()
+      const copy = await api.offersDuplicate(id)
+      toast("Angebot dupliziert")
+      router.navigate(`#/offers/${copy.id}`)
+    } catch (e) {
+      toast(toApiError(e).message)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function removeDraft(open: boolean, returnValue: unknown) {
+    if (open || returnValue !== "confirm") return
+    clearTimeout(timer)
+    dirty = false
+    try {
+      await api.offersDeleteDraft(id)
+      toast("Entwurf gelöscht")
+      router.navigate("#/offers")
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
   }
 
   async function savePdf() {
@@ -242,20 +289,32 @@
     </div>
     <div class="actions">
       {#if offer.status === "draft"}
-        <Button onclick={duplicate}>Duplizieren</Button>
+        <AlertDialog onOpenChange={(open, d) => removeDraft(open, d.returnValue)}>
+          <AlertDialogTrigger>Entwurf löschen</AlertDialogTrigger>
+          <AlertDialogBackdrop />
+          <AlertDialogContent>
+            <AlertDialogTitle>Entwurf löschen?</AlertDialogTitle>
+            <AlertDialogDescription>Der Entwurf hat noch keine Nummer und wird endgültig entfernt.</AlertDialogDescription>
+            <div class="dialog-actions">
+              <AlertDialogClose>Abbrechen</AlertDialogClose>
+              <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Angebotsentwurf">Löschen</AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+        <Button disabled={busy} onclick={duplicate}>Duplizieren</Button>
         <Button data-variant="solid" disabled={busy} onclick={() => run(() => api.offersFinalize(id), "Angebot abgeschlossen")}>Angebot abschließen</Button>
       {:else}
         <Button onclick={savePdf}>PDF speichern unter…</Button>
-        <Button onclick={duplicate}>Duplizieren</Button>
+        <Button disabled={busy} onclick={duplicate}>Duplizieren</Button>
         {#if offer.status === "open"}
           <Button onclick={() => run(() => api.offersReject(id), "Als abgelehnt markiert")}>Abgelehnt</Button>
-          <Button data-variant="solid" onclick={() => (acceptOpen = true)}>Angenommen…</Button>
+          <Button data-variant="solid" disabled={busy} onclick={openAccept}>Angenommen…</Button>
         {:else if offer.status === "rejected"}
           <Button onclick={() => run(() => api.offersReopen(id), "Wieder geöffnet")}>Wieder öffnen</Button>
         {:else if offer.status === "accepted"}
           {#if canReopenAccepted}<Button onclick={() => run(() => api.offersReopen(id), "Zurück auf offen")}>Zurück auf offen</Button>{/if}
           <Button onclick={() => (confirmOpen = true)}>Auftragsbestätigung…</Button>
-          {#if offer.state === "accepted"}<Button data-variant="solid" onclick={createInvoice}>Rechnung erstellen</Button>{/if}
+          {#if offer.state === "accepted"}<Button data-variant="solid" disabled={busy} onclick={createInvoice}>Rechnung erstellen</Button>{/if}
         {/if}
       {/if}
     </div>

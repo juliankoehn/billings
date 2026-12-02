@@ -88,7 +88,17 @@ pub(crate) fn offer_snapshot(
         intro_text: text.intro.to_string(),
         closing_text: text.closing.to_string(),
         lines,
-        totals: offer.totals.clone(),
+        // Das Angebot zeigt immer die angebotene Summe, auch nach der Annahme.
+        totals: if text.document == DocumentType::Offer {
+            super::offer::offer_totals(
+                &mut offer.lines.clone(),
+                &customer,
+                settings.small_business,
+                false,
+            )
+        } else {
+            offer.totals.clone()
+        },
         payment_method_ids: Vec::new(),
         customer_name: offer.customer_name.clone(),
         project_id: offer.project_id,

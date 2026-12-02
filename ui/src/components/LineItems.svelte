@@ -36,7 +36,7 @@
 
   const blank = (kind: LineDraft["kind"]): LineDraft => ({
     key: newKey(), kind, optional: false, articleId: null, title: "", description: "", quantity: kind === "item" ? "1" : "0",
-    unitCode: "HUR", unitPrice: kind === "item" ? "" : "0", taxRate: settings.taxRates[0] ?? "19", timeEntryIds: [],
+    unitCode: "HUR", unitPrice: kind === "item" ? "" : "0", taxRate: settings.taxRates[0] ?? "19", timeEntryIds: [], offerLineId: null,
   })
 
   function addProduct(productId: unknown) {

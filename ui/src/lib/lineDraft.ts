@@ -12,6 +12,7 @@ export interface LineDraft {
   unitPrice: string
   taxRate: string
   timeEntryIds: string[]
+  offerLineId: string | null
 }
 
 export interface ParsedLine {

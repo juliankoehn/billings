@@ -82,7 +82,7 @@
       nets[key] = l.net
       return {
         key, kind: l.kind, optional: l.optional, articleId: l.articleId, title: l.title, description: l.description,
-        quantity: toInput(l.quantity), unitCode: l.unitCode, unitPrice: toInput(l.unitPrice), taxRate: l.taxRate, timeEntryIds: [],
+        quantity: toInput(l.quantity), unitCode: l.unitCode, unitPrice: toInput(l.unitPrice), taxRate: l.taxRate, timeEntryIds: [], offerLineId: null,
       }
     })
   }

@@ -12,6 +12,9 @@ import type { Settings } from "./generated/Settings"
 import type { TimeEntry } from "./generated/TimeEntry"
 import type { Offer } from "./generated/Offer"
 import type { OfferState } from "./generated/OfferState"
+import type { BillingMode } from "./generated/BillingMode"
+import type { LineInput } from "./generated/LineInput"
+import type { OfferLineBilling } from "./generated/OfferLineBilling"
 import type { OrderConfirmation } from "./generated/OrderConfirmation"
 import type { Totals } from "./generated/Totals"
 
@@ -121,6 +124,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const projects = new Map<string, Project>()
   const entries = new Map<string, TimeEntry>()
   const offers = new Map<string, Offer>()
+  const offerModes = new Map<string, BillingMode>()
   const confirmations = new Map<string, OrderConfirmation>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
@@ -184,17 +188,46 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     const net = counting.reduce((s, l) => s + round2(Number(l.quantity) * Number(l.unitPrice)), 0)
     const tax = counting.reduce((s, l) => s + round2((Number(l.quantity) * Number(l.unitPrice) * Number(l.taxRate)) / 100), 0)
     const live = invoicesOf(o.id)
+    const all = [...invoices.values()].filter((i) => i.offerId === o.id)
+    const billing: OfferLineBilling[] = accepted
+      ? counting.map((l) => {
+          const billed = live.flatMap((i) => i.lines).filter((il) => il.offerLineId === l.id).reduce((s, il) => s + Number(il.quantity), 0)
+          const offered = Number(l.quantity)
+          return { offerLineId: l.id, title: l.title, unitCode: l.unitCode, offered: String(offered), billed: String(billed), open: String(offered - billed), over: billed > offered }
+        })
+      : []
+    const billingMode = accepted && live.length ? (offerModes.get(o.id) ?? "full") : null
     let state: OfferState = o.status
     if (o.status === "open" && o.validUntil < today) state = "expired"
-    if (accepted && live.some((i) => i.status === "issued" || i.status === "paid")) state = "billed"
+    if (billingMode === "positions")
+      state = !live.some((i) => i.status === "draft") && billing.every((b) => Number(b.open) <= 0) ? "billed" : "partiallyBilled"
+    else if (accepted && live.some((i) => i.status === "issued" || i.status === "paid")) state = "billed"
     else if (accepted && live.length) state = "inBilling"
     return structuredClone({
       ...o,
       state,
-      invoiceIds: [...invoices.values()].filter((i) => i.offerId === o.id).map((i) => i.id),
+      billing,
+      billingMode,
+      invoices: all.map((i) => {
+        const r = refresh(i)
+        return { id: r.id, number: r.number, status: r.status, invoiceDate: r.invoiceDate, netTotal: r.totals.netTotal }
+      }),
+      invoiceIds: all.map((i) => i.id),
       lines: o.lines.map((l) => ({ ...l, net: l.kind === "item" ? fix(round2(Number(l.quantity) * Number(l.unitPrice))) : "0" })),
       totals: { lineNets: counting.map((l) => fix(round2(Number(l.quantity) * Number(l.unitPrice)))), groups: [], netTotal: fix(net), taxTotal: fix(tax), grossTotal: fix(net + tax) },
     })
+  }
+
+  const offerInvoiceLine = (l: Offer["lines"][number], quantity: string): LineInput => ({
+    articleId: l.articleId, title: l.title, description: l.description, quantity, unitCode: l.unitCode,
+    unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: [], offerLineId: l.id,
+  })
+  const draftFromOffer = async (o: Offer, lines: LineInput[], mode: BillingMode): Promise<Invoice> => {
+    const draft = await api.invoicesCreateDraft(o.customerId)
+    await api.invoicesUpdateDraft(draft.id, { ...draft, lines, projectId: o.projectId })
+    get(draft.id).offerId = o.id
+    offerModes.set(o.id, mode)
+    return refresh(get(draft.id))
   }
 
   const buildProject = (projectId: string, input: ProjectInput, createdAt: string): Project => {
@@ -454,7 +487,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       ])
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
       const { expectedUpdatedAt: _, ...rest } = input
-      Object.assign(inv, { ...rest, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], id: id(), position: i + 1, net: "0" })) })
+      Object.assign(inv, { ...rest, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], offerLineId: l.offerLineId ?? null, id: id(), position: i + 1, net: "0" })) })
       bindEntries(inv)
       return refresh(inv)
     },
@@ -686,10 +719,11 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
           quantity: billedHours(g.map((e) => e.minutes), p.billingIncrementMinutes), unitCode: "HUR",
           unitPrice: rate?.effectiveRate ?? input.unitPrice!, taxRate: rate?.taxRate ?? input.taxRate ?? settings.taxRates[0],
           timeEntryIds: g.map((e) => e.id),
+          offerLineId: null,
         }))
       })
       const draft = input.draftId ? get(input.draftId) : get((await api.invoicesCreateDraft(p.customerId)).id)
-      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds }))
+      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, offerLineId: l.offerLineId ?? null }))
       return api.invoicesUpdateDraft(draft.id, {
         customerId: draft.customerId, invoiceDate: draft.invoiceDate, serviceTime: draft.serviceTime, paymentDays: draft.paymentDays,
         buyerReference: draft.buyerReference, orderReference: draft.orderReference, introText: draft.introText, closingText: draft.closingText,
@@ -718,7 +752,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         projectId: null, projectName: null, offerDate: today, validUntil: addDays(today, settings.offerValidDays), title: "",
         introText: settings.offerIntroText, closingText: settings.offerClosingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, acceptedAt: null,
-        invoiceIds: [], confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
+        invoiceIds: [], invoices: [], billing: [], billingMode: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
       }
       offers.set(o.id, o)
       return offerView(o)
@@ -807,14 +841,27 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async offersCreateInvoice(offerId) {
       track("offersCreateInvoice", [offerId])
       const o = offerView(offer(offerId))
-      if (o.state === "inBilling" || o.state === "billed") throw validation("status", "Zu diesem Angebot gibt es bereits eine Rechnung")
-      const draft = await api.invoicesCreateDraft(o.customerId)
+      if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können abgerechnet werden")
+      if (o.billingMode) throw validation("status", "Zu diesem Angebot gibt es bereits eine Rechnung")
       const lines = o.lines
         .filter((l) => l.kind === "item" && (!l.optional || l.accepted))
-        .map(({ articleId, title, description, quantity, unitCode, unitPrice, taxRate }) => ({ articleId, title, description, quantity, unitCode, unitPrice, taxRate, timeEntryIds: [] }))
-      await api.invoicesUpdateDraft(draft.id, { ...draft, lines, projectId: o.projectId })
-      get(draft.id).offerId = offerId
-      return refresh(get(draft.id))
+        .map((l) => offerInvoiceLine(l, l.quantity))
+      return draftFromOffer(o, lines, "full")
+    },
+    async offersBillPositions(offerId, quantities) {
+      track("offersBillPositions", [offerId, quantities])
+      const o = offerView(offer(offerId))
+      if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können abgerechnet werden")
+      quantities.forEach((q, i) => {
+        if (Number(q.quantity) < 0) throw validation(`quantities.${i}`, "Menge muss größer als 0 sein")
+        if (!o.billing.some((b) => b.offerLineId === q.offerLineId)) throw validation(`quantities.${i}`, "Position gehört nicht zum Angebot")
+      })
+      const lines = o.lines.flatMap((l) =>
+        quantities.filter((q) => q.offerLineId === l.id && Number(q.quantity) !== 0).map((q) => offerInvoiceLine(l, q.quantity)),
+      )
+      if (!lines.length) throw validation("quantities", "Mindestens eine Position mit Menge angeben")
+      if (o.billingMode === "full") throw validation("status", "Das Angebot wird bereits als Ganzes abgerechnet")
+      return draftFromOffer(o, lines, "positions")
     },
     async invoicesSetProject(invoiceId, projectId) {
       track("invoicesSetProject", [invoiceId, projectId])

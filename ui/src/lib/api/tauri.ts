@@ -104,5 +104,6 @@ export function createTauriApi(): BillingsApi {
     offersConfirmations: (id) => call("offers_confirmations", { id }),
     confirmationsOpenPdf: (id) => call("confirmations_open_pdf", { id }),
     offersCreateInvoice: (id) => call("offers_create_invoice", { id }),
+    offersBillPositions: (id, quantities) => call("offers_bill_positions", { id, quantities }),
   }
 }

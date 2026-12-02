@@ -91,6 +91,7 @@ pub struct LineInput {
     pub time_entry_ids: Vec<Uuid>,
     /// Angebotsposition, aus der die Rechnungsposition stammt.
     #[serde(default)]
+    #[ts(optional = nullable)]
     pub offer_line_id: Option<Uuid>,
 }
 

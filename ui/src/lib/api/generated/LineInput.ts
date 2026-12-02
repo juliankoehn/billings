@@ -8,4 +8,4 @@ timeEntryIds: Array<string>,
 /**
  * Angebotsposition, aus der die Rechnungsposition stammt.
  */
-offerLineId: string | null, };
+offerLineId?: string | null, };

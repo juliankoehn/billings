@@ -92,6 +92,7 @@ pub fn run() {
             commands::offers_confirmations,
             commands::confirmations_open_pdf,
             commands::offers_create_invoice,
+            commands::offers_bill_positions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

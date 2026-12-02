@@ -7,5 +7,6 @@ export const offerStateLabel: Record<OfferState, string> = {
   accepted: "angenommen",
   rejected: "abgelehnt",
   inBilling: "in Abrechnung",
+  partiallyBilled: "teilweise abgerechnet",
   billed: "abgerechnet",
 }

@@ -107,3 +107,17 @@ test("pending edits are saved before the accept dialog opens", async () => {
   expect(api.calls.offersUpdateDraft?.at(-1)?.[1]).toMatchObject({ lines: [{ title: "Basis" }, { title: "Extra Plus" }] })
   expect(within(dialog).getByRole("checkbox", { name: /Extra Plus/ })).toBeInTheDocument()
 })
+
+test("fake bills positions and reports progress", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100"), offerItem("Lizenz", "1", "500")])
+  await api.offersFinalize(o.id)
+  const accepted = await api.offersAccept(o.id, [])
+  const inv = await api.offersBillPositions(o.id, [{ offerLineId: accepted.lines[0].id, quantity: "4" }])
+  expect(inv.lines).toMatchObject([{ title: "Konzept", quantity: "4", offerLineId: accepted.lines[0].id }])
+  const after = await api.offersGet(o.id)
+  expect(after.billing[0]).toMatchObject({ offered: "10", billed: "4", open: "6", over: false })
+  expect(after.state).toBe("partiallyBilled")
+  expect(after.billingMode).toBe("positions")
+  await expect(api.offersCreateInvoice(o.id)).rejects.toThrow("Zu diesem Angebot gibt es bereits eine Rechnung")
+})

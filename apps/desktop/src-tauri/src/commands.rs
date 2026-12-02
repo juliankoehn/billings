@@ -6,6 +6,7 @@ use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
 use billings_core::model::offer::{
     Offer, OfferInput, OfferState, OfferSummary, OrderConfirmation, OrderConfirmationInput,
+    PositionQuantity,
 };
 use billings_core::model::project::{Project, ProjectInput, ProjectOverview, ProjectStats};
 use billings_core::model::settings::{NumberSequence, Settings};
@@ -442,4 +443,13 @@ pub async fn confirmations_open_pdf(
 #[tauri::command]
 pub async fn offers_create_invoice(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
     core.offers().create_invoice(id, today())
+}
+
+#[tauri::command]
+pub async fn offers_bill_positions(
+    core: State<'_, Core>,
+    id: Uuid,
+    quantities: Vec<PositionQuantity>,
+) -> R<Invoice> {
+    core.offers().bill_positions(id, quantities, today())
 }

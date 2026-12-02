@@ -1,8 +1,11 @@
 pub mod article;
+pub mod confirmation;
 pub mod customer;
 pub mod design;
 pub mod invoice;
 pub mod issue;
+pub mod offer;
+pub mod offer_pdf;
 pub mod project;
 pub mod settings;
 pub mod time;
@@ -90,5 +93,9 @@ impl Core {
 
     pub fn time(&self) -> time::TimeService<'_> {
         time::TimeService { core: self }
+    }
+
+    pub fn offers(&self) -> offer::OfferService<'_> {
+        offer::OfferService { core: self }
     }
 }

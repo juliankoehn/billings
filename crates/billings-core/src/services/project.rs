@@ -284,17 +284,29 @@ impl ProjectService<'_> {
         let mut conn = self.core.conn();
         let current = load_project(&conn, id)?;
         validate(&conn, &input)?;
-        if current.customer_id != input.customer_id
-            && count(
+        if current.customer_id != input.customer_id {
+            if count(
                 &conn,
                 "SELECT COUNT(*) FROM invoices WHERE project_id = ?1",
                 id,
             )? > 0
-        {
-            return Err(CoreError::invalid(
-                "customerId",
-                "Projekt hat Rechnungen – Kunde kann nicht mehr geändert werden",
-            ));
+            {
+                return Err(CoreError::invalid(
+                    "customerId",
+                    "Projekt hat Rechnungen – Kunde kann nicht mehr geändert werden",
+                ));
+            }
+            if count(
+                &conn,
+                "SELECT COUNT(*) FROM offers WHERE project_id = ?1",
+                id,
+            )? > 0
+            {
+                return Err(CoreError::invalid(
+                    "customerId",
+                    "Projekt hat Angebote – Kunde kann nicht mehr geändert werden",
+                ));
+            }
         }
         for removed in current
             .rates
@@ -381,6 +393,17 @@ impl ProjectService<'_> {
             return Err(CoreError::invalid(
                 "id",
                 "Projekt hat erfasste Zeit – stattdessen abschließen",
+            ));
+        }
+        if count(
+            &conn,
+            "SELECT COUNT(*) FROM offers WHERE project_id = ?1",
+            id,
+        )? > 0
+        {
+            return Err(CoreError::invalid(
+                "id",
+                "Projekt hat Angebote – stattdessen abschließen",
             ));
         }
         conn.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;

@@ -19,6 +19,12 @@ import type { BillHoursInput } from "./generated/BillHoursInput"
 import type { RunningTimer } from "./generated/RunningTimer"
 import type { TimeEntry } from "./generated/TimeEntry"
 import type { TimeEntryInput } from "./generated/TimeEntryInput"
+import type { Offer } from "./generated/Offer"
+import type { OfferInput } from "./generated/OfferInput"
+import type { OfferState } from "./generated/OfferState"
+import type { OfferSummary } from "./generated/OfferSummary"
+import type { OrderConfirmation } from "./generated/OrderConfirmation"
+import type { OrderConfirmationInput } from "./generated/OrderConfirmationInput"
 import type { InvoiceDesign } from "./generated/InvoiceDesign"
 import type { LetterheadSlot } from "./generated/LetterheadSlot"
 import type { Settings } from "./generated/Settings"
@@ -80,6 +86,22 @@ export interface BillingsApi {
   timeStop(): Promise<TimeEntry | null>
   timeRunning(): Promise<RunningTimer | null>
   timeBill(input: BillHoursInput): Promise<Invoice>
+  offersList(state?: OfferState, customerId?: string, projectId?: string): Promise<OfferSummary[]>
+  offersGet(id: string): Promise<Offer>
+  offersCreateDraft(customerId: string): Promise<Offer>
+  offersUpdateDraft(id: string, input: OfferInput): Promise<Offer>
+  offersDeleteDraft(id: string): Promise<void>
+  offersFinalize(id: string): Promise<Offer>
+  offersAccept(id: string, acceptedOptional: string[]): Promise<Offer>
+  offersReject(id: string): Promise<Offer>
+  offersReopen(id: string): Promise<Offer>
+  offersDuplicate(id: string): Promise<Offer>
+  offersPreview(id: string): Promise<string[]>
+  offersSavePdfAs(id: string): Promise<string | null>
+  offersConfirm(id: string, input: OrderConfirmationInput): Promise<OrderConfirmation>
+  offersConfirmations(id: string): Promise<OrderConfirmation[]>
+  confirmationsOpenPdf(id: string): Promise<void>
+  offersCreateInvoice(id: string): Promise<Invoice>
 }
 
 export class ApiError extends Error {

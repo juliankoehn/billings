@@ -1,0 +1,52 @@
+import { render, screen, within } from "@testing-library/svelte"
+import userEvent from "@testing-library/user-event"
+import App from "../App.svelte"
+import { type FakeApi, offerItem, offerWith, seedOffers } from "./offerFixtures"
+
+function start(hash: string, api: FakeApi) {
+  window.location.hash = hash
+  render(App, { props: { api } })
+}
+
+test("creates an offer from the list", async () => {
+  const { api } = await seedOffers()
+  start("#/offers", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Neues Angebot" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neues Angebot" })
+  await user.click(within(dialog).getByRole("combobox", { name: "Kunde" }))
+  await user.click(await screen.findByRole("option", { name: "ACME GmbH" }))
+  await user.click(within(dialog).getByRole("button", { name: "Angebot anlegen" }))
+  await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/offers\/.+/))
+  expect(api.calls.offersCreateDraft).toHaveLength(1)
+})
+
+test("lists offers with expired badge", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")], { validUntil: "2026-11-30", title: "Website" })
+  await api.offersFinalize(o.id)
+  start("#/offers", api)
+  const table = await screen.findByRole("table", { name: "Angebote" })
+  const row = (await within(table).findByText("Website")).closest("tr")!
+  expect(within(row).getByText("abgelaufen")).toBeInTheDocument()
+  expect(within(row).getByText(/AN-2026-0001/)).toBeInTheDocument()
+})
+
+test("switches between invoices and offers", async () => {
+  const { api } = await seedOffers()
+  start("#/invoices", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("link", { name: "Angebote" }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Angebote" })).toBeInTheDocument()
+  await user.click(screen.getByRole("link", { name: "Rechnungen" }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Vorgänge" })).toBeInTheDocument()
+})
+
+test("customer page lists offers", async () => {
+  const { api, acme } = await seedOffers()
+  await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")], { title: "Website" })
+  start(`#/customers/${acme.id}`, api)
+  const region = await screen.findByRole("region", { name: "Angebote" })
+  expect(await within(region).findByText("Website")).toBeInTheDocument()
+  expect(within(region).getByRole("button", { name: "Neues Angebot" })).toBeInTheDocument()
+})

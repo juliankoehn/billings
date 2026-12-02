@@ -1,0 +1,206 @@
+//! Angebote und Auftragsbestätigungen werden über dieselbe Druckvorlage wie Rechnungen
+//! ausgegeben: sie werden dafür in einen `InvoiceSnapshot` mit passendem `DocumentType` übersetzt.
+
+use super::Core;
+use super::customer::load_customer;
+use super::offer::{OfferService, load_offer};
+use super::settings::load_settings;
+use crate::error::Result;
+use crate::model::customer::Customer;
+use crate::model::invoice::{
+    DocumentType, Invoice, InvoiceKind, InvoiceSnapshot, InvoiceStatus, Line, ServiceTime,
+    SnapshotProject,
+};
+use crate::model::offer::{Offer, OfferSnapshot, OfferStatus};
+use chrono::NaiveDate;
+use rusqlite::{Connection, OptionalExtension};
+use uuid::Uuid;
+
+/// Kunde wie beim Annehmen eingefroren, sonst der aktuelle.
+pub(crate) fn offer_customer(conn: &Connection, offer: &Offer) -> Result<Customer> {
+    let snapshot: Option<String> = conn
+        .query_row(
+            "SELECT snapshot FROM offers WHERE id = ?1",
+            [offer.id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    match snapshot {
+        Some(json) => Ok(serde_json::from_str::<OfferSnapshot>(&json)?.customer),
+        None => load_customer(conn, offer.customer_id),
+    }
+}
+
+pub(crate) struct DocumentText<'a> {
+    pub document: DocumentType,
+    pub number: &'a str,
+    pub date: NaiveDate,
+    pub intro: &'a str,
+    pub closing: &'a str,
+}
+
+/// Übersetzt ein Angebot in die Druckdaten. Für die Auftragsbestätigung entfallen
+/// nicht beauftragte optionale Positionen; beauftragte werden zu normalen Positionen.
+pub(crate) fn offer_snapshot(
+    core: &Core,
+    conn: &Connection,
+    offer: &Offer,
+    text: DocumentText,
+) -> Result<InvoiceSnapshot> {
+    let customer = offer_customer(conn, offer)?;
+    let settings = load_settings(conn)?;
+    let confirmation = text.document == DocumentType::OrderConfirmation;
+    let lines: Vec<Line> = offer
+        .lines
+        .iter()
+        .filter(|l| !confirmation || !l.optional || l.accepted)
+        .map(|l| Line {
+            id: l.id,
+            position: l.position,
+            article_id: l.article_id,
+            title: l.title.clone(),
+            description: l.description.clone(),
+            quantity: l.quantity,
+            unit_code: l.unit_code.clone(),
+            unit_price: l.unit_price,
+            tax_rate: l.tax_rate,
+            net: l.net,
+            time_entry_ids: Vec::new(),
+            kind: l.kind,
+            optional: l.optional && !confirmation,
+        })
+        .collect();
+    let carrier = Invoice {
+        id: offer.id,
+        status: InvoiceStatus::Draft,
+        kind: InvoiceKind::Invoice,
+        number: None,
+        cancels_id: None,
+        cancelled_by_id: None,
+        customer_id: offer.customer_id,
+        invoice_date: text.date,
+        service_time: ServiceTime::Date { date: text.date },
+        payment_days: 0,
+        due_date: text.date,
+        buyer_reference: String::new(),
+        order_reference: String::new(),
+        intro_text: text.intro.to_string(),
+        closing_text: text.closing.to_string(),
+        lines,
+        // Das Angebot zeigt immer die angebotene Summe, auch nach der Annahme.
+        totals: if text.document == DocumentType::Offer {
+            super::offer::offer_totals(
+                &mut offer.lines.clone(),
+                &customer,
+                settings.small_business,
+                false,
+            )
+        } else {
+            offer.totals.clone()
+        },
+        payment_method_ids: Vec::new(),
+        customer_name: offer.customer_name.clone(),
+        project_id: offer.project_id,
+        project_name: offer.project_name.clone(),
+        time_report: false,
+        offer_id: None,
+        snapshot: None,
+        pdf_file: None,
+        pdf_sha256: None,
+        xml_file: None,
+        issued_at: None,
+        paid_on: None,
+        created_at: offer.created_at,
+        updated_at: offer.updated_at,
+    };
+    let mut snap = crate::pdf::build_snapshot(&carrier, &customer, &settings, text.number, None);
+    snap.document = text.document;
+    snap.payments = Vec::new();
+    snap.e_invoice = None;
+    if text.document == DocumentType::Offer {
+        snap.valid_until = Some(offer.valid_until);
+    } else {
+        snap.offer_number = offer.number.clone();
+        snap.offer_date = Some(offer.offer_date);
+    }
+    snap.project = offer.project_name.clone().map(|name| SnapshotProject {
+        name,
+        number: offer_project_number(conn, offer).unwrap_or_default(),
+    });
+    super::invoice::attach_design(
+        core,
+        &settings,
+        &mut snap,
+        text.document != DocumentType::Offer,
+    )?;
+    let logo = super::invoice::load_logo(core, &settings);
+    snap.logo = logo
+        .as_ref()
+        .map(|(b, f)| crate::model::invoice::SnapshotLogo::new(b, f));
+    Ok(snap)
+}
+
+fn offer_project_number(conn: &Connection, offer: &Offer) -> Option<String> {
+    let pid = offer.project_id?;
+    super::project::load_project(conn, pid)
+        .ok()
+        .map(|p| p.number)
+}
+
+impl OfferService<'_> {
+    fn preview_snapshot(&self, id: Uuid) -> Result<(InvoiceSnapshot, bool)> {
+        let conn = self.core.conn();
+        let offer = load_offer(&conn, id, chrono::Local::now().date_naive())?;
+        let draft = offer.status == OfferStatus::Draft;
+        let number = offer.number.clone().unwrap_or_default();
+        let snap = offer_snapshot(
+            self.core,
+            &conn,
+            &offer,
+            DocumentText {
+                document: DocumentType::Offer,
+                number: &number,
+                date: offer.offer_date,
+                intro: &offer.intro_text,
+                closing: &offer.closing_text,
+            },
+        )?;
+        Ok((snap, draft))
+    }
+
+    pub fn preview_svg(&self, id: Uuid) -> Result<Vec<String>> {
+        let (snap, draft) = self.preview_snapshot(id)?;
+        let logo = snap.logo.as_ref().map(|l| (l.bytes(), l.format.clone()));
+        crate::pdf::render_svg(
+            &snap,
+            logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())),
+            draft,
+        )
+    }
+
+    pub fn suggested_file_name(&self, id: Uuid) -> Result<String> {
+        let offer = self.get(id)?;
+        let number = offer.number.unwrap_or_else(|| "Entwurf".into());
+        Ok(format!("Angebot-{}.pdf", super::issue::file_name(&number)))
+    }
+
+    pub fn export_pdf(&self, id: Uuid, target: &std::path::Path) -> Result<()> {
+        let pdf = self.preview_pdf(id)?;
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(target, pdf)?;
+        Ok(())
+    }
+
+    pub fn preview_pdf(&self, id: Uuid) -> Result<Vec<u8>> {
+        let (snap, draft) = self.preview_snapshot(id)?;
+        let logo = snap.logo.as_ref().map(|l| (l.bytes(), l.format.clone()));
+        crate::pdf::render_pdf(
+            &snap,
+            logo.as_ref().map(|(b, f)| (b.as_slice(), f.as_str())),
+            draft,
+        )
+    }
+}

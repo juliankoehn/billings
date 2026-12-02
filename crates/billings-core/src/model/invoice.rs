@@ -141,6 +141,23 @@ pub struct Line {
     pub net: Decimal,
     #[serde(default)]
     pub time_entry_ids: Vec<Uuid>,
+    /// Nur Angebote kennen Überschriften, Textblöcke und optionale Positionen.
+    #[serde(default)]
+    pub kind: crate::model::offer::OfferLineKind,
+    #[serde(default)]
+    pub optional: bool,
+}
+
+/// Welches Dokument ein Snapshot darstellt; Angebote und Auftragsbestätigungen nutzen
+/// dieselbe Druckvorlage wie Rechnungen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DocumentType {
+    #[default]
+    Invoice,
+    Offer,
+    OrderConfirmation,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -187,6 +204,15 @@ pub struct InvoiceSnapshot {
     pub time_report: Option<Vec<SnapshotTimeEntry>>,
     #[serde(default)]
     pub billing_increment: Option<u32>,
+    #[serde(default)]
+    pub document: DocumentType,
+    #[serde(default)]
+    pub valid_until: Option<NaiveDate>,
+    /// Angebot, auf das sich AB oder Rechnung beziehen.
+    #[serde(default)]
+    pub offer_number: Option<String>,
+    #[serde(default)]
+    pub offer_date: Option<NaiveDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -280,6 +306,8 @@ pub struct Invoice {
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub time_report: bool,
+    /// Angebot, aus dem die Rechnung erstellt wurde.
+    pub offer_id: Option<Uuid>,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,
@@ -309,4 +337,5 @@ pub struct InvoiceSummary {
     pub related_number: Option<String>,
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
+    pub offer_id: Option<Uuid>,
 }

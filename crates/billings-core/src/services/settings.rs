@@ -191,6 +191,31 @@ pub(crate) fn save_settings(conn: &Connection, settings: Settings) -> Result<Set
                 )
             })?;
         }
+        for (field, pattern) in [
+            ("offerNumberFormat", &settings.offer_number_format),
+            (
+                "confirmationNumberFormat",
+                &settings.confirmation_number_format,
+            ),
+        ] {
+            validate_pattern(pattern).map_err(|_| {
+                CoreError::invalid(field, "Laufnummer {NNNN} fehlt oder Format ungültig")
+            })?;
+        }
+        for (field, n) in [
+            ("nextOfferNumber", settings.next_offer_number),
+            ("nextConfirmationNumber", settings.next_confirmation_number),
+        ] {
+            if n == 0 {
+                return Err(CoreError::invalid(field, "muss mindestens 1 sein"));
+            }
+        }
+        if !(1..=365).contains(&settings.offer_valid_days) {
+            return Err(CoreError::invalid(
+                "offerValidDays",
+                "Zwischen 1 und 365 Tagen",
+            ));
+        }
         if settings.next_project_number == 0 {
             return Err(CoreError::invalid(
                 "nextProjectNumber",

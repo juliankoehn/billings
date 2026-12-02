@@ -4,6 +4,9 @@ use billings_core::model::article::{Article, ArticleInput};
 use billings_core::model::customer::{Customer, CustomerInput};
 use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
+use billings_core::model::offer::{
+    Offer, OfferInput, OfferState, OfferSummary, OrderConfirmation, OrderConfirmationInput,
+};
 use billings_core::model::project::{Project, ProjectInput, ProjectOverview, ProjectStats};
 use billings_core::model::settings::{NumberSequence, Settings};
 use billings_core::model::time::{BillHoursInput, RunningTimer, TimeEntry, TimeEntryInput};
@@ -334,4 +337,109 @@ pub async fn invoices_pdf_file_name(core: State<'_, Core>, id: Uuid) -> R<String
 pub async fn invoices_export_pdf(core: State<'_, Core>, id: Uuid, target: String) -> R<()> {
     core.invoices()
         .export_pdf(id, std::path::Path::new(&target))
+}
+
+#[tauri::command]
+pub async fn offers_list(
+    core: State<'_, Core>,
+    state: Option<OfferState>,
+    customer_id: Option<Uuid>,
+    project_id: Option<Uuid>,
+) -> R<Vec<OfferSummary>> {
+    core.offers().list(state, customer_id, project_id, today())
+}
+
+#[tauri::command]
+pub async fn offers_get(core: State<'_, Core>, id: Uuid) -> R<Offer> {
+    core.offers().get(id)
+}
+
+#[tauri::command]
+pub async fn offers_create_draft(core: State<'_, Core>, customer_id: Uuid) -> R<Offer> {
+    core.offers().create_draft(customer_id, today())
+}
+
+#[tauri::command]
+pub async fn offers_update_draft(core: State<'_, Core>, id: Uuid, input: OfferInput) -> R<Offer> {
+    core.offers().update_draft(id, input)
+}
+
+#[tauri::command]
+pub async fn offers_delete_draft(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.offers().delete_draft(id)
+}
+
+#[tauri::command]
+pub async fn offers_finalize(core: State<'_, Core>, id: Uuid) -> R<Offer> {
+    core.offers().finalize(id, today())
+}
+
+#[tauri::command]
+pub async fn offers_accept(
+    core: State<'_, Core>,
+    id: Uuid,
+    accepted_optional: Vec<Uuid>,
+) -> R<Offer> {
+    core.offers().accept(id, accepted_optional, today())
+}
+
+#[tauri::command]
+pub async fn offers_reject(core: State<'_, Core>, id: Uuid) -> R<Offer> {
+    core.offers().reject(id)
+}
+
+#[tauri::command]
+pub async fn offers_reopen(core: State<'_, Core>, id: Uuid) -> R<Offer> {
+    core.offers().reopen(id)
+}
+
+#[tauri::command]
+pub async fn offers_duplicate(core: State<'_, Core>, id: Uuid) -> R<Offer> {
+    core.offers().duplicate(id, today())
+}
+
+#[tauri::command]
+pub async fn offers_preview(core: State<'_, Core>, id: Uuid) -> R<Vec<String>> {
+    core.offers().preview_svg(id)
+}
+
+#[tauri::command]
+pub async fn offers_pdf_file_name(core: State<'_, Core>, id: Uuid) -> R<String> {
+    core.offers().suggested_file_name(id)
+}
+
+#[tauri::command]
+pub async fn offers_export_pdf(core: State<'_, Core>, id: Uuid, target: String) -> R<()> {
+    core.offers().export_pdf(id, std::path::Path::new(&target))
+}
+
+#[tauri::command]
+pub async fn offers_confirm(
+    core: State<'_, Core>,
+    id: Uuid,
+    input: OrderConfirmationInput,
+) -> R<OrderConfirmation> {
+    core.offers().confirm(id, input)
+}
+
+#[tauri::command]
+pub async fn offers_confirmations(core: State<'_, Core>, id: Uuid) -> R<Vec<OrderConfirmation>> {
+    core.offers().confirmations(id)
+}
+
+#[tauri::command]
+pub async fn confirmations_open_pdf(
+    app: tauri::AppHandle,
+    core: State<'_, Core>,
+    id: Uuid,
+) -> R<()> {
+    let path = core.offers().confirmation_pdf_path(id)?;
+    app.opener()
+        .open_path(path.to_string_lossy(), None::<&str>)
+        .map_err(|e| CoreError::Io(e.to_string()))
+}
+
+#[tauri::command]
+pub async fn offers_create_invoice(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
+    core.offers().create_invoice(id, today())
 }

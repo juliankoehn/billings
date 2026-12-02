@@ -186,7 +186,7 @@ fn check(conn: &Connection, inv: &Invoice, today: NaiveDate) -> Result<IssueChec
     })
 }
 
-fn file_name(number: &str) -> String {
+pub(crate) fn file_name(number: &str) -> String {
     number
         .chars()
         .map(|c| {
@@ -215,7 +215,7 @@ impl Drop for WrittenFile {
     }
 }
 
-fn write_durable(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
+pub(crate) fn write_durable(path: &std::path::Path, bytes: &[u8]) -> Result<()> {
     if path.exists() {
         return Err(CoreError::Io(format!(
             "Datei existiert bereits: {}",
@@ -284,6 +284,7 @@ impl InvoiceService<'_> {
         let mut snap = build_snapshot(inv, customer, settings, &number, cancels_number);
         super::invoice::attach_project(conn, inv, &mut snap)?;
         super::invoice::attach_time_report(conn, inv, &mut snap)?;
+        super::invoice::attach_offer(conn, inv, &mut snap)?;
         super::invoice::attach_design(self.core, settings, &mut snap, true)?;
         let logo = load_logo(self.core, settings);
         snap.logo = logo

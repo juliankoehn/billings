@@ -1,3 +1,4 @@
+import type { OfferLineInput } from "./generated/OfferLineInput"
 import { defaultSettings, createFakeApi } from "./fake"
 
 // Synthetic sample data for the browser dev preview only.
@@ -50,5 +51,28 @@ export async function createSampleApi() {
   await time("2026-11-24", 300, "Komponenten Header und Navigation")
   await time("2026-11-26", 140, "Formulare und Validierung")
   await time("2026-12-01", 75, "Review und Feinschliff")
+
+  const offerLine = (title: string, quantity: string, unitPrice: string, extra: Partial<OfferLineInput> = {}): OfferLineInput =>
+    ({ kind: "item", articleId: null, title, description: "", quantity, unitCode: "HUR", unitPrice, taxRate: "19", optional: false, ...extra })
+  const heading = (title: string) => offerLine(title, "0", "0", { kind: "heading" })
+  const makeOffer = async (customerId: string, title: string, lines: OfferLineInput[], projectId: string | null = null) => {
+    const o = await api.offersCreateDraft(customerId)
+    return api.offersUpdateDraft(o.id, {
+      customerId, projectId, offerDate: o.offerDate, validUntil: o.validUntil, title,
+      introText: "vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen an:", closingText: "Wir freuen uns auf Ihre Rückmeldung.", lines,
+    })
+  }
+  const shop = await makeOffer(nord.id, "Online-Shop", [
+    heading("Phase 1 · Konzept"),
+    offerLine("Workshop und Anforderungen", "8", "180"),
+    heading("Phase 2 · Umsetzung"),
+    offerLine("Entwicklung Shop-Frontend", "60", "180"),
+    offerLine("Wartung 12 Monate", "12", "150", { optional: true, unitCode: "MON" }),
+  ])
+  await api.offersFinalize(shop.id)
+  const portal = await makeOffer(acme.id, "Kundenportal", [offerLine("Konzept Kundenportal", "16", "180")], relaunch.id)
+  await api.offersFinalize(portal.id)
+  await api.offersAccept(portal.id, [])
+  await api.offersConfirm(portal.id, { date: "2026-12-01", introText: settings.confirmationIntroText, closingText: "" })
   return api
 }

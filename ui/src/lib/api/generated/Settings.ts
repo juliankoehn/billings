@@ -10,4 +10,8 @@ export type Settings = { company: Company, bank: BankAccount, smallBusiness: boo
 /**
  * Leer = Projekte bekommen keine automatische Nummer.
  */
-projectNumberFormat: string, nextProjectNumber: number, paymentMethods: Array<PaymentMethod>, zugferd: boolean, design: InvoiceDesign, };
+projectNumberFormat: string, nextProjectNumber: number, offerNumberFormat: string, nextOfferNumber: number, confirmationNumberFormat: string, nextConfirmationNumber: number, offerValidDays: number, offerIntroText: string, offerClosingText: string, 
+/**
+ * Platzhalter {Nummer} und {Datum} beziehen sich auf das Angebot.
+ */
+confirmationIntroText: string, paymentMethods: Array<PaymentMethod>, zugferd: boolean, design: InvoiceDesign, };

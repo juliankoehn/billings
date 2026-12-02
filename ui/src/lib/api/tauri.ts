@@ -81,5 +81,28 @@ export function createTauriApi(): BillingsApi {
     timeStop: () => call("time_stop"),
     timeRunning: () => call("time_running"),
     timeBill: (input) => call("time_bill", { input }),
+    offersList: (state, customerId, projectId) =>
+      call("offers_list", { state: state ?? null, customerId: customerId ?? null, projectId: projectId ?? null }),
+    offersGet: (id) => call("offers_get", { id }),
+    offersCreateDraft: (customerId) => call("offers_create_draft", { customerId }),
+    offersUpdateDraft: (id, input) => call("offers_update_draft", { id, input }),
+    offersDeleteDraft: (id) => call("offers_delete_draft", { id }),
+    offersFinalize: (id) => call("offers_finalize", { id }),
+    offersAccept: (id, acceptedOptional) => call("offers_accept", { id, acceptedOptional }),
+    offersReject: (id) => call("offers_reject", { id }),
+    offersReopen: (id) => call("offers_reopen", { id }),
+    offersDuplicate: (id) => call("offers_duplicate", { id }),
+    offersPreview: (id) => call("offers_preview", { id }),
+    offersSavePdfAs: async (id) => {
+      const defaultPath = await call<string>("offers_pdf_file_name", { id })
+      const target = await save({ defaultPath, filters: [{ name: "PDF", extensions: ["pdf"] }] })
+      if (!target) return null
+      await call("offers_export_pdf", { id, target })
+      return target
+    },
+    offersConfirm: (id, input) => call("offers_confirm", { id, input }),
+    offersConfirmations: (id) => call("offers_confirmations", { id }),
+    confirmationsOpenPdf: (id) => call("confirmations_open_pdf", { id }),
+    offersCreateInvoice: (id) => call("offers_create_invoice", { id }),
   }
 }

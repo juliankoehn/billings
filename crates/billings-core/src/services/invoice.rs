@@ -35,7 +35,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report";
+    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report, offer_id";
 
 struct Header {
     inv: Invoice,
@@ -75,6 +75,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             project_id: opt_uuid(23)?,
             project_name: None,
             time_report: r.get(24)?,
+            offer_id: opt_uuid(25)?,
             snapshot: None,
             pdf_file: r.get(15)?,
             pdf_sha256: r.get(16)?,
@@ -116,6 +117,8 @@ fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
                 tax_rate: dec(r, 8)?,
                 net: Decimal::ZERO,
                 time_entry_ids: serde_json::from_str(&r.get::<_, String>(9)?).map_err(conv)?,
+                kind: Default::default(),
+                optional: false,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -231,6 +234,24 @@ pub(crate) fn attach_time_report(
         |r| r.get(0),
     )?;
     snap.time_report = Some(entries);
+    Ok(())
+}
+
+/// Rechnungen aus einem Angebot nennen das Angebot im Infoblock.
+pub(crate) fn attach_offer(
+    conn: &Connection,
+    inv: &Invoice,
+    snap: &mut InvoiceSnapshot,
+) -> Result<()> {
+    if let Some(oid) = inv.offer_id {
+        let (number, date): (Option<String>, String) = conn.query_row(
+            "SELECT number, offer_date FROM offers WHERE id = ?1",
+            [oid.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        snap.offer_number = number;
+        snap.offer_date = Some(self::date(&date)?);
+    }
     Ok(())
 }
 
@@ -523,6 +544,7 @@ impl InvoiceService<'_> {
             let conn = self.core.conn();
             attach_project(&conn, &inv, &mut snap)?;
             attach_time_report(&conn, &inv, &mut snap)?;
+            attach_offer(&conn, &inv, &mut snap)?;
         }
         attach_design(self.core, &settings, &mut snap, false)?;
         let logo = load_logo(self.core, &settings);
@@ -578,6 +600,7 @@ impl InvoiceService<'_> {
                     let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
                     attach_project(&conn, &inv, &mut snap)?;
                     attach_time_report(&conn, &inv, &mut snap)?;
+                    attach_offer(&conn, &inv, &mut snap)?;
                     attach_design(self.core, &settings, &mut snap, false)?;
                     (snap, true, settings)
                 }
@@ -630,6 +653,7 @@ impl InvoiceService<'_> {
                 paid_on: inv.paid_on,
                 project_id: inv.project_id,
                 project_name: inv.project_name,
+                offer_id: inv.offer_id,
             });
         }
         Ok(out)

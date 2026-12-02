@@ -169,6 +169,10 @@ pub fn build_snapshot(
         project: None,
         time_report: None,
         billing_increment: None,
+        document: Default::default(),
+        valid_until: None,
+        offer_number: None,
+        offer_date: None,
     }
 }
 

@@ -193,8 +193,19 @@
   ),
   ..if table-style != "plain" { (table.hline(stroke: rule),) } else { () },
   ..d.lines.map(l => {
+    let kind = l.at("kind", default: "item")
+    if kind == "heading" {
+      return (table.cell(colspan: headers.len(), inset: (x: 2mm, top: 3mm, bottom: 1mm), text(weight: "semibold", l.title)),)
+    }
+    if kind == "text" {
+      let body = if l.description == "" { l.title } else [#l.title \ #l.description]
+      return (table.cell(colspan: headers.len(), text(fill: muted, body)),)
+    }
     let title = if l.description == "" { l.title } else {
       [#l.title \ #text(size: base-size - 1.5pt, fill: muted, l.description)]
+    }
+    if l.at("optional", default: false) {
+      title = [#title \ #text(size: base-size - 1.5pt, fill: muted, "optional")]
     }
     let cells = (l.pos, title, l.qty, l.unit, l.price)
     if d.show_rate { cells.push(l.rate) }

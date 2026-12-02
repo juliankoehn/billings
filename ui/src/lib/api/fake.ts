@@ -10,6 +10,9 @@ import type { ProjectInput } from "./generated/ProjectInput"
 import type { ProjectStats } from "./generated/ProjectStats"
 import type { Settings } from "./generated/Settings"
 import type { TimeEntry } from "./generated/TimeEntry"
+import type { Offer } from "./generated/Offer"
+import type { OfferState } from "./generated/OfferState"
+import type { OrderConfirmation } from "./generated/OrderConfirmation"
 import type { Totals } from "./generated/Totals"
 
 // In-memory stand-in for the Rust core, for UI tests only.
@@ -47,6 +50,14 @@ export function defaultSettings(): Settings {
     nextCustomerNumber: 1,
     projectNumberFormat: "P-{NNNN}",
     nextProjectNumber: 1,
+    offerNumberFormat: "AN-{YYYY}-{NNNN}",
+    nextOfferNumber: 1,
+    confirmationNumberFormat: "AB-{YYYY}-{NNNN}",
+    nextConfirmationNumber: 1,
+    offerValidDays: 30,
+    offerIntroText: "",
+    offerClosingText: "",
+    confirmationIntroText: "Vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihren Auftrag zu unserem Angebot {Nummer} vom {Datum}.",
     paymentMethods: [],
     zugferd: true,
     design: {
@@ -109,6 +120,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const articles = new Map<string, Article>()
   const projects = new Map<string, Project>()
   const entries = new Map<string, TimeEntry>()
+  const offers = new Map<string, Offer>()
+  const confirmations = new Map<string, OrderConfirmation>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
   let idCounter = 0
@@ -155,6 +168,34 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   }
 
   const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
+  const validation = (field: string, message: string) => new ApiError({ code: "validation", message, issues: [{ field, message }] })
+  const numbered = (format: string, n: number) =>
+    format.replace("{YYYY}", today.slice(0, 4)).replace(/\{(N+)\}/, (_, d: string) => String(n).padStart(d.length, "0"))
+  const offer = (offerId: string) => {
+    const o = offers.get(offerId)
+    if (!o) throw notFound()
+    return o
+  }
+  const invoicesOf = (offerId: string) => [...invoices.values()].filter((i) => i.offerId === offerId && i.status !== "cancelled")
+  // Testdouble: Summen und Zustände vereinfacht wie in billings-core.
+  const offerView = (o: Offer): Offer => {
+    const accepted = o.status === "accepted"
+    const counting = o.lines.filter((l) => l.kind === "item" && (!l.optional || (accepted && l.accepted)))
+    const net = counting.reduce((s, l) => s + round2(Number(l.quantity) * Number(l.unitPrice)), 0)
+    const tax = counting.reduce((s, l) => s + round2((Number(l.quantity) * Number(l.unitPrice) * Number(l.taxRate)) / 100), 0)
+    const live = invoicesOf(o.id)
+    let state: OfferState = o.status
+    if (o.status === "open" && o.validUntil < today) state = "expired"
+    if (accepted && live.some((i) => i.status === "issued" || i.status === "paid")) state = "billed"
+    else if (accepted && live.length) state = "inBilling"
+    return structuredClone({
+      ...o,
+      state,
+      invoiceIds: [...invoices.values()].filter((i) => i.offerId === o.id).map((i) => i.id),
+      lines: o.lines.map((l) => ({ ...l, net: l.kind === "item" ? fix(round2(Number(l.quantity) * Number(l.unitPrice))) : "0" })),
+      totals: { lineNets: counting.map((l) => fix(round2(Number(l.quantity) * Number(l.unitPrice)))), groups: [], netTotal: fix(net), taxTotal: fix(tax), grossTotal: fix(net + tax) },
+    })
+  }
 
   const buildProject = (projectId: string, input: ProjectInput, createdAt: string): Project => {
     const c = customers.get(input.customerId)
@@ -378,7 +419,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
           relatedNumber: invoices.get(i.cancelledById ?? i.cancelsId ?? "")?.number ?? null,
           id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
           invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
-          projectId: i.projectId, projectName: i.projectName,
+          projectId: i.projectId, projectName: i.projectName, offerId: i.offerId,
         }))
     },
     async invoicesGet(invoiceId) {
@@ -394,7 +435,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
         customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, xmlFile: null, issuedAt: null, paidOn: null,
-        createdAt: today, updatedAt: today, projectId: null, projectName: null, timeReport: false,
+        createdAt: today, updatedAt: today, projectId: null, projectName: null, timeReport: false, offerId: null,
       }
       invoices.set(inv.id, inv)
       return refresh(inv)
@@ -655,6 +696,125 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         paymentMethodIds: draft.paymentMethodIds, projectId: p.id, timeReport: draft.timeReport || input.timeReport,
         lines: [...existing, ...lines],
       })
+    },
+    async offersList(state, customerId, projectId) {
+      return [...offers.values()]
+        .map(offerView)
+        .filter((o) => (!state || o.state === state) && (!customerId || o.customerId === customerId) && (!projectId || o.projectId === projectId))
+        .map((o) => ({
+          id: o.id, number: o.number, state: o.state, customerId: o.customerId, customerName: o.customerName, projectId: o.projectId,
+          title: o.title, offerDate: o.offerDate, validUntil: o.validUntil, netTotal: o.totals.netTotal, grossTotal: o.totals.grossTotal,
+        }))
+    },
+    async offersGet(offerId) {
+      return offerView(offer(offerId))
+    },
+    async offersCreateDraft(customerId) {
+      track("offersCreateDraft", [customerId])
+      const c = customers.get(customerId)
+      if (!c) throw notFound()
+      const o: Offer = {
+        id: id(), number: null, status: "draft", state: "draft", customerId, customerName: c.companyName || c.contactName,
+        projectId: null, projectName: null, offerDate: today, validUntil: addDays(today, settings.offerValidDays), title: "",
+        introText: settings.offerIntroText, closingText: settings.offerClosingText, lines: [],
+        totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, acceptedAt: null,
+        invoiceIds: [], confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
+      }
+      offers.set(o.id, o)
+      return offerView(o)
+    },
+    async offersUpdateDraft(offerId, input) {
+      track("offersUpdateDraft", [offerId, input])
+      const o = offer(offerId)
+      if (o.status !== "draft" && o.status !== "open") throw validation("status", "Angenommene oder abgelehnte Angebote können nicht mehr geändert werden")
+      if (input.expectedUpdatedAt && input.expectedUpdatedAt !== o.updatedAt) throw validation("updatedAt", "Das Angebot wurde inzwischen geändert – bitte neu laden")
+      const { expectedUpdatedAt: _, ...rest } = input
+      Object.assign(o, {
+        ...rest,
+        projectName: input.projectId ? (projects.get(input.projectId)?.name ?? null) : null,
+        lines: input.lines.map((l, i) => ({ ...l, id: o.lines[i]?.id ?? id(), position: i + 1, accepted: false, net: "0" })),
+        updatedAt: `${today}T00:00:01.${++idCounter}Z`,
+      })
+      return offerView(o)
+    },
+    async offersDeleteDraft(offerId) {
+      if (offer(offerId).status !== "draft") throw validation("status", "Nur Entwürfe können gelöscht werden")
+      offers.delete(offerId)
+    },
+    async offersFinalize(offerId) {
+      track("offersFinalize", [offerId])
+      const o = offer(offerId)
+      if (!o.lines.some((l) => l.kind === "item" && !l.optional)) throw validation("lines", "Das Angebot braucht mindestens eine Position mit Preis")
+      o.number = numbered(settings.offerNumberFormat, settings.nextOfferNumber++)
+      o.status = "open"
+      return offerView(o)
+    },
+    async offersAccept(offerId, acceptedOptional) {
+      track("offersAccept", [offerId, acceptedOptional])
+      const o = offer(offerId)
+      o.lines = o.lines.map((l) => ({ ...l, accepted: !l.optional || acceptedOptional.includes(l.id) }))
+      o.status = "accepted"
+      o.acceptedAt = today
+      return offerView(o)
+    },
+    async offersReject(offerId) {
+      offer(offerId).status = "rejected"
+      return offerView(offer(offerId))
+    },
+    async offersReopen(offerId) {
+      const o = offer(offerId)
+      if (o.status === "accepted" && (o.confirmations.length || invoicesOf(o.id).length))
+        throw validation("status", "Angebot hat bereits eine Auftragsbestätigung oder Rechnung")
+      o.status = "open"
+      o.acceptedAt = null
+      return offerView(o)
+    },
+    async offersDuplicate(offerId) {
+      const src = offer(offerId)
+      const copy = await api.offersCreateDraft(src.customerId)
+      return api.offersUpdateDraft(copy.id, {
+        customerId: src.customerId, projectId: src.projectId, offerDate: today, validUntil: copy.validUntil, title: src.title,
+        introText: src.introText, closingText: src.closingText,
+        lines: src.lines.map(({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional }) => ({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional })),
+      })
+    },
+    async offersPreview() {
+      return ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"><rect width="595" height="842" fill="#fff"/></svg>']
+    },
+    async offersSavePdfAs(offerId) {
+      track("offersSavePdfAs", [offerId])
+      return `/home/test/Angebot-${offer(offerId).number}.pdf`
+    },
+    async offersConfirm(offerId, input) {
+      track("offersConfirm", [offerId, input])
+      const o = offer(offerId)
+      if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können bestätigt werden")
+      const ab: OrderConfirmation = {
+        id: id(), offerId, number: numbered(settings.confirmationNumberFormat, settings.nextConfirmationNumber++), date: input.date,
+        introText: input.introText.replace("{Nummer}", o.number ?? ""), closingText: input.closingText,
+        pdfFile: "confirmations/ab.pdf", pdfSha256: "fake", createdAt: today,
+      }
+      confirmations.set(ab.id, ab)
+      o.confirmations = [...o.confirmations, { id: ab.id, number: ab.number, date: ab.date }]
+      return structuredClone(ab)
+    },
+    async offersConfirmations(offerId) {
+      return [...confirmations.values()].filter((c) => c.offerId === offerId)
+    },
+    async confirmationsOpenPdf(confirmationId) {
+      track("confirmationsOpenPdf", [confirmationId])
+    },
+    async offersCreateInvoice(offerId) {
+      track("offersCreateInvoice", [offerId])
+      const o = offerView(offer(offerId))
+      if (o.state === "inBilling" || o.state === "billed") throw validation("status", "Zu diesem Angebot gibt es bereits eine Rechnung")
+      const draft = await api.invoicesCreateDraft(o.customerId)
+      const lines = o.lines
+        .filter((l) => l.kind === "item" && (!l.optional || l.accepted))
+        .map(({ articleId, title, description, quantity, unitCode, unitPrice, taxRate }) => ({ articleId, title, description, quantity, unitCode, unitPrice, taxRate, timeEntryIds: [] }))
+      await api.invoicesUpdateDraft(draft.id, { ...draft, lines, projectId: o.projectId })
+      get(draft.id).offerId = offerId
+      return refresh(get(draft.id))
     },
     async invoicesSetProject(invoiceId, projectId) {
       track("invoicesSetProject", [invoiceId, projectId])

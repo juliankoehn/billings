@@ -1,5 +1,6 @@
 use crate::calc::Totals;
-use crate::model::invoice::{InvoiceKind, InvoiceSnapshot, ServiceTime};
+use crate::model::invoice::{DocumentType, InvoiceKind, InvoiceSnapshot, ServiceTime};
+use crate::model::offer::OfferLineKind;
 use crate::tax::TaxCategory;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
@@ -95,6 +96,10 @@ pub fn country_name(code: &str) -> String {
 
 #[derive(Serialize)]
 pub struct RenderLine {
+    #[serde(skip_serializing_if = "is_item")]
+    kind: &'static str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    optional: bool,
     pos: String,
     title: String,
     description: String,
@@ -147,6 +152,10 @@ pub struct RenderTimeReport {
     groups: Vec<[String; 2]>,
     total: String,
     note: Option<String>,
+}
+
+fn is_item(kind: &&'static str) -> bool {
+    *kind == "item"
 }
 
 fn fmt_duration(minutes: u32) -> String {
@@ -235,9 +244,11 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     } else {
         s.number.clone()
     };
-    let title = match s.kind {
-        InvoiceKind::Invoice => format!("Rechnung {number}"),
-        InvoiceKind::Cancellation => format!(
+    let title = match (s.document, s.kind) {
+        (DocumentType::Offer, _) => format!("Angebot {number}"),
+        (DocumentType::OrderConfirmation, _) => format!("Auftragsbestätigung {number}"),
+        (_, InvoiceKind::Invoice) => format!("Rechnung {number}"),
+        (_, InvoiceKind::Cancellation) => format!(
             "Stornorechnung {number} zu Rechnung {}",
             s.cancels_number.clone().unwrap_or_default()
         ),
@@ -257,16 +268,40 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         buyer_lines.push(country_name(&buyer.country).to_uppercase());
     }
 
-    let mut info = vec![
-        ["Rechnungsnr.".to_string(), number.clone()],
-        ["Rechnungsdatum".to_string(), fmt_date(s.invoice_date)],
-    ];
-    match &s.service_time {
-        ServiceTime::Period { from, to } => info.push([
-            "Leistungszeitraum".into(),
-            format!("{} – {}", fmt_date(*from), fmt_date(*to)),
-        ]),
-        ServiceTime::Date { date } => info.push(["Leistungsdatum".into(), fmt_date(*date)]),
+    let mut info = match s.document {
+        DocumentType::Offer => {
+            let mut rows = vec![
+                ["Angebotsnr.".to_string(), number.clone()],
+                ["Angebotsdatum".to_string(), fmt_date(s.invoice_date)],
+            ];
+            if let Some(until) = s.valid_until {
+                rows.push(["Gültig bis".to_string(), fmt_date(until)]);
+            }
+            rows
+        }
+        DocumentType::OrderConfirmation => {
+            let mut rows = vec![
+                ["AB-Nr.".to_string(), number.clone()],
+                ["Datum".to_string(), fmt_date(s.invoice_date)],
+            ];
+            if let (Some(n), Some(d)) = (&s.offer_number, s.offer_date) {
+                rows.push(["Zu Angebot".to_string(), format!("{n} vom {}", fmt_date(d))]);
+            }
+            rows
+        }
+        DocumentType::Invoice => vec![
+            ["Rechnungsnr.".to_string(), number.clone()],
+            ["Rechnungsdatum".to_string(), fmt_date(s.invoice_date)],
+        ],
+    };
+    if s.document == DocumentType::Invoice {
+        match &s.service_time {
+            ServiceTime::Period { from, to } => info.push([
+                "Leistungszeitraum".into(),
+                format!("{} – {}", fmt_date(*from), fmt_date(*to)),
+            ]),
+            ServiceTime::Date { date } => info.push(["Leistungsdatum".into(), fmt_date(*date)]),
+        }
     }
     if !buyer.customer_number.is_empty() {
         info.push(["Kundennr.".into(), buyer.customer_number.clone()]);
@@ -280,6 +315,11 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     if let Some(p) = &s.project {
         let label = format!("{} {}", p.number, p.name).trim().to_string();
         info.push(["Projekt".into(), label]);
+    }
+    if s.document == DocumentType::Invoice
+        && let Some(n) = &s.offer_number
+    {
+        info.push(["Angebot".into(), n.clone()]);
     }
     if !buyer.vat_id.is_empty() {
         info.push(["Ihre USt-IdNr.".into(), buyer.vat_id.clone()]);
@@ -297,11 +337,19 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         rates.dedup();
         rates.len() > 1 && !s.small_business && s.buyer.tax_mode == crate::tax::TaxMode::Domestic
     };
+    let mut pos = 0u32;
     let lines = s
         .lines
         .iter()
         .map(|l| RenderLine {
-            pos: l.position.to_string(),
+            kind: l.kind.as_str(),
+            optional: l.optional,
+            pos: if l.kind == OfferLineKind::Item {
+                pos += 1;
+                pos.to_string()
+            } else {
+                String::new()
+            },
             title: l.title.clone(),
             description: l.description.clone(),
             qty: fmt_decimal(l.quantity),
@@ -312,11 +360,17 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
                 .unwrap_or_else(|| l.unit_code.clone()),
             price: fmt_money_precise(l.unit_price),
             rate: format!("{} %", fmt_decimal(l.tax_rate)),
-            total: fmt_money(l.net),
+            total: if l.optional {
+                format!("({})", fmt_money(l.net))
+            } else {
+                fmt_money(l.net)
+            },
         })
         .collect();
 
-    let payment_text = if s.totals.gross_total.is_sign_negative() {
+    let payment_text = if s.document != DocumentType::Invoice {
+        String::new()
+    } else if s.totals.gross_total.is_sign_negative() {
         "Der Betrag wird Ihnen gutgeschrieben.".to_string()
     } else if s.payment_days == 0 {
         "Zahlbar sofort ohne Abzug.".to_string()

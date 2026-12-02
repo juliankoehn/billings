@@ -4,9 +4,10 @@
   interface Props {
     invoiceId: string
     version: number
+    load?: (id: string) => Promise<string[]>
   }
 
-  const { invoiceId, version }: Props = $props()
+  const { invoiceId, version, load }: Props = $props()
   const api = useApi()
   let pages = $state<string[]>([])
   let failed = $state<string | null>(null)
@@ -16,8 +17,7 @@
     version
     const id = invoiceId
     const request = ++latest
-    api
-      .invoicesPreview(id)
+    ;(load ?? api.invoicesPreview)(id)
       .then((svgs) => {
         if (request !== latest) return
         pages = svgs.map((svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`)

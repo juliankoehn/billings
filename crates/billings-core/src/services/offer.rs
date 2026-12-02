@@ -1,0 +1,717 @@
+use super::Core;
+use super::customer::load_customer;
+use super::settings::load_settings;
+use crate::calc::{LineCalcInput, Totals, compute_totals};
+use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::customer::Customer;
+use crate::model::offer::*;
+use crate::model::{now, parse_ts, parse_uuid, ts};
+use crate::money::validate_scale;
+use chrono::{Days, NaiveDate};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use rust_decimal::Decimal;
+use std::str::FromStr;
+use uuid::Uuid;
+
+pub struct OfferService<'a> {
+    pub(crate) core: &'a Core,
+}
+
+const COLUMNS: &str = "id, number, status, customer_id, project_id, offer_date, valid_until, title, \
+    intro_text, closing_text, snapshot, accepted_at, created_at, updated_at";
+
+fn conv<E: std::error::Error + Send + Sync + 'static>(e: E) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
+}
+
+fn dec(r: &Row, i: usize) -> rusqlite::Result<Decimal> {
+    Decimal::from_str(&r.get::<_, String>(i)?).map_err(conv)
+}
+
+fn date(r: &Row, i: usize) -> rusqlite::Result<NaiveDate> {
+    NaiveDate::from_str(&r.get::<_, String>(i)?).map_err(conv)
+}
+
+fn opt_uuid(r: &Row, i: usize) -> rusqlite::Result<Option<Uuid>> {
+    r.get::<_, Option<String>>(i)?
+        .map(|s| parse_uuid(&s))
+        .transpose()
+}
+
+struct Header {
+    offer: Offer,
+    snapshot: Option<String>,
+}
+
+fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
+    let status = OfferStatus::parse(&r.get::<_, String>(2)?);
+    Ok(Header {
+        offer: Offer {
+            id: parse_uuid(&r.get::<_, String>(0)?)?,
+            number: r.get(1)?,
+            status,
+            state: OfferState::Draft,
+            customer_id: parse_uuid(&r.get::<_, String>(3)?)?,
+            customer_name: String::new(),
+            project_id: opt_uuid(r, 4)?,
+            project_name: None,
+            offer_date: date(r, 5)?,
+            valid_until: date(r, 6)?,
+            title: r.get(7)?,
+            intro_text: r.get(8)?,
+            closing_text: r.get(9)?,
+            lines: Vec::new(),
+            totals: Totals::default(),
+            accepted_at: r
+                .get::<_, Option<String>>(11)?
+                .map(|s| parse_ts(&s))
+                .transpose()?,
+            invoice_ids: Vec::new(),
+            confirmations: Vec::new(),
+            created_at: parse_ts(&r.get::<_, String>(12)?)?,
+            updated_at: parse_ts(&r.get::<_, String>(13)?)?,
+        },
+        snapshot: r.get(10)?,
+    })
+}
+
+fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<OfferLine>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, position, kind, article_id, title, description, quantity, unit_code, unit_price,
+                tax_rate, optional, accepted
+         FROM offer_lines WHERE offer_id = ?1 ORDER BY position",
+    )?;
+    let lines = stmt
+        .query_map([id.to_string()], |r| {
+            Ok(OfferLine {
+                id: parse_uuid(&r.get::<_, String>(0)?)?,
+                position: r.get(1)?,
+                kind: OfferLineKind::parse(&r.get::<_, String>(2)?),
+                article_id: opt_uuid(r, 3)?,
+                title: r.get(4)?,
+                description: r.get(5)?,
+                quantity: dec(r, 6)?,
+                unit_code: r.get(7)?,
+                unit_price: dec(r, 8)?,
+                tax_rate: dec(r, 9)?,
+                optional: r.get(10)?,
+                accepted: r.get(11)?,
+                net: Decimal::ZERO,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(lines)
+}
+
+/// Summen über die zählenden Positionen; jede Item-Position bekommt ihren Netto.
+pub(crate) fn offer_totals(
+    lines: &mut [OfferLine],
+    customer: &Customer,
+    small_business: bool,
+    accepted: bool,
+) -> Totals {
+    let counting: Vec<usize> = (0..lines.len())
+        .filter(|i| lines[*i].counts(accepted))
+        .collect();
+    let inputs: Vec<LineCalcInput> = counting
+        .iter()
+        .map(|i| LineCalcInput {
+            quantity: lines[*i].quantity,
+            unit_price: lines[*i].unit_price,
+            tax_rate: lines[*i].tax_rate,
+        })
+        .collect();
+    let totals = compute_totals(&inputs, customer.tax_mode, small_business);
+    for l in lines.iter_mut() {
+        l.net = if l.kind == OfferLineKind::Item {
+            crate::money::round2(l.quantity * l.unit_price)
+        } else {
+            Decimal::ZERO
+        };
+    }
+    for (i, net) in counting.iter().zip(&totals.line_nets) {
+        lines[*i].net = *net;
+    }
+    totals
+}
+
+pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Result<Offer> {
+    let header = conn.query_row(
+        &format!("SELECT {COLUMNS} FROM offers WHERE id = ?1"),
+        [id.to_string()],
+        header_from_row,
+    )?;
+    let mut offer = header.offer;
+    if let Some(json) = header.snapshot {
+        let snap: OfferSnapshot = serde_json::from_str(&json)?;
+        offer.customer_name = snap.customer.display_name();
+        offer.project_name = snap.project_name;
+        offer.lines = snap.lines;
+        offer.totals = snap.totals;
+    } else {
+        let customer = load_customer(conn, offer.customer_id)?;
+        let settings = load_settings(conn)?;
+        offer.lines = load_lines(conn, id)?;
+        offer.totals = offer_totals(&mut offer.lines, &customer, settings.small_business, false);
+        offer.customer_name = customer.display_name();
+        if let Some(pid) = offer.project_id {
+            offer.project_name = Some(super::project::load_project(conn, pid)?.name);
+        }
+    }
+    offer.confirmations = super::confirmation::summaries(conn, id)?;
+    let invoices: Vec<(String, String)> = conn
+        .prepare("SELECT id, status FROM invoices WHERE offer_id = ?1 ORDER BY created_at")?
+        .query_map([id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    offer.invoice_ids = invoices
+        .iter()
+        .map(|(i, _)| parse_uuid(i))
+        .collect::<rusqlite::Result<_>>()?;
+    offer.state = derive_state(&offer, today);
+    if offer.status == OfferStatus::Accepted {
+        let live: Vec<&str> = invoices
+            .iter()
+            .map(|(_, s)| s.as_str())
+            .filter(|s| *s != "cancelled")
+            .collect();
+        if live.iter().any(|s| *s == "issued" || *s == "paid") {
+            offer.state = OfferState::Billed;
+        } else if !live.is_empty() {
+            offer.state = OfferState::InBilling;
+        }
+    }
+    Ok(offer)
+}
+
+pub(crate) fn derive_state(offer: &Offer, today: NaiveDate) -> OfferState {
+    match offer.status {
+        OfferStatus::Draft => OfferState::Draft,
+        OfferStatus::Open if offer.valid_until < today => OfferState::Expired,
+        OfferStatus::Open => OfferState::Open,
+        OfferStatus::Accepted => OfferState::Accepted,
+        OfferStatus::Rejected => OfferState::Rejected,
+    }
+}
+
+fn validate(conn: &Connection, input: &OfferInput, current_project: Option<Uuid>) -> Result<()> {
+    load_customer(conn, input.customer_id)?;
+    let rates = load_settings(conn)?.tax_rates;
+    let mut issues = Vec::new();
+    if input.valid_until < input.offer_date {
+        issues.push(ValidationIssue::new(
+            "validUntil",
+            "Gültig bis liegt vor dem Angebotsdatum",
+        ));
+    }
+    if let Err(CoreError::Validation(mut v)) = super::invoice::check_project(
+        conn,
+        input.customer_id,
+        input.project_id,
+        current_project,
+        true,
+    ) {
+        issues.append(&mut v);
+    }
+    for (i, l) in input.lines.iter().enumerate() {
+        if l.kind != OfferLineKind::Item {
+            continue;
+        }
+        for r in [
+            validate_scale(l.quantity, 3, &format!("lines.{i}.quantity")),
+            validate_scale(l.unit_price, 4, &format!("lines.{i}.unitPrice")),
+        ] {
+            if let Err(CoreError::Validation(mut v)) = r {
+                issues.append(&mut v);
+            }
+        }
+        if !rates.contains(&l.tax_rate) {
+            issues.push(ValidationIssue::new(
+                format!("lines.{i}.taxRate"),
+                "unbekannter Steuersatz",
+            ));
+        }
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
+}
+
+fn insert_lines(conn: &Connection, offer_id: Uuid, lines: &[OfferLineInput]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM offer_lines WHERE offer_id = ?1",
+        [offer_id.to_string()],
+    )?;
+    for (i, l) in lines.iter().enumerate() {
+        let item = l.kind == OfferLineKind::Item;
+        let zero = |d: Decimal| if item { d } else { Decimal::ZERO };
+        conn.execute(
+            "INSERT INTO offer_lines (id, offer_id, position, kind, article_id, title, description, quantity,
+                unit_code, unit_price, tax_rate, optional, accepted)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 0)",
+            params![
+                Uuid::now_v7().to_string(),
+                offer_id.to_string(),
+                i as u32 + 1,
+                l.kind.as_str(),
+                l.article_id.map(|a| a.to_string()),
+                l.title.trim(),
+                l.description,
+                zero(l.quantity).normalize().to_string(),
+                l.unit_code,
+                zero(l.unit_price).normalize().to_string(),
+                l.tax_rate.normalize().to_string(),
+                item && l.optional,
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn today_local() -> NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+impl OfferService<'_> {
+    pub fn get(&self, id: Uuid) -> Result<Offer> {
+        load_offer(&self.core.conn(), id, today_local())
+    }
+
+    pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Offer> {
+        let conn = self.core.conn();
+        load_customer(&conn, customer_id)?;
+        let settings = load_settings(&conn)?;
+        let id = Uuid::now_v7();
+        let t = ts(now());
+        conn.execute(
+            &format!(
+                "INSERT INTO offers ({COLUMNS}) VALUES (?1, NULL, 'draft', ?2, NULL, ?3, ?4, '', ?5, ?6, NULL, NULL, ?7, ?7)"
+            ),
+            params![
+                id.to_string(),
+                customer_id.to_string(),
+                today.to_string(),
+                (today + Days::new(settings.offer_valid_days as u64)).to_string(),
+                settings.offer_intro_text,
+                settings.offer_closing_text,
+                t
+            ],
+        )?;
+        load_offer(&conn, id, today)
+    }
+
+    pub fn update_draft(&self, id: Uuid, input: OfferInput) -> Result<Offer> {
+        let mut conn = self.core.conn();
+        let current = load_offer(&conn, id, today_local())?;
+        if !matches!(current.status, OfferStatus::Draft | OfferStatus::Open) {
+            return Err(CoreError::invalid(
+                "status",
+                "Angenommene oder abgelehnte Angebote können nicht mehr geändert werden",
+            ));
+        }
+        if input
+            .expected_updated_at
+            .is_some_and(|t| t != current.updated_at)
+        {
+            return Err(CoreError::invalid(
+                "updatedAt",
+                "Das Angebot wurde inzwischen geändert – bitte neu laden",
+            ));
+        }
+        validate(&conn, &input, current.project_id)?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE offers SET customer_id=?2, project_id=?3, offer_date=?4, valid_until=?5, title=?6,
+             intro_text=?7, closing_text=?8, updated_at=?9 WHERE id=?1",
+            params![
+                id.to_string(),
+                input.customer_id.to_string(),
+                input.project_id.map(|p| p.to_string()),
+                input.offer_date.to_string(),
+                input.valid_until.to_string(),
+                input.title.trim(),
+                input.intro_text,
+                input.closing_text,
+                ts(now())
+            ],
+        )?;
+        insert_lines(&tx, id, &input.lines)?;
+        tx.commit()?;
+        load_offer(&conn, id, today_local())
+    }
+
+    pub fn delete_draft(&self, id: Uuid) -> Result<()> {
+        let conn = self.core.conn();
+        let offer = load_offer(&conn, id, today_local())?;
+        if offer.status != OfferStatus::Draft {
+            return Err(CoreError::invalid(
+                "status",
+                "Nur Entwürfe können gelöscht werden – abgeschlossene Angebote stattdessen ablehnen",
+            ));
+        }
+        conn.execute("DELETE FROM offers WHERE id = ?1", [id.to_string()])?;
+        Ok(())
+    }
+}
+
+fn count(conn: &Connection, sql: &str, id: Uuid) -> Result<i64> {
+    Ok(conn
+        .query_row(sql, [id.to_string()], |r| r.get::<_, i64>(0))
+        .optional()?
+        .unwrap_or(0))
+}
+
+/// Nächste freie Nummer aus einem Nummernkreis der Einstellungen.
+pub(crate) fn next_number(
+    conn: &Connection,
+    table: &str,
+    pick: fn(&mut crate::model::settings::Settings) -> (&mut String, &mut u32),
+    today: NaiveDate,
+) -> Result<String> {
+    let mut settings = load_settings(conn)?;
+    let (format, next) = pick(&mut settings);
+    let format = format.clone();
+    let mut n = (*next).max(1);
+    let number = loop {
+        let candidate = crate::numbering::format_number(&format, n, today)?;
+        let taken = conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM {table} WHERE number = ?1)"),
+            [&candidate],
+            |r| r.get::<_, bool>(0),
+        )?;
+        n += 1;
+        if !taken {
+            break candidate;
+        }
+    };
+    *pick(&mut settings).1 = n;
+    super::settings::save_settings(conn, settings)?;
+    Ok(number)
+}
+
+fn set_status(conn: &Connection, id: Uuid, status: OfferStatus) -> Result<()> {
+    conn.execute(
+        "UPDATE offers SET status = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id.to_string(), status.as_str(), ts(now())],
+    )?;
+    Ok(())
+}
+
+impl OfferService<'_> {
+    pub fn finalize(&self, id: Uuid, today: NaiveDate) -> Result<Offer> {
+        let mut conn = self.core.conn();
+        let offer = load_offer(&conn, id, today)?;
+        if offer.status != OfferStatus::Draft {
+            return Err(CoreError::invalid(
+                "status",
+                "Das Angebot ist bereits abgeschlossen",
+            ));
+        }
+        let titles: Vec<ValidationIssue> = offer
+            .lines
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.kind == OfferLineKind::Item && l.title.trim().is_empty())
+            .map(|(i, _)| ValidationIssue::new(format!("lines.{i}.title"), "Bezeichnung fehlt"))
+            .collect();
+        if !titles.is_empty() {
+            return Err(CoreError::Validation(titles));
+        }
+        if !offer
+            .lines
+            .iter()
+            .any(|l| l.counts(false) && !l.net.is_zero())
+        {
+            return Err(CoreError::invalid(
+                "lines",
+                "Das Angebot braucht mindestens eine Position mit Preis",
+            ));
+        }
+        let tx = conn.transaction()?;
+        let number = next_number(
+            &tx,
+            "offers",
+            |s| (&mut s.offer_number_format, &mut s.next_offer_number),
+            offer.offer_date,
+        )?;
+        tx.execute(
+            "UPDATE offers SET number = ?2, status = 'open', updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), number, ts(now())],
+        )?;
+        tx.commit()?;
+        load_offer(&conn, id, today)
+    }
+
+    /// Nimmt das Angebot an; `accepted_optional` sind die beauftragten optionalen Positionen.
+    /// Der Inhalt wird eingefroren, weil AB und Abrechnung sich darauf beziehen.
+    pub fn accept(
+        &self,
+        id: Uuid,
+        accepted_optional: Vec<Uuid>,
+        today: NaiveDate,
+    ) -> Result<Offer> {
+        let mut conn = self.core.conn();
+        let offer = load_offer(&conn, id, today)?;
+        if offer.status != OfferStatus::Open {
+            return Err(CoreError::invalid(
+                "status",
+                "Nur abgeschlossene, offene Angebote können angenommen werden",
+            ));
+        }
+        for chosen in &accepted_optional {
+            if !offer.lines.iter().any(|l| l.id == *chosen && l.optional) {
+                return Err(CoreError::invalid(
+                    "lines",
+                    "Option gehört nicht zum Angebot",
+                ));
+            }
+        }
+        let customer = load_customer(&conn, offer.customer_id)?;
+        let settings = load_settings(&conn)?;
+        let mut lines = offer.lines.clone();
+        for l in lines.iter_mut() {
+            l.accepted = !l.optional || accepted_optional.contains(&l.id);
+        }
+        let totals = offer_totals(&mut lines, &customer, settings.small_business, true);
+        let project = match offer.project_id {
+            Some(pid) => Some(super::project::load_project(&conn, pid)?),
+            None => None,
+        };
+        let snapshot = OfferSnapshot {
+            customer,
+            project_name: project.as_ref().map(|p| p.name.clone()),
+            project_number: project.map(|p| p.number).filter(|n| !n.is_empty()),
+            lines,
+            totals,
+        };
+        let tx = conn.transaction()?;
+        for l in &snapshot.lines {
+            tx.execute(
+                "UPDATE offer_lines SET accepted = ?2 WHERE id = ?1",
+                params![l.id.to_string(), l.accepted],
+            )?;
+        }
+        let t = ts(now());
+        tx.execute(
+            "UPDATE offers SET status = 'accepted', snapshot = ?2, accepted_at = ?3, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), serde_json::to_string(&snapshot)?, t],
+        )?;
+        tx.commit()?;
+        load_offer(&conn, id, today)
+    }
+
+    pub fn reject(&self, id: Uuid) -> Result<Offer> {
+        let conn = self.core.conn();
+        let offer = load_offer(&conn, id, today_local())?;
+        if offer.status != OfferStatus::Open {
+            return Err(CoreError::invalid(
+                "status",
+                "Nur offene Angebote können abgelehnt werden",
+            ));
+        }
+        set_status(&conn, id, OfferStatus::Rejected)?;
+        load_offer(&conn, id, today_local())
+    }
+
+    /// Zurück auf „offen“: aus „abgelehnt“ immer, aus „angenommen“ nur ohne AB und Rechnung.
+    pub fn reopen(&self, id: Uuid) -> Result<Offer> {
+        let conn = self.core.conn();
+        let offer = load_offer(&conn, id, today_local())?;
+        match offer.status {
+            OfferStatus::Rejected => set_status(&conn, id, OfferStatus::Open)?,
+            OfferStatus::Accepted => {
+                let confirmations = count(
+                    &conn,
+                    "SELECT COUNT(*) FROM order_confirmations WHERE offer_id = ?1",
+                    id,
+                )?;
+                let invoices = count(
+                    &conn,
+                    "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1",
+                    id,
+                )?;
+                if confirmations + invoices > 0 {
+                    return Err(CoreError::invalid(
+                        "status",
+                        "Angebot hat bereits eine Auftragsbestätigung oder Rechnung",
+                    ));
+                }
+                conn.execute(
+                    "UPDATE offers SET status = 'open', snapshot = NULL, accepted_at = NULL, updated_at = ?2 WHERE id = ?1",
+                    params![id.to_string(), ts(now())],
+                )?;
+            }
+            _ => {
+                return Err(CoreError::invalid(
+                    "status",
+                    "Nur abgelehnte oder angenommene Angebote können wieder geöffnet werden",
+                ));
+            }
+        }
+        load_offer(&conn, id, today_local())
+    }
+
+    pub fn duplicate(&self, id: Uuid, today: NaiveDate) -> Result<Offer> {
+        let src = self.get(id)?;
+        let draft = self.create_draft(src.customer_id, today)?;
+        let input = OfferInput {
+            customer_id: src.customer_id,
+            project_id: src.project_id,
+            offer_date: draft.offer_date,
+            valid_until: draft.valid_until,
+            title: src.title.clone(),
+            intro_text: src.intro_text.clone(),
+            closing_text: src.closing_text.clone(),
+            lines: src
+                .lines
+                .iter()
+                .map(|l| OfferLineInput {
+                    kind: l.kind,
+                    article_id: l.article_id,
+                    title: l.title.clone(),
+                    description: l.description.clone(),
+                    quantity: l.quantity,
+                    unit_code: l.unit_code.clone(),
+                    unit_price: l.unit_price,
+                    tax_rate: l.tax_rate,
+                    optional: l.optional,
+                })
+                .collect(),
+            expected_updated_at: None,
+        };
+        match self.update_draft(draft.id, input.clone()) {
+            Ok(o) => Ok(o),
+            // Ein inzwischen abgeschlossenes Projekt wird nicht übernommen.
+            Err(_) => self.update_draft(
+                draft.id,
+                OfferInput {
+                    project_id: None,
+                    ..input
+                },
+            ),
+        }
+    }
+
+    /// Übernimmt das angenommene Angebot vollständig in einen Rechnungsentwurf.
+    pub fn create_invoice(
+        &self,
+        id: Uuid,
+        today: NaiveDate,
+    ) -> Result<crate::model::invoice::Invoice> {
+        let offer = self.get(id)?;
+        if offer.status != OfferStatus::Accepted {
+            return Err(CoreError::invalid(
+                "status",
+                "Nur angenommene Angebote können abgerechnet werden",
+            ));
+        }
+        if matches!(offer.state, OfferState::InBilling | OfferState::Billed) {
+            return Err(CoreError::invalid(
+                "status",
+                "Zu diesem Angebot gibt es bereits eine Rechnung",
+            ));
+        }
+        let lines: Vec<crate::model::invoice::LineInput> = offer
+            .lines
+            .iter()
+            .filter(|l| l.counts(true))
+            .map(|l| crate::model::invoice::LineInput {
+                article_id: l.article_id,
+                title: l.title.clone(),
+                description: l.description.clone(),
+                quantity: l.quantity,
+                unit_code: l.unit_code.clone(),
+                unit_price: l.unit_price,
+                tax_rate: l.tax_rate,
+                time_entry_ids: Vec::new(),
+            })
+            .collect();
+        let invoices = self.core.invoices();
+        let draft = invoices.create_draft(offer.customer_id, today)?;
+        let claimed = self.core.conn().execute(
+            "UPDATE invoices SET offer_id = ?2 WHERE id = ?1 AND NOT EXISTS
+             (SELECT 1 FROM invoices WHERE offer_id = ?2 AND status != 'cancelled')",
+            params![draft.id.to_string(), id.to_string()],
+        )?;
+        if claimed != 1 {
+            let _ = invoices.delete_draft(draft.id);
+            return Err(CoreError::invalid(
+                "status",
+                "Zu diesem Angebot gibt es bereits eine Rechnung",
+            ));
+        }
+        let result = (|| {
+            if offer.project_id.is_some() {
+                invoices.assign_project(draft.id, offer.project_id, false)?;
+            }
+            let current = invoices.get(draft.id)?;
+            invoices.update_draft(
+                draft.id,
+                crate::model::invoice::DraftInput {
+                    customer_id: current.customer_id,
+                    invoice_date: current.invoice_date,
+                    service_time: current.service_time.clone(),
+                    payment_days: current.payment_days,
+                    buyer_reference: current.buyer_reference.clone(),
+                    order_reference: current.order_reference.clone(),
+                    intro_text: current.intro_text.clone(),
+                    closing_text: current.closing_text.clone(),
+                    lines,
+                    payment_method_ids: current.payment_method_ids.clone(),
+                    project_id: current.project_id,
+                    time_report: false,
+                    expected_updated_at: None,
+                },
+            )?;
+            self.core.conn().execute(
+                "UPDATE offers SET billing_mode = 'full', updated_at = ?2 WHERE id = ?1",
+                params![id.to_string(), ts(now())],
+            )?;
+            Ok(())
+        })();
+        if let Err(e) = result {
+            let _ = invoices.delete_draft(draft.id);
+            return Err(e);
+        }
+        invoices.get(draft.id)
+    }
+
+    pub fn list(
+        &self,
+        state: Option<OfferState>,
+        customer_id: Option<Uuid>,
+        project_id: Option<Uuid>,
+        today: NaiveDate,
+    ) -> Result<Vec<OfferSummary>> {
+        let conn = self.core.conn();
+        let ids: Vec<String> = conn
+            .prepare("SELECT id FROM offers ORDER BY (status = 'draft') DESC, offer_date DESC, created_at DESC")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for id in ids {
+            let o = load_offer(&conn, parse_uuid(&id)?, today)?;
+            if state.is_some_and(|s| s != o.state)
+                || customer_id.is_some_and(|c| c != o.customer_id)
+                || project_id.is_some_and(|p| Some(p) != o.project_id)
+            {
+                continue;
+            }
+            out.push(OfferSummary {
+                id: o.id,
+                number: o.number,
+                state: o.state,
+                customer_id: o.customer_id,
+                customer_name: o.customer_name,
+                project_id: o.project_id,
+                title: o.title,
+                offer_date: o.offer_date,
+                valid_until: o.valid_until,
+                net_total: o.totals.net_total,
+                gross_total: o.totals.gross_total,
+            });
+        }
+        Ok(out)
+    }
+}

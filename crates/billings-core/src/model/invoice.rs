@@ -44,6 +44,10 @@ impl InvoiceStatus {
 pub enum InvoiceKind {
     Invoice,
     Cancellation,
+    /// Abschlagsrechnung zu einem Angebot.
+    Installment,
+    /// Schlussrechnung zu einem Angebot; zieht bezahlte Abschläge ab.
+    Final,
 }
 
 impl InvoiceKind {
@@ -51,14 +55,17 @@ impl InvoiceKind {
         match self {
             InvoiceKind::Invoice => "invoice",
             InvoiceKind::Cancellation => "cancellation",
+            InvoiceKind::Installment => "installment",
+            InvoiceKind::Final => "final",
         }
     }
 
     pub fn parse(s: &str) -> Self {
-        if s == "cancellation" {
-            InvoiceKind::Cancellation
-        } else {
-            InvoiceKind::Invoice
+        match s {
+            "cancellation" => InvoiceKind::Cancellation,
+            "installment" => InvoiceKind::Installment,
+            "final" => InvoiceKind::Final,
+            _ => InvoiceKind::Invoice,
         }
     }
 }

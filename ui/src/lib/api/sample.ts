@@ -59,7 +59,7 @@ export async function createSampleApi() {
     const o = await api.offersCreateDraft(customerId)
     return api.offersUpdateDraft(o.id, {
       customerId, projectId, offerDate: o.offerDate, validUntil: o.validUntil, title,
-      introText: "vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen an:", closingText: "Wir freuen uns auf Ihre Rückmeldung.", lines,
+      introText: "vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen an:", closingText: "Wir freuen uns auf Ihre Rückmeldung.", lines, paymentPlan: [],
     })
   }
   const shop = await makeOffer(nord.id, "Online-Shop", [

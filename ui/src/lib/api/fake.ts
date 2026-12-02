@@ -757,7 +757,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         id: id(), number: null, status: "draft", state: "draft", customerId, customerName: c.companyName || c.contactName,
         projectId: null, projectName: null, offerDate: today, validUntil: addDays(today, settings.offerValidDays), title: "",
         introText: settings.offerIntroText, closingText: settings.offerClosingText, lines: [],
-        totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, acceptedAt: null,
+        totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, paymentPlan: [], acceptedAt: null,
         invoiceIds: [], invoices: [], billing: [], billingMode: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
       }
       offers.set(o.id, o)
@@ -814,7 +814,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       const copy = await api.offersCreateDraft(src.customerId)
       return api.offersUpdateDraft(copy.id, {
         customerId: src.customerId, projectId: src.projectId, offerDate: today, validUntil: copy.validUntil, title: src.title,
-        introText: src.introText, closingText: src.closingText,
+        introText: src.introText, closingText: src.closingText, paymentPlan: src.paymentPlan,
         lines: src.lines.map(({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional }) => ({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional })),
       })
     },

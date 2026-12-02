@@ -4,4 +4,4 @@
  * Wie ein angenommenes Angebot abgerechnet wird; gilt, solange es nicht stornierte
  * Rechnungen dazu gibt.
  */
-export type BillingMode = "full" | "positions";
+export type BillingMode = "full" | "positions" | "installments";

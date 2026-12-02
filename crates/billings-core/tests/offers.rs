@@ -39,6 +39,7 @@ fn input_of(o: &billings_core::model::offer::Offer, lines: Vec<OfferLineInput>) 
         intro_text: o.intro_text.clone(),
         closing_text: o.closing_text.clone(),
         lines,
+        payment_plan: Vec::new(),
         expected_updated_at: None,
     }
 }

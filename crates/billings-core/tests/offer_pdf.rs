@@ -52,6 +52,7 @@ pub fn open_offer(t: &TestCore) -> Offer {
                     item("Workshop", dec!(1), dec!(800), false),
                     item("Wartungsvertrag", dec!(12), dec!(90), true),
                 ],
+                payment_plan: Vec::new(),
                 expected_updated_at: None,
             },
         )

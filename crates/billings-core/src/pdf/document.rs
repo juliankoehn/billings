@@ -248,6 +248,8 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         (DocumentType::Offer, _) => format!("Angebot {number}"),
         (DocumentType::OrderConfirmation, _) => format!("Auftragsbestätigung {number}"),
         (_, InvoiceKind::Invoice) => format!("Rechnung {number}"),
+        (_, InvoiceKind::Installment) => format!("Abschlagsrechnung {number}"),
+        (_, InvoiceKind::Final) => format!("Schlussrechnung {number}"),
         (_, InvoiceKind::Cancellation) => format!(
             "Stornorechnung {number} zu Rechnung {}",
             s.cancels_number.clone().unwrap_or_default()

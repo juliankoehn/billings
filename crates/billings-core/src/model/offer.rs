@@ -87,6 +87,7 @@ pub enum OfferState {
 pub enum BillingMode {
     Full,
     Positions,
+    Installments,
 }
 
 impl BillingMode {
@@ -94,8 +95,28 @@ impl BillingMode {
         match self {
             BillingMode::Full => "full",
             BillingMode::Positions => "positions",
+            BillingMode::Installments => "installments",
         }
     }
+
+    /// Gespeicherter Modus; ältere Angebote ohne Wert wurden ganz abgerechnet.
+    pub fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("positions") => BillingMode::Positions,
+            Some("installments") => BillingMode::Installments,
+            _ => BillingMode::Full,
+        }
+    }
+}
+
+/// Eintrag im Zahlungsplan eines Angebots: Abschlag in Prozent vom Angebotsnetto.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PaymentPlanItem {
+    pub label: String,
+    #[ts(type = "string")]
+    pub percent: Decimal,
 }
 
 /// Menge einer Angebotsposition, die jetzt abgerechnet werden soll.
@@ -174,6 +195,8 @@ pub struct OfferInput {
     #[serde(default)]
     pub closing_text: String,
     pub lines: Vec<OfferLineInput>,
+    #[serde(default)]
+    pub payment_plan: Vec<PaymentPlanItem>,
     /// Stand, auf dem die Eingabe beruht; weicht er ab, wurde das Angebot inzwischen geändert.
     #[serde(default)]
     #[ts(optional)]
@@ -221,6 +244,8 @@ pub struct OfferSnapshot {
     pub project_number: Option<String>,
     pub lines: Vec<OfferLine>,
     pub totals: Totals,
+    #[serde(default)]
+    pub payment_plan: Vec<PaymentPlanItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -277,6 +302,7 @@ pub struct Offer {
     pub closing_text: String,
     pub lines: Vec<OfferLine>,
     pub totals: Totals,
+    pub payment_plan: Vec<PaymentPlanItem>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub invoice_ids: Vec<Uuid>,
     pub invoices: Vec<OfferInvoiceRef>,

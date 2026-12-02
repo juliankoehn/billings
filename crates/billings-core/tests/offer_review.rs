@@ -33,6 +33,7 @@ fn input(o: &Offer, project_id: Option<Uuid>, lines: Vec<OfferLineInput>) -> Off
         intro_text: String::new(),
         closing_text: String::new(),
         lines,
+        payment_plan: Vec::new(),
         expected_updated_at: None,
     }
 }

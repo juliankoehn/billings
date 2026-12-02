@@ -483,11 +483,7 @@ fn link_duplicate_to_offer(conn: &Connection, id: Uuid, offer_id: Option<Uuid>) 
     if status != "accepted" {
         return Ok(false);
     }
-    let mode = if mode.as_deref() == Some("positions") {
-        crate::model::offer::BillingMode::Positions
-    } else {
-        crate::model::offer::BillingMode::Full
-    };
+    let mode = crate::model::offer::BillingMode::parse(mode.as_deref());
     Ok(super::offer::claim_for_offer(conn, id, oid, mode)?.is_ok())
 }
 
@@ -583,10 +579,11 @@ impl InvoiceService<'_> {
 
     pub fn suggested_file_name(&self, id: Uuid) -> Result<String> {
         let inv = load_invoice(&self.core.conn(), id)?;
-        let prefix = if inv.kind == InvoiceKind::Cancellation {
-            "Stornorechnung"
-        } else {
-            "Rechnung"
+        let prefix = match inv.kind {
+            InvoiceKind::Cancellation => "Stornorechnung",
+            InvoiceKind::Installment => "Abschlagsrechnung",
+            InvoiceKind::Final => "Schlussrechnung",
+            InvoiceKind::Invoice => "Rechnung",
         };
         let number = inv.number.unwrap_or_else(|| "Entwurf".into());
         let safe: String = number
@@ -805,6 +802,12 @@ impl InvoiceService<'_> {
             return Err(CoreError::invalid(
                 "kind",
                 "Stornorechnungen können nicht dupliziert werden",
+            ));
+        }
+        if matches!(src.kind, InvoiceKind::Installment | InvoiceKind::Final) {
+            return Err(CoreError::invalid(
+                "kind",
+                "Abschlags- und Schlussrechnungen werden aus dem Angebot erstellt",
             ));
         }
         let customer = load_customer(&conn, src.customer_id)?;

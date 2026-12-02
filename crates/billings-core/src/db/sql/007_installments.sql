@@ -1,0 +1,1 @@
+ALTER TABLE offers ADD COLUMN payment_plan TEXT NOT NULL DEFAULT '[]';

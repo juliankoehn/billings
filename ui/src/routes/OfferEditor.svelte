@@ -25,6 +25,7 @@
   import type { Customer } from "../lib/api/generated/Customer"
   import type { Offer } from "../lib/api/generated/Offer"
   import type { OfferInput } from "../lib/api/generated/OfferInput"
+  import type { PaymentPlanItem } from "../lib/api/generated/PaymentPlanItem"
   import type { PositionQuantity } from "../lib/api/generated/PositionQuantity"
   import type { Project } from "../lib/api/generated/Project"
   import type { Settings } from "../lib/api/generated/Settings"
@@ -56,6 +57,7 @@
   let title = $state("")
   let introText = $state("")
   let closingText = $state("")
+  let paymentPlan = $state<PaymentPlanItem[]>([])
   let lines = $state<LineDraft[]>([])
   let nets = $state<Record<number, string>>({})
   let nextKey = 1
@@ -81,6 +83,7 @@
     title = o.title
     introText = o.introText
     closingText = o.closingText
+    paymentPlan = o.paymentPlan.map((p) => ({ ...p }))
     lines = o.lines.map((l) => {
       const key = nextKey++
       nets[key] = l.net
@@ -117,7 +120,7 @@
     if (!offerDate || !validUntil) return null
     if (parsed.some((p, i) => lines[i].kind === "item" && (p.quantity === null || p.unitPrice === null))) return null
     return {
-      customerId, projectId, offerDate, validUntil, title, introText, closingText,
+      customerId, projectId, offerDate, validUntil, title, introText, closingText, paymentPlan: paymentPlan.map((p) => ({ ...p })),
       lines: lines.map((l, i) => ({
         kind: l.kind, articleId: l.articleId, title: l.title, description: l.description, optional: l.optional,
         quantity: l.kind === "item" ? parsed[i].quantity! : "0", unitCode: l.unitCode,

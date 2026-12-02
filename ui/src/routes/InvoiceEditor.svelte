@@ -257,6 +257,16 @@
     })
   })
 
+  async function assignIssued(next: string | null) {
+    try {
+      invoice = await api.invoicesSetProject(id, next)
+      projectId = next
+      toast(next ? "Projekt zugeordnet" : "Zuordnung gelöst")
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
+  }
+
   function addLine() {
     const rate = settings?.taxRates[0] ?? "19"
     lines.push({ key: nextKey++, articleId: null, title: "", description: "", quantity: "1", unitCode: "HUR", unitPrice: "", taxRate: rate, timeEntryIds: [] })
@@ -454,6 +464,32 @@
     </div>
   {/if}
 
+  {#snippet projectField(onchange: (projectId: string | null) => void, locked: boolean)}
+    <Field invalid={errors.for("projectId") ? true : undefined}>
+      <FieldLabel>Projekt</FieldLabel>
+      <Select
+        value={projectId ?? "none"}
+        onValueChange={(v) => onchange(!v || v === "none" ? null : (v as string))}
+        disabled={locked}
+        items={[{ value: "none", label: "Kein Projekt" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+      >
+        <SelectTrigger><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">Kein Projekt</SelectItem>
+          {#each projects as p (p.id)}<SelectItem value={p.id}>{p.name}</SelectItem>{/each}
+        </SelectContent>
+      </Select>
+      <FieldError>{errors.for("projectId")}</FieldError>
+    </Field>
+  {/snippet}
+
+  {#if readOnly && invoice.kind === "invoice" && (projects.length || projectId)}
+    <div class="assign">
+      {@render projectField(assignIssued, hasTimeLines)}
+      <p class="hint">{hasTimeLines ? "Enthält erfasste Zeit – die Zuordnung bleibt beim Projekt." : "Ändert nur die Zuordnung. PDF und E-Rechnung bleiben unverändert."}</p>
+    </div>
+  {/if}
+
   <div class="layout">
     <form class="editor" onsubmit={(e) => e.preventDefault()}>
       <fieldset disabled={readOnly}>
@@ -469,23 +505,8 @@
               </SelectContent>
             </Select>
           </Field>
-          {#if projects.length || projectId}
-            <Field invalid={errors.for("projectId") ? true : undefined}>
-              <FieldLabel>Projekt</FieldLabel>
-              <Select
-                value={projectId ?? "none"}
-                onValueChange={(v) => (projectId = !v || v === "none" ? null : (v as string))}
-                disabled={readOnly || hasTimeLines}
-                items={[{ value: "none", label: "Kein Projekt" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
-              >
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Kein Projekt</SelectItem>
-                  {#each projects as p (p.id)}<SelectItem value={p.id}>{p.name}</SelectItem>{/each}
-                </SelectContent>
-              </Select>
-              <FieldError>{errors.for("projectId")}</FieldError>
-            </Field>
+          {#if !readOnly && (projects.length || projectId)}
+            {@render projectField((v) => (projectId = v), hasTimeLines)}
           {/if}
           <Field invalid={errors.for("invoiceDate") ? true : undefined}>
             <FieldLabel>Rechnungsdatum</FieldLabel>
@@ -860,6 +881,16 @@
   }
   .danger {
     padding-top: 1rem;
+  }
+  .assign {
+    display: flex;
+    align-items: flex-end;
+    gap: 1rem;
+    max-width: 40rem;
+    margin-bottom: 1.25rem;
+  }
+  .assign :global([data-slot="field"]) {
+    min-width: 16rem;
   }
   .from-time {
     display: block;

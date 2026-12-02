@@ -213,7 +213,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const stopTimer = () => {
     const e = [...entries.values()].find((x) => x.runningSince)
     if (!e) return null
-    e.minutes = Math.max(1, Math.round((Date.now() - Date.parse(e.runningSince!)) / 60000))
+    e.minutes = Math.min(1440, Math.max(1, Math.round((Date.now() - Date.parse(e.runningSince!)) / 60000)))
     e.runningSince = null
     return e
   }

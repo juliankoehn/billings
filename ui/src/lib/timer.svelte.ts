@@ -1,6 +1,9 @@
 import { getContext, setContext } from "svelte"
 import type { BillingsApi } from "./api/client"
 import type { RunningTimer } from "./api/generated/RunningTimer"
+import { toast } from "./toast"
+
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export function createTimer(api: BillingsApi) {
   let running = $state<RunningTimer | null>(null)
@@ -38,7 +41,12 @@ export function createTimer(api: BillingsApi) {
       await refresh()
     },
     async stop() {
-      await api.timeStop()
+      const since = running?.entry.runningSince
+      const stopped = await api.timeStop()
+      // billings-core begrenzt einen Eintrag auf 24 Stunden; das soll niemand übersehen.
+      if (stopped && since && Date.now() - Date.parse(since) > DAY_MS) {
+        toast("Timer auf 24 Stunden begrenzt – bitte die Dauer prüfen")
+      }
       changes++
       await refresh()
     },

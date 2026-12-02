@@ -4,7 +4,7 @@ use super::settings::load_settings;
 use crate::calc::{LineCalcInput, Totals, compute_totals};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::customer::Customer;
-use crate::model::invoice::{DraftInput, Invoice, LineInput};
+use crate::model::invoice::{DraftInput, Invoice, InvoiceKind, LineInput};
 use crate::model::offer::*;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::money::validate_scale;
@@ -715,7 +715,14 @@ impl OfferService<'_> {
             .filter(|l| l.counts(true))
             .map(|l| invoice_line(l, l.quantity))
             .collect();
-        self.draft_from_offer(&offer, lines, BillingMode::Full, today)
+        self.draft_from_offer(
+            &offer,
+            InvoiceKind::Invoice,
+            lines,
+            BillingMode::Full,
+            today,
+            |_| {},
+        )
     }
 
     /// Rechnungsentwurf über die angegebenen Mengen beauftragter Positionen.
@@ -765,10 +772,17 @@ impl OfferService<'_> {
                 "Mindestens eine Position mit Menge angeben",
             ));
         }
-        self.draft_from_offer(&offer, lines, BillingMode::Positions, today)
+        self.draft_from_offer(
+            &offer,
+            InvoiceKind::Invoice,
+            lines,
+            BillingMode::Positions,
+            today,
+            |_| {},
+        )
     }
 
-    fn accepted(&self, id: Uuid) -> Result<Offer> {
+    pub(crate) fn accepted(&self, id: Uuid) -> Result<Offer> {
         let offer = self.get(id)?;
         if offer.status != OfferStatus::Accepted {
             return Err(CoreError::invalid(
@@ -781,16 +795,27 @@ impl OfferService<'_> {
 
     /// Legt den Entwurf an und ordnet ihn dem Angebot zu. Prüfen und Zuordnen
     /// geschehen unter einer Sperre, damit sich die Abrechnungsarten nie mischen.
-    fn draft_from_offer(
+    pub(crate) fn draft_from_offer(
         &self,
         offer: &Offer,
+        kind: InvoiceKind,
         lines: Vec<LineInput>,
         mode: BillingMode,
         today: NaiveDate,
+        adjust: impl FnOnce(&mut DraftInput),
     ) -> Result<Invoice> {
         let invoices = self.core.invoices();
         let draft = invoices.create_draft(offer.customer_id, today)?;
-        let claimed = claim_for_offer(&self.core.conn(), draft.id, offer.id, mode);
+        let claimed = {
+            let conn = self.core.conn();
+            claim_for_offer(&conn, draft.id, offer.id, mode).and_then(|r| {
+                conn.execute(
+                    "UPDATE invoices SET kind = ?2 WHERE id = ?1",
+                    params![draft.id.to_string(), kind.as_str()],
+                )?;
+                Ok(r)
+            })
+        };
         match claimed {
             Ok(Ok(())) => {}
             Ok(Err(message)) => {
@@ -807,24 +832,23 @@ impl OfferService<'_> {
                 invoices.assign_project(draft.id, offer.project_id, false)?;
             }
             let current = invoices.get(draft.id)?;
-            invoices.update_draft(
-                draft.id,
-                DraftInput {
-                    customer_id: current.customer_id,
-                    invoice_date: current.invoice_date,
-                    service_time: current.service_time.clone(),
-                    payment_days: current.payment_days,
-                    buyer_reference: current.buyer_reference.clone(),
-                    order_reference: current.order_reference.clone(),
-                    intro_text: current.intro_text.clone(),
-                    closing_text: current.closing_text.clone(),
-                    lines,
-                    payment_method_ids: current.payment_method_ids.clone(),
-                    project_id: current.project_id,
-                    time_report: false,
-                    expected_updated_at: None,
-                },
-            )
+            let mut input = DraftInput {
+                customer_id: current.customer_id,
+                invoice_date: current.invoice_date,
+                service_time: current.service_time.clone(),
+                payment_days: current.payment_days,
+                buyer_reference: current.buyer_reference.clone(),
+                order_reference: current.order_reference.clone(),
+                intro_text: current.intro_text.clone(),
+                closing_text: current.closing_text.clone(),
+                lines,
+                payment_method_ids: current.payment_method_ids.clone(),
+                project_id: current.project_id,
+                time_report: false,
+                expected_updated_at: None,
+            };
+            adjust(&mut input);
+            invoices.update_draft(draft.id, input)
         })();
         if let Err(e) = result {
             let _ = invoices.delete_draft(draft.id);
@@ -908,8 +932,15 @@ pub(crate) fn claim_for_offer(
         if mode == BillingMode::Full {
             return Ok(Err("Zu diesem Angebot gibt es bereits eine Rechnung"));
         }
-        if stored.as_deref() != Some(BillingMode::Positions.as_str()) {
-            return Ok(Err("Das Angebot wird bereits als Ganzes abgerechnet"));
+        match BillingMode::parse(stored.as_deref()) {
+            m if m == mode => {}
+            BillingMode::Full => return Ok(Err("Das Angebot wird bereits als Ganzes abgerechnet")),
+            BillingMode::Positions => {
+                return Ok(Err("Das Angebot wird bereits nach Positionen abgerechnet"));
+            }
+            BillingMode::Installments => {
+                return Ok(Err("Das Angebot wird bereits in Abschlägen abgerechnet"));
+            }
         }
     }
     conn.execute(

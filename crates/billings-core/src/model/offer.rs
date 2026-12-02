@@ -109,6 +109,19 @@ impl BillingMode {
     }
 }
 
+/// Abschlag in Prozent vom Angebotsnetto oder als Nettobetrag (genau eines von beiden).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InstallmentInput {
+    pub label: String,
+    #[ts(type = "string | null")]
+    pub percent: Option<Decimal>,
+    #[ts(type = "string | null")]
+    pub net: Option<Decimal>,
+    pub service_time: crate::model::invoice::ServiceTime,
+}
+
 /// Eintrag im Zahlungsplan eines Angebots: Abschlag in Prozent vom Angebotsnetto.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

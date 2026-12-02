@@ -352,9 +352,11 @@ impl InvoiceService<'_> {
         let tx = conn.transaction()?;
         let orig = load_invoice(&tx, id)?;
         let snap = match (&orig.snapshot, orig.status, orig.kind) {
-            (Some(s), InvoiceStatus::Issued | InvoiceStatus::Paid, InvoiceKind::Invoice) => {
-                s.clone()
-            }
+            (
+                Some(s),
+                InvoiceStatus::Issued | InvoiceStatus::Paid,
+                InvoiceKind::Invoice | InvoiceKind::Installment | InvoiceKind::Final,
+            ) => s.clone(),
             _ => {
                 return Err(CoreError::invalid(
                     "status",

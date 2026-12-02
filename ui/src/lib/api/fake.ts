@@ -5,6 +5,9 @@ import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
 import type { Invoice } from "./generated/Invoice"
 import type { NumberSequence } from "./generated/NumberSequence"
+import type { Project } from "./generated/Project"
+import type { ProjectInput } from "./generated/ProjectInput"
+import type { ProjectStats } from "./generated/ProjectStats"
 import type { Settings } from "./generated/Settings"
 import type { Totals } from "./generated/Totals"
 
@@ -101,6 +104,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const customers = new Map<string, Customer>()
   const invoices = new Map<string, Invoice>()
   const articles = new Map<string, Article>()
+  const projects = new Map<string, Project>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
   let idCounter = 0
@@ -142,8 +146,61 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     inv.lines = inv.lines.map((l, i) => ({ ...l, net: t.lineNets[i] }))
     inv.customerName = c.companyName || c.contactName
     inv.dueDate = addDays(inv.invoiceDate, inv.paymentDays)
+    inv.projectName = inv.projectId ? (projects.get(inv.projectId)?.name ?? null) : null
     return structuredClone(inv)
   }
+
+  const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
+
+  const buildProject = (projectId: string, input: ProjectInput, createdAt: string): Project => {
+    const c = customers.get(input.customerId)
+    if (!c) throw notFound()
+    if (!input.name.trim())
+      throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "name", message: "Name fehlt" }] })
+    return {
+      ...input,
+      id: projectId,
+      name: input.name.trim(),
+      color: input.color || "#1e4078",
+      customerName: c.companyName || c.contactName,
+      rates: input.rates.map((r) => {
+        const a = articles.get(r.articleId)!
+        return {
+          articleId: r.articleId, title: a.title, catalogPrice: a.unitPrice, hourlyRate: r.hourlyRate,
+          effectiveRate: r.hourlyRate ?? a.unitPrice, taxRate: a.taxRate,
+        }
+      }),
+      createdAt, updatedAt: today,
+    }
+  }
+
+  // Testdouble: vereinfachte Kennzahlen; die echte Rechnung liegt in billings-core.
+  const statsFor = (p: Project): ProjectStats => {
+    const mine = [...invoices.values()].filter((i) => i.projectId === p.id).map(refresh)
+    const billed = mine.filter((i) => i.status !== "draft")
+    const billedNet = billed.reduce((s, i) => s + Number(i.totals.netTotal), 0)
+    const billedHours = billed.flatMap((i) => i.lines).filter((l) => l.unitCode === "HUR").reduce((s, l) => s + Number(l.quantity), 0)
+    const ratio = (v: number, b: string | null) => (b && Number(b) > 0 ? String(Math.round((v / Number(b)) * 10000) / 10000) : null)
+    return {
+      projectId: p.id,
+      billedNet: fix(billedNet),
+      plannedNet: fix(mine.filter((i) => i.status === "draft").reduce((s, i) => s + Number(i.totals.netTotal), 0)),
+      openGross: fix(billed.filter((i) => i.status === "issued" && i.kind === "invoice").reduce((s, i) => s + Number(i.totals.grossTotal), 0)),
+      billedHours: String(billedHours),
+      openMinutes: 0,
+      nonbillableMinutes: 0,
+      unbilledValue: p.rates.length ? "0.00" : null,
+      amountRatio: ratio(billedNet, p.budgetAmount),
+      hoursRatio: ratio(billedHours, p.budgetHours),
+      overdue: p.status === "active" && !!p.endDate && p.endDate < today,
+      weekly: [],
+    }
+  }
+
+  const listProjects = (customerId?: string, includeClosed = false) =>
+    [...projects.values()]
+      .filter((p) => (!customerId || p.customerId === customerId) && (includeClosed || p.status === "active"))
+      .sort((a, b) => a.name.localeCompare(b.name))
 
   const get = (invoiceId: string) => {
     const inv = invoices.get(invoiceId)
@@ -276,6 +333,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
           relatedNumber: invoices.get(i.cancelledById ?? i.cancelsId ?? "")?.number ?? null,
           id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
           invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
+          projectId: i.projectId, projectName: i.projectName,
         }))
     },
     async invoicesGet(invoiceId) {
@@ -291,7 +349,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" },
         customerName: "", snapshot: null, pdfFile: null, pdfSha256: null, xmlFile: null, issuedAt: null, paidOn: null,
-        createdAt: today, updatedAt: today,
+        createdAt: today, updatedAt: today, projectId: null, projectName: null,
       }
       invoices.set(inv.id, inv)
       return refresh(inv)
@@ -417,6 +475,51 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async articlesDelete(articleId) {
       articles.delete(articleId)
+    },
+    async projectsList(customerId, includeClosed) {
+      return structuredClone(listProjects(customerId, includeClosed))
+    },
+    async projectsGet(projectId) {
+      const p = projects.get(projectId)
+      if (!p) throw notFound()
+      return structuredClone(p)
+    },
+    async projectsCreate(input) {
+      track("projectsCreate", [input])
+      const p = buildProject(id(), input, today)
+      projects.set(p.id, p)
+      return structuredClone(p)
+    },
+    async projectsUpdate(projectId, input) {
+      track("projectsUpdate", [projectId, input])
+      const current = projects.get(projectId)
+      if (!current) throw notFound()
+      const p = buildProject(projectId, { ...input, color: input.color || current.color }, current.createdAt)
+      projects.set(projectId, p)
+      return structuredClone(p)
+    },
+    async projectsDelete(projectId) {
+      projects.delete(projectId)
+    },
+    async projectsStats(projectId) {
+      const p = projects.get(projectId)
+      if (!p) throw notFound()
+      return statsFor(p)
+    },
+    async projectsOverview(customerId, includeClosed) {
+      const usage = (s: ProjectStats) => Math.max(Number(s.amountRatio ?? -1), Number(s.hoursRatio ?? -1))
+      return listProjects(customerId, includeClosed)
+        .map((project) => ({ project: structuredClone(project), stats: statsFor(project) }))
+        .sort((a, b) => usage(b.stats) - usage(a.stats))
+    },
+    async invoicesSetProject(invoiceId, projectId) {
+      track("invoicesSetProject", [invoiceId, projectId])
+      const inv = get(invoiceId)
+      for (const target of [inv.id, inv.cancelsId, inv.cancelledById]) {
+        const t = target ? invoices.get(target) : undefined
+        if (t) t.projectId = projectId
+      }
+      return refresh(inv)
     },
   }
   return Object.assign(api, { calls })

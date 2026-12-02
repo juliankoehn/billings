@@ -74,6 +74,7 @@
   let closingText = $state("")
   let lines = $state<LineDraft[]>([])
   let paymentMethodIds = $state<string[]>([])
+  let projectId = $state<string | null>(null)
   let nextKey = 1
   let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
@@ -116,6 +117,7 @@
     introText = inv.introText
     closingText = inv.closingText
     paymentMethodIds = inv.paymentMethodIds
+    projectId = inv.projectId
     lines = inv.lines.map((l) => ({
       key: registerNet(l.net),
       articleId: l.articleId,
@@ -173,6 +175,7 @@
       introText,
       closingText,
       paymentMethodIds: [...paymentMethodIds],
+      projectId,
       lines: lines.map((l, i) => ({
         articleId: l.articleId,
         title: l.title,
@@ -207,7 +210,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds])
+    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)

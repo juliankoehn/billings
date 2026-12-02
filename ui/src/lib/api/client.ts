@@ -11,6 +11,10 @@ import type { InvoiceStatus } from "./generated/InvoiceStatus"
 import type { InvoiceSummary } from "./generated/InvoiceSummary"
 import type { IssueCheck } from "./generated/IssueCheck"
 import type { NumberSequence } from "./generated/NumberSequence"
+import type { Project } from "./generated/Project"
+import type { ProjectInput } from "./generated/ProjectInput"
+import type { ProjectOverview } from "./generated/ProjectOverview"
+import type { ProjectStats } from "./generated/ProjectStats"
 import type { InvoiceDesign } from "./generated/InvoiceDesign"
 import type { LetterheadSlot } from "./generated/LetterheadSlot"
 import type { Settings } from "./generated/Settings"
@@ -56,6 +60,14 @@ export interface BillingsApi {
   articlesCreate(input: ArticleInput): Promise<Article>
   articlesUpdate(id: string, input: ArticleInput): Promise<Article>
   articlesDelete(id: string): Promise<void>
+  projectsList(customerId?: string, includeClosed?: boolean): Promise<Project[]>
+  projectsGet(id: string): Promise<Project>
+  projectsCreate(input: ProjectInput): Promise<Project>
+  projectsUpdate(id: string, input: ProjectInput): Promise<Project>
+  projectsDelete(id: string): Promise<void>
+  projectsStats(id: string): Promise<ProjectStats>
+  projectsOverview(customerId?: string, includeClosed?: boolean): Promise<ProjectOverview[]>
+  invoicesSetProject(id: string, projectId: string | null): Promise<Invoice>
 }
 
 export class ApiError extends Error {

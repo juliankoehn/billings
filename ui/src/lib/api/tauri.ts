@@ -63,5 +63,15 @@ export function createTauriApi(): BillingsApi {
     articlesCreate: (input) => call("articles_create", { input }),
     articlesUpdate: (id, input) => call("articles_update", { id, input }),
     articlesDelete: (id) => call("articles_delete", { id }),
+    projectsList: (customerId, includeClosed = false) =>
+      call("projects_list", { customerId: customerId ?? null, includeClosed }),
+    projectsGet: (id) => call("projects_get", { id }),
+    projectsCreate: (input) => call("projects_create", { input }),
+    projectsUpdate: (id, input) => call("projects_update", { id, input }),
+    projectsDelete: (id) => call("projects_delete", { id }),
+    projectsStats: (id) => call("projects_stats", { id }),
+    projectsOverview: (customerId, includeClosed = false) =>
+      call("projects_overview", { customerId: customerId ?? null, includeClosed }),
+    invoicesSetProject: (id, projectId) => call("invoices_set_project", { id, projectId }),
   }
 }

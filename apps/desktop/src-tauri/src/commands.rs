@@ -4,6 +4,7 @@ use billings_core::model::article::{Article, ArticleInput};
 use billings_core::model::customer::{Customer, CustomerInput};
 use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
+use billings_core::model::project::{Project, ProjectInput, ProjectOverview, ProjectStats};
 use billings_core::model::settings::{NumberSequence, Settings};
 use billings_core::services::issue::IssueCheck;
 use chrono::NaiveDate;
@@ -217,6 +218,58 @@ pub async fn articles_update(core: State<'_, Core>, id: Uuid, input: ArticleInpu
 #[tauri::command]
 pub async fn articles_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
     core.articles().delete(id)
+}
+
+#[tauri::command]
+pub async fn projects_list(
+    core: State<'_, Core>,
+    customer_id: Option<Uuid>,
+    include_closed: bool,
+) -> R<Vec<Project>> {
+    core.projects().list(customer_id, include_closed)
+}
+
+#[tauri::command]
+pub async fn projects_get(core: State<'_, Core>, id: Uuid) -> R<Project> {
+    core.projects().get(id)
+}
+
+#[tauri::command]
+pub async fn projects_create(core: State<'_, Core>, input: ProjectInput) -> R<Project> {
+    core.projects().create(input)
+}
+
+#[tauri::command]
+pub async fn projects_update(core: State<'_, Core>, id: Uuid, input: ProjectInput) -> R<Project> {
+    core.projects().update(id, input)
+}
+
+#[tauri::command]
+pub async fn projects_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.projects().delete(id)
+}
+
+#[tauri::command]
+pub async fn projects_stats(core: State<'_, Core>, id: Uuid) -> R<ProjectStats> {
+    core.projects().stats(id, today())
+}
+
+#[tauri::command]
+pub async fn projects_overview(
+    core: State<'_, Core>,
+    customer_id: Option<Uuid>,
+    include_closed: bool,
+) -> R<Vec<ProjectOverview>> {
+    core.projects().overview(customer_id, include_closed, today())
+}
+
+#[tauri::command]
+pub async fn invoices_set_project(
+    core: State<'_, Core>,
+    id: Uuid,
+    project_id: Option<Uuid>,
+) -> R<Invoice> {
+    core.invoices().set_project(id, project_id)
 }
 
 #[tauri::command]

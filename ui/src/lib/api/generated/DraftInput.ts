@@ -2,4 +2,4 @@
 import type { LineInput } from "./LineInput";
 import type { ServiceTime } from "./ServiceTime";
 
-export type DraftInput = { customerId: string, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<LineInput>, paymentMethodIds: Array<string>, };
+export type DraftInput = { customerId: string, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<LineInput>, paymentMethodIds: Array<string>, projectId: string | null, };

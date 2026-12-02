@@ -107,6 +107,8 @@ pub struct DraftInput {
     pub lines: Vec<LineInput>,
     #[serde(default)]
     pub payment_method_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub project_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -237,6 +239,8 @@ pub struct Invoice {
     pub totals: Totals,
     pub payment_method_ids: Vec<Uuid>,
     pub customer_name: String,
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
     pub snapshot: Option<InvoiceSnapshot>,
     pub pdf_file: Option<String>,
     pub pdf_sha256: Option<String>,
@@ -264,4 +268,6 @@ pub struct InvoiceSummary {
     pub paid_on: Option<NaiveDate>,
     pub related_id: Option<Uuid>,
     pub related_number: Option<String>,
+    pub project_id: Option<Uuid>,
+    pub project_name: Option<String>,
 }

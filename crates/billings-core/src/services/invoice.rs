@@ -35,7 +35,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file";
+    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id";
 
 struct Header {
     inv: Invoice,
@@ -72,6 +72,8 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             totals: Default::default(),
             payment_method_ids: serde_json::from_str(&r.get::<_, String>(21)?).map_err(conv)?,
             customer_name: String::new(),
+            project_id: opt_uuid(23)?,
+            project_name: None,
             snapshot: None,
             pdf_file: r.get(15)?,
             pdf_sha256: r.get(16)?,
@@ -156,7 +158,42 @@ pub(crate) fn load_invoice(conn: &Connection, id: Uuid) -> Result<Invoice> {
         }
         inv.customer_name = customer.display_name();
     }
+    if let Some(pid) = inv.project_id {
+        inv.project_name = Some(conn.query_row(
+            "SELECT name FROM projects WHERE id = ?1",
+            [pid.to_string()],
+            |r| r.get(0),
+        )?);
+    }
     Ok(inv)
+}
+
+/// Prüft eine Projektzuordnung. `current` ist die bisherige Zuordnung: sie bleibt gültig,
+/// auch wenn das Projekt inzwischen abgeschlossen ist.
+pub(crate) fn check_project(
+    conn: &Connection,
+    customer_id: Uuid,
+    project_id: Option<Uuid>,
+    current: Option<Uuid>,
+    require_active: bool,
+) -> Result<()> {
+    let Some(pid) = project_id else {
+        return Ok(());
+    };
+    let project = super::project::load_project(conn, pid)?;
+    if project.customer_id != customer_id {
+        return Err(CoreError::invalid(
+            "projectId",
+            "Projekt gehört zu einem anderen Kunden",
+        ));
+    }
+    if require_active
+        && current != Some(pid)
+        && project.status == crate::model::project::ProjectStatus::Closed
+    {
+        return Err(CoreError::invalid("projectId", "Projekt ist abgeschlossen"));
+    }
+    Ok(())
 }
 
 pub(crate) fn require_draft(inv: &Invoice) -> Result<()> {
@@ -237,8 +274,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
     let t = ts(now());
     conn.execute(
         "INSERT INTO invoices (id, status, kind, cancels_id, customer_id, invoice_date, service_time, payment_days,
-         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14)",
+         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15)",
         params![
             n.id.to_string(),
             n.status.as_str(),
@@ -253,7 +290,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
             n.input.intro_text,
             n.input.closing_text,
             t,
-            serde_json::to_string(&n.input.payment_method_ids)?
+            serde_json::to_string(&n.input.payment_method_ids)?,
+            n.input.project_id.map(|p| p.to_string())
         ],
     )?;
     insert_lines(conn, n.id, &n.input.lines)
@@ -433,6 +471,8 @@ impl InvoiceService<'_> {
                 gross_total: inv.totals.gross_total,
                 due_date: inv.due_date,
                 paid_on: inv.paid_on,
+                project_id: inv.project_id,
+                project_name: inv.project_name,
             });
         }
         Ok(out)
@@ -467,6 +507,7 @@ impl InvoiceService<'_> {
                     .map(|m| m.id)
                     .collect()
             }),
+            project_id: None,
         };
         let id = Uuid::now_v7();
         insert_invoice(
@@ -484,8 +525,16 @@ impl InvoiceService<'_> {
 
     pub fn update_draft(&self, id: Uuid, input: DraftInput) -> Result<Invoice> {
         let mut conn = self.core.conn();
-        require_draft(&load_invoice(&conn, id)?)?;
+        let current = load_invoice(&conn, id)?;
+        require_draft(&current)?;
         load_customer(&conn, input.customer_id)?;
+        check_project(
+            &conn,
+            input.customer_id,
+            input.project_id,
+            current.project_id,
+            true,
+        )?;
         if let ServiceTime::Period { from, to } = &input.service_time
             && from > to
         {
@@ -498,7 +547,7 @@ impl InvoiceService<'_> {
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
-             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11 WHERE id=?1",
+             order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11, project_id=?12 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -510,7 +559,8 @@ impl InvoiceService<'_> {
                 input.intro_text,
                 input.closing_text,
                 ts(now()),
-                serde_json::to_string(&input.payment_method_ids)?
+                serde_json::to_string(&input.payment_method_ids)?,
+                input.project_id.map(|p| p.to_string())
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
@@ -562,6 +612,9 @@ impl InvoiceService<'_> {
             closing_text: src.closing_text,
             lines: to_line_inputs(&src.lines),
             payment_method_ids: src.payment_method_ids,
+            project_id: src.project_id.filter(|pid| {
+                check_project(&conn, src.customer_id, Some(*pid), None, true).is_ok()
+            }),
         };
         let new_id = Uuid::now_v7();
         insert_invoice(
@@ -575,5 +628,35 @@ impl InvoiceService<'_> {
             },
         )?;
         load_invoice(&conn, new_id)
+    }
+
+    /// Ordnet eine Rechnung (jeden Status) einem Projekt zu oder löst sie. Ändert nur die interne
+    /// Verknüpfung, nie PDF, XML oder Snapshot; die verknüpfte Storno-/Originalrechnung folgt.
+    pub fn set_project(&self, id: Uuid, project_id: Option<Uuid>) -> Result<Invoice> {
+        let mut conn = self.core.conn();
+        let inv = load_invoice(&conn, id)?;
+        check_project(
+            &conn,
+            inv.customer_id,
+            project_id,
+            inv.project_id,
+            inv.status == InvoiceStatus::Draft,
+        )?;
+        let tx = conn.transaction()?;
+        for target in [Some(id), inv.cancels_id, inv.cancelled_by_id]
+            .into_iter()
+            .flatten()
+        {
+            tx.execute(
+                "UPDATE invoices SET project_id = ?2, updated_at = ?3 WHERE id = ?1",
+                params![
+                    target.to_string(),
+                    project_id.map(|p| p.to_string()),
+                    ts(now())
+                ],
+            )?;
+        }
+        tx.commit()?;
+        load_invoice(&conn, id)
     }
 }

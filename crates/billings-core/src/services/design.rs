@@ -194,6 +194,8 @@ impl DesignService<'_> {
                 .map(|m| m.id)
                 .collect(),
             customer_name: customer.display_name(),
+            project_id: None,
+            project_name: None,
             snapshot: None,
             pdf_file: None,
             pdf_sha256: None,

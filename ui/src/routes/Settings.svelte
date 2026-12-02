@@ -164,7 +164,6 @@
             label="Nummernformat"
             bind:value={settings.numberFormat}
             error={errors.for("numberFormat")}
-            description={"Platzhalter: {YYYY} Jahr, {YY} kurzes Jahr, {MM} Monat, {NNNN} Laufnummer"}
           />
           <Field invalid={errors.for("nextNumber") ? true : undefined}>
             <FieldLabel>Nächste Laufnummer</FieldLabel>

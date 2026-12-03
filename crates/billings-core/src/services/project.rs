@@ -438,17 +438,17 @@ pub(crate) fn compute_stats(
     for id in ids {
         let inv = super::invoice::load_invoice(conn, parse_uuid(&id)?)?;
         match inv.status {
-            InvoiceStatus::Draft => planned_net += inv.totals.net_total,
+            InvoiceStatus::Draft => planned_net += inv.effective_net(),
             InvoiceStatus::Issued | InvoiceStatus::Paid | InvoiceStatus::Cancelled => {
-                billed_net += inv.totals.net_total;
+                billed_net += inv.effective_net();
                 billed_hours += inv
                     .lines
                     .iter()
                     .filter(|l| l.unit_code == "HUR")
                     .map(|l| l.quantity)
                     .sum::<Decimal>();
-                if inv.status == InvoiceStatus::Issued && inv.kind == InvoiceKind::Invoice {
-                    open_gross += inv.totals.gross_total;
+                if inv.status == InvoiceStatus::Issued && inv.kind != InvoiceKind::Cancellation {
+                    open_gross += inv.amount_due;
                 }
             }
         }

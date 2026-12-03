@@ -721,7 +721,7 @@ impl InvoiceService<'_> {
                 number: inv.number,
                 customer_name: inv.customer_name,
                 invoice_date: inv.invoice_date,
-                gross_total: inv.totals.gross_total,
+                gross_total: inv.amount_due,
                 due_date: inv.due_date,
                 paid_on: inv.paid_on,
                 project_id: inv.project_id,

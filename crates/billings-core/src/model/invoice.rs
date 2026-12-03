@@ -410,3 +410,11 @@ impl InvoiceSnapshot {
         amount_due(&self.totals, &self.deductions)
     }
 }
+
+impl Invoice {
+    /// Netto, das in Kennzahlen zählt: bei der Schlussrechnung (und ihrem Storno) nur der Rest
+    /// nach Abzug der Abschläge, sonst das volle Netto.
+    pub fn effective_net(&self) -> Decimal {
+        self.totals.net_total - self.deductions.iter().map(|d| d.net).sum::<Decimal>()
+    }
+}

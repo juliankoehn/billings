@@ -187,10 +187,10 @@ pub(crate) fn load_offer(conn: &Connection, id: Uuid, today: NaiveDate) -> Resul
             let inv = super::invoice::load_invoice(conn, *iid)?;
             Ok(OfferInvoiceRef {
                 id: inv.id,
-                number: inv.number,
+                number: inv.number.clone(),
                 status: inv.status,
                 invoice_date: inv.invoice_date,
-                net_total: inv.totals.net_total,
+                net_total: inv.effective_net(),
                 kind: inv.kind,
             })
         })

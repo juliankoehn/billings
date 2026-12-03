@@ -204,6 +204,70 @@ fn write_zugferd_sample() {
     )
     .unwrap();
 
+    // Abschlag und Schlussrechnung mit Abzügen als ZUGFeRD.
+    let t = setup(true);
+    let mut input = common::customer_input("Stadt Musterhausen");
+    input.e_invoice_format = EInvoiceFormat::Zugferd;
+    input.email = "rechnung@musterhausen.example".into();
+    let c = t.core.customers().create(input).unwrap();
+    let o = t.core.offers().create_draft(c.id, d(2026, 12, 1)).unwrap();
+    t.core
+        .offers()
+        .update_draft(
+            o.id,
+            common::offer_setup::offer_input(
+                &o,
+                vec![
+                    common::offer_setup::item("Konzept", dec!(10), dec!(100), dec!(19)),
+                    common::offer_setup::item("Fachbuch", dec!(1), dec!(200), dec!(7)),
+                ],
+                Vec::new(),
+            ),
+        )
+        .unwrap();
+    t.core.offers().finalize(o.id, d(2026, 12, 1)).unwrap();
+    t.core
+        .offers()
+        .accept(o.id, vec![], d(2026, 12, 1))
+        .unwrap();
+    let inst = t
+        .core
+        .offers()
+        .create_installment(
+            o.id,
+            billings_core::model::offer::InstallmentInput {
+                label: "Abschlag".into(),
+                percent: Some(dec!(30)),
+                net: None,
+                service_time: billings_core::model::invoice::ServiceTime::Date {
+                    date: d(2026, 12, 1),
+                },
+            },
+            d(2026, 12, 1),
+        )
+        .unwrap();
+    let inst = t.core.invoices().issue(inst.id, d(2026, 12, 1)).unwrap();
+    std::fs::copy(
+        t.dir.path().join(inst.pdf_file.clone().unwrap()),
+        format!("{out}/zugferd-installment.pdf"),
+    )
+    .unwrap();
+    t.core
+        .invoices()
+        .mark_paid(inst.id, d(2026, 12, 2))
+        .unwrap();
+    let fin = t
+        .core
+        .offers()
+        .create_final_invoice(o.id, d(2026, 12, 3))
+        .unwrap();
+    let fin = t.core.invoices().issue(fin.id, d(2026, 12, 3)).unwrap();
+    std::fs::copy(
+        t.dir.path().join(fin.pdf_file.unwrap()),
+        format!("{out}/zugferd-final.pdf"),
+    )
+    .unwrap();
+
     // Projektreferenz (BT-11) in ZUGFeRD und XRechnung.
     for (format, leitweg, file) in [
         (EInvoiceFormat::Zugferd, "", "zugferd-project.pdf"),

@@ -246,13 +246,13 @@
   text(weight: "semibold")[Abzüglich Abschläge]
   v(1mm)
   table(
-    columns: (1fr, 24mm, 36mm, 24mm),
+    columns: (1fr, 24mm, 32mm, 24mm),
     stroke: none,
     inset: (x: 0mm, y: 1.2mm),
     column-gutter: 3mm,
     align: (left, right, right, right),
     text(fill: muted)[Abschlag], text(fill: muted)[Netto], text(fill: muted)[USt], text(fill: muted)[Brutto],
-    ..d.deductions.map(r => (r.label, r.net, r.tax, r.gross)).flatten(),
+    ..d.deductions.map(r => (r.label, r.net, r.tax.map(v => [#v]).join(linebreak()), r.gross)).flatten(),
   )
   align(right, box(width: 90mm, {
     line(length: 100%, stroke: 0.6pt + accent)

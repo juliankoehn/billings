@@ -153,7 +153,7 @@ pub struct RenderData {
 pub struct RenderDeduction {
     label: String,
     net: String,
-    tax: String,
+    tax: Vec<String>,
     gross: String,
 }
 
@@ -482,8 +482,7 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
                     .groups
                     .iter()
                     .map(|g| format!("{} %: {} €", fmt_decimal(g.rate), fmt_money(g.tax)))
-                    .collect::<Vec<_>>()
-                    .join(" · "),
+                    .collect(),
                 gross: format!("{} €", fmt_money(dd.gross)),
             })
             .collect(),

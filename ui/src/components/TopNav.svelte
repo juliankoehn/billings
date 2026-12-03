@@ -1,4 +1,13 @@
 <script lang="ts">
+  import {
+    NavigationMenu,
+    NavigationMenuContent,
+    NavigationMenuItem,
+    NavigationMenuLink,
+    NavigationMenuList,
+    NavigationMenuTrigger,
+    NavigationMenuViewport,
+  } from "@ui-sdk/svelte/navigation-menu"
   import { isDesktop, isMac } from "../lib/desktop"
   import { useRouter } from "../lib/router.svelte"
   import NewInvoiceDialog from "./NewInvoiceDialog.svelte"
@@ -6,22 +15,42 @@
   import WindowControls from "./WindowControls.svelte"
 
   const router = useRouter()
+  const documents = [
+    { href: "#/invoices", label: "Rechnungen", match: ["invoices", "invoice"] },
+    { href: "#/offers", label: "Angebote", match: ["offers", "offer"] },
+  ]
   const items = [
-    { href: "#/invoices", label: "Vorgänge", match: ["invoices", "invoice", "offers", "offer"] },
     { href: "#/projects", label: "Projekte", match: ["projects", "project"] },
     { href: "#/customers", label: "Kunden", match: ["customers", "customer", "customerNew"] },
     { href: "#/products", label: "Produkte", match: ["products"] },
     { href: "#/settings", label: "Einstellungen", match: ["settings"] },
   ]
+  const isCurrent = (match: string[]) => match.includes(router.route.name)
+  const documentsActive = $derived(documents.some((d) => isCurrent(d.match)))
 </script>
 
 <header class="band" data-tauri-drag-region data-frame={isDesktop ? (isMac ? "mac" : "custom") : undefined}>
   <a class="mark" href="#/invoices"><span class="r" aria-hidden="true">R</span>Billings</a>
-  <nav aria-label="Hauptnavigation">
-    {#each items as item (item.href)}
-      <a href={item.href} aria-current={item.match.includes(router.route.name) ? "page" : undefined}>{item.label}</a>
-    {/each}
-  </nav>
+  <NavigationMenu aria-label="Hauptnavigation" class="nav">
+    <NavigationMenuList>
+      <NavigationMenuItem value="documents">
+        <NavigationMenuTrigger aria-current={documentsActive ? "true" : undefined}>Vorgänge</NavigationMenuTrigger>
+        <NavigationMenuContent>
+          <ul>
+            {#each documents as doc (doc.href)}
+              <li><NavigationMenuLink href={doc.href} current={isCurrent(doc.match)}>{doc.label}</NavigationMenuLink></li>
+            {/each}
+          </ul>
+        </NavigationMenuContent>
+      </NavigationMenuItem>
+      {#each items as item (item.href)}
+        <NavigationMenuItem>
+          <NavigationMenuLink href={item.href} current={isCurrent(item.match)}>{item.label}</NavigationMenuLink>
+        </NavigationMenuItem>
+      {/each}
+    </NavigationMenuList>
+    <NavigationMenuViewport sideOffset={6} />
+  </NavigationMenu>
   <div class="cta" data-tauri-drag-region><TimerBadge /><NewInvoiceDialog /></div>
   {#if isDesktop && !isMac}<WindowControls />{/if}
 </header>
@@ -64,28 +93,58 @@
     font-size: 1.05rem;
     line-height: 1;
   }
-  nav {
+  .band :global(.nav) {
     display: flex;
     align-items: stretch;
   }
-  nav a {
+  .band :global(.nav > [data-slot="navigation-menu-list"]) {
+    align-items: stretch;
+    gap: 0;
+  }
+  .band :global(.nav > [data-slot="navigation-menu-list"] > li) {
     display: flex;
-    align-items: center;
+  }
+  .band :global(.nav > ul > li > :is([data-slot="navigation-menu-trigger"], [data-slot="navigation-menu-link"])) {
+    height: auto;
     padding-inline: 1rem;
+    font-size: inherit;
     font-weight: 600;
     color: var(--ink);
-    text-decoration: none;
+    border-radius: 0;
     border-bottom: 3px solid transparent;
     margin-bottom: -1.5px;
     transition: border-color 150ms ease-out, background-color 150ms ease-out;
   }
-  nav a:hover {
+  .band :global(.nav [data-slot="navigation-menu-trigger"]::after) {
+    color: var(--ink);
+  }
+  .band :global(.nav > ul > li > :is([data-slot="navigation-menu-trigger"], [data-slot="navigation-menu-link"]):is(:hover, [data-open])) {
     background: rgb(20 20 20 / 0.06);
   }
-  nav a[aria-current="page"] {
+  .band :global(.nav > ul > li > [data-slot="navigation-menu-link"][data-current]) {
+    background: transparent;
+  }
+  .band :global(.nav > ul > li > :is([aria-current="page"], [aria-current="true"])) {
     border-bottom-color: var(--ink);
   }
-  nav a:focus-visible,
+  .band :global(.nav [data-slot="navigation-menu-viewport"]) {
+    border: var(--frame);
+    border-radius: 0;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .band :global(.nav [data-slot="navigation-menu-content"] ul) {
+    width: 12rem;
+  }
+  .band :global(.nav [data-slot="navigation-menu-content"] [data-slot="navigation-menu-link"]) {
+    border-radius: 0;
+    font-weight: 600;
+    color: var(--ink);
+    border-inline-start: 3px solid transparent;
+  }
+  .band :global(.nav [data-slot="navigation-menu-content"] [data-slot="navigation-menu-link"][aria-current="page"]) {
+    border-inline-start-color: var(--ink);
+  }
+  .band :global(.nav :is([data-slot="navigation-menu-trigger"], [data-slot="navigation-menu-link"]):focus-visible),
   .mark:focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: -4px;

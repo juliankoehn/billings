@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/svelte"
+import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "./App.svelte"
 import { createFakeApi } from "./lib/api/fake"
@@ -10,5 +10,37 @@ test("navigates between sections", async () => {
   await userEvent.click(screen.getByRole("link", { name: "Kunden" }))
   expect(await screen.findByRole("heading", { level: 1, name: "Kunden" })).toBeInTheDocument()
   expect(screen.getByRole("link", { name: "Kunden" })).toHaveAttribute("aria-current", "page")
-  expect(screen.getByRole("link", { name: "Vorgänge" })).not.toHaveAttribute("aria-current")
+  expect(screen.getByRole("button", { name: "Vorgänge" })).not.toHaveAttribute("aria-current")
+})
+
+test("opens Angebote from the Vorgänge menu", async () => {
+  window.location.hash = "#/customers"
+  render(App, { props: { api: createFakeApi() } })
+  const user = userEvent.setup()
+  const nav = screen.getByRole("navigation", { name: "Hauptnavigation" })
+  const trigger = within(nav).getByRole("button", { name: "Vorgänge" })
+  expect(trigger).toHaveAttribute("aria-expanded", "false")
+  await user.click(trigger)
+  expect(trigger).toHaveAttribute("aria-expanded", "true")
+  await user.click(within(nav).getByRole("link", { name: "Angebote" }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Angebote" })).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/offers")
+  expect(trigger).toHaveAttribute("aria-expanded", "false")
+  expect(trigger).toHaveAttribute("aria-current", "true")
+})
+
+test("reaches Rechnungen in the Vorgänge menu by keyboard", async () => {
+  window.location.hash = "#/offers"
+  render(App, { props: { api: createFakeApi() } })
+  const user = userEvent.setup()
+  const nav = screen.getByRole("navigation", { name: "Hauptnavigation" })
+  const trigger = within(nav).getByRole("button", { name: "Vorgänge" })
+  trigger.focus()
+  await user.keyboard("{ArrowDown}")
+  expect(trigger).toHaveAttribute("aria-expanded", "true")
+  expect(within(nav).getByRole("link", { name: "Rechnungen" })).toHaveFocus()
+  expect(within(nav).getByRole("link", { name: "Angebote" })).toHaveAttribute("aria-current", "page")
+  await user.keyboard("{Escape}")
+  expect(trigger).toHaveAttribute("aria-expanded", "false")
+  expect(trigger).toHaveFocus()
 })

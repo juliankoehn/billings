@@ -259,3 +259,63 @@ test("fake installments and final invoice", async () => {
   const list = await api.invoicesList()
   expect(list.find((i) => i.id === fin.id)?.grossTotal).toBe("833.00")
 })
+
+async function acceptedWithPlan() {
+  const { api, acme } = await seedOffers()
+  const draft = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100")])
+  await api.offersUpdateDraft(draft.id, {
+    customerId: acme.id, projectId: null, offerDate: draft.offerDate, validUntil: draft.validUntil, title: "",
+    introText: "", closingText: "", lines: [offerItem("Konzept", "10", "100")],
+    paymentPlan: [{ label: "bei Auftrag", percent: "30" }, { label: "bei Abnahme", percent: "70" }],
+  })
+  await api.offersFinalize(draft.id)
+  return { api, offer: await api.offersAccept(draft.id, []) }
+}
+
+test("payment plan rows are saved", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100")])
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Abschlag hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Bezeichnung Abschlag 1" }), "bei Auftrag")
+  await user.type(screen.getByRole("textbox", { name: "Prozent Abschlag 1" }), "30")
+  expect(screen.getByText("Summe 30 % · 300,00 €")).toBeInTheDocument()
+  await vi.waitFor(
+    () => expect(api.calls.offersUpdateDraft?.at(-1)?.[1]).toMatchObject({ paymentPlan: [{ label: "bei Auftrag", percent: "30" }] }),
+    { timeout: 3000 },
+  )
+})
+
+test("installment dialog creates an installment from the plan", async () => {
+  const { api, offer } = await acceptedWithPlan()
+  start(`#/offers/${offer.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Abschlag erstellen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Abschlag erstellen" })
+  expect(within(dialog).getByRole("radio", { name: "bei Auftrag (30 %)" })).toBeChecked()
+  expect(within(dialog).getByText("Netto 300,00 €")).toBeInTheDocument()
+  await user.click(within(dialog).getByRole("radio", { name: "bei Abnahme (70 %)" }))
+  expect(within(dialog).getByText("Netto 700,00 €")).toBeInTheDocument()
+  await user.click(within(dialog).getByRole("button", { name: "Abschlagsrechnung erstellen" }))
+  await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/invoices\//))
+  expect(await screen.findByRole("heading", { level: 1, name: /Abschlagsrechnungsentwurf/ })).toBeInTheDocument()
+  const inv = await api.invoicesGet(window.location.hash.split("/")[2])
+  expect(inv.lines[0].title).toBe(`bei Abnahme 1 gemäß Angebot ${offer.number} (70 %)`)
+})
+
+test("final invoice button shows open installments", async () => {
+  const { api, offer } = await acceptedWithPlan()
+  const inst = await api.offersCreateInstallment(offer.id, {
+    label: "bei Auftrag", percent: "30", net: null, serviceTime: { type: "date", date: "2026-12-02" },
+  })
+  const issued = await api.invoicesIssue(inst.id)
+  start(`#/offers/${offer.id}`, api)
+  const user = userEvent.setup()
+  expect(await screen.findByText("Noch nicht in Abschlägen: 700,00 €")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Rechnung erstellen" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Positionen abrechnen…" })).not.toBeInTheDocument()
+  expect(screen.getByRole("link", { name: `Abschlagsrechnung ${issued.number}` })).toBeInTheDocument()
+  await user.click(screen.getByRole("button", { name: "Schlussrechnung erstellen" }))
+  expect(await screen.findByText(`Abschlag ${issued.number} ist noch offen – als bezahlt markieren oder stornieren`)).toBeInTheDocument()
+})

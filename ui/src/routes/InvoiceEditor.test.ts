@@ -23,3 +23,21 @@ test("invoice editor keeps the offer line link", async () => {
     { timeout: 3000 },
   )
 })
+
+test("final invoice shows deductions and amount due", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100")])
+  await api.offersFinalize(o.id)
+  const offer = await api.offersAccept(o.id, [])
+  const inst = await api.offersCreateInstallment(offer.id, {
+    label: "Abschlag", percent: "30", net: null, serviceTime: { type: "date", date: "2026-12-02" },
+  })
+  const issued = await api.invoicesIssue(inst.id)
+  await api.invoicesMarkPaid(inst.id, "2026-12-03")
+  const fin = await api.offersCreateFinalInvoice(offer.id)
+  window.location.hash = `#/invoices/${fin.id}`
+  render(App, { props: { api } })
+  expect(await screen.findByRole("heading", { level: 1, name: /Schlussrechnungsentwurf/ })).toBeInTheDocument()
+  expect(screen.getByText(`Abzüglich Abschlag ${issued.number}`)).toBeInTheDocument()
+  expect(screen.getByRole("status", { name: "Zahlbetrag" })).toHaveTextContent("833,00")
+})

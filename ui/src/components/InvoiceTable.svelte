@@ -12,7 +12,7 @@
   import { toApiError, useApi } from "../lib/api/client"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
   import { formatDate, formatMoney, todayIso } from "../lib/format"
-  import { isOverdue } from "../lib/invoices"
+  import { isOverdue, invoiceKindLabel, isClaim } from "../lib/invoices"
   import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
   import PaidDialog from "./PaidDialog.svelte"
@@ -117,7 +117,7 @@
     {#each sorted as inv (inv.id)}
       <tr data-overdue={isOverdue(inv, today) ? "" : undefined}>
         <td>
-          <a href={`#/invoices/${inv.id}`} class="label-link" aria-label={`${inv.kind === "cancellation" ? "Stornorechnung" : "Rechnung"} ${inv.number ?? "Entwurf"} öffnen`}>
+          <a href={`#/invoices/${inv.id}`} class="label-link" aria-label={`${invoiceKindLabel[inv.kind]} ${inv.number ?? "Entwurf"} öffnen`}>
             <RLabel number={inv.number} overdue={isOverdue(inv, today)} cancelled={inv.status === "cancelled"} />
           </a>
         </td>
@@ -141,8 +141,8 @@
               {#if inv.status !== "draft"}<MenuItem value="pdf">PDF öffnen</MenuItem>{/if}
               {#if inv.status !== "draft"}<MenuItem value="save">PDF speichern unter…</MenuItem>{/if}
               {#if inv.relatedId}<MenuItem value="related">{inv.kind === "cancellation" ? "Zur Originalrechnung" : "Zur Stornorechnung"}</MenuItem>{/if}
-              {#if inv.kind === "invoice" && inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
-              {#if inv.kind === "invoice" && (inv.status === "issued" || inv.status === "paid")}<MenuItem value="cancel">Stornieren</MenuItem>{/if}
+              {#if isClaim(inv.kind) && inv.status === "issued"}<MenuItem value="paid">Als bezahlt markieren</MenuItem>{/if}
+              {#if isClaim(inv.kind) && (inv.status === "issued" || inv.status === "paid")}<MenuItem value="cancel">Stornieren</MenuItem>{/if}
               {#if unassignable && inv.projectId}<MenuItem value="unassign">Zuordnung lösen</MenuItem>{/if}
             </MenuContent>
           </Menu>

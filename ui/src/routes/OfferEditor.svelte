@@ -18,13 +18,17 @@
   import TextField from "../components/TextField.svelte"
   import AcceptDialog from "../components/offer/AcceptDialog.svelte"
   import BillPositionsDialog from "../components/offer/BillPositionsDialog.svelte"
+  import InstallmentDialog from "../components/offer/InstallmentDialog.svelte"
+  import PaymentPlan from "../components/offer/PaymentPlan.svelte"
   import OfferBilling from "../components/offer/OfferBilling.svelte"
   import ConfirmationDialog from "../components/offer/ConfirmationDialog.svelte"
   import { toApiError, useApi } from "../lib/api/client"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
+  import type { InstallmentInput } from "../lib/api/generated/InstallmentInput"
   import type { Offer } from "../lib/api/generated/Offer"
   import type { OfferInput } from "../lib/api/generated/OfferInput"
+  import type { PaymentPlanItem } from "../lib/api/generated/PaymentPlanItem"
   import type { PositionQuantity } from "../lib/api/generated/PositionQuantity"
   import type { Project } from "../lib/api/generated/Project"
   import type { Settings } from "../lib/api/generated/Settings"
@@ -56,6 +60,7 @@
   let title = $state("")
   let introText = $state("")
   let closingText = $state("")
+  let paymentPlan = $state<PaymentPlanItem[]>([])
   let lines = $state<LineDraft[]>([])
   let nets = $state<Record<number, string>>({})
   let nextKey = 1
@@ -63,6 +68,7 @@
   let previewVersion = $state(0)
   let acceptOpen = $state(false)
   let billOpen = $state(false)
+  let installmentOpen = $state(false)
   let confirmOpen = $state(false)
   let busy = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -81,6 +87,7 @@
     title = o.title
     introText = o.introText
     closingText = o.closingText
+    paymentPlan = o.paymentPlan.map((p) => ({ label: p.label, percent: toInput(p.percent) }))
     lines = o.lines.map((l) => {
       const key = nextKey++
       nets[key] = l.net
@@ -118,6 +125,10 @@
     if (parsed.some((p, i) => lines[i].kind === "item" && (p.quantity === null || p.unitPrice === null))) return null
     return {
       customerId, projectId, offerDate, validUntil, title, introText, closingText,
+      // Ganz leere Zeilen (gerade hinzugefügt) werden noch nicht gespeichert; alles andere prüft der Core.
+      paymentPlan: paymentPlan
+        .filter((p) => p.label.trim() || p.percent.trim())
+        .map((p) => ({ label: p.label, percent: parseDecimalDe(p.percent) ?? "0" })),
       lines: lines.map((l, i) => ({
         kind: l.kind, articleId: l.articleId, title: l.title, description: l.description, optional: l.optional,
         quantity: l.kind === "item" ? parsed[i].quantity! : "0", unitCode: l.unitCode,
@@ -163,7 +174,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, projectId, offerDate, validUntil, title, introText, closingText, lines])
+    JSON.stringify([customerId, projectId, offerDate, validUntil, title, introText, closingText, lines, paymentPlan])
     if (!untrack(() => ready) || !untrack(() => editable)) return
     dirty = true
     clearTimeout(timer)
@@ -254,6 +265,35 @@
     }
   }
 
+  async function createInstallment(input: InstallmentInput) {
+    if (busy) return
+    busy = true
+    errors.clear()
+    try {
+      const inv = await api.offersCreateInstallment(id, input)
+      installmentOpen = false
+      router.navigate(`#/invoices/${inv.id}`)
+    } catch (e) {
+      errors.take(e)
+      toast(toApiError(e).message)
+    } finally {
+      busy = false
+    }
+  }
+
+  async function createFinal() {
+    if (busy) return
+    busy = true
+    try {
+      const inv = await api.offersCreateFinalInvoice(id)
+      router.navigate(`#/invoices/${inv.id}`)
+    } catch (e) {
+      toast(toApiError(e).message)
+    } finally {
+      busy = false
+    }
+  }
+
   async function duplicate() {
     if (busy) return
     busy = true
@@ -292,6 +332,7 @@
   }
 
   const heading = $derived(!offer ? "" : offer.status === "draft" ? `Angebotsentwurf – ${offer.customerName}` : `Angebot ${offer.number}`)
+  const hasFinal = $derived(offer?.invoices.some((i) => i.kind === "final" && i.status !== "cancelled") ?? false)
   const canReopenAccepted = $derived(offer?.state === "accepted" && offer.confirmations.length === 0 && offer.invoiceIds.length === 0)
 </script>
 
@@ -334,7 +375,9 @@
         {:else if offer.status === "accepted"}
           {#if canReopenAccepted}<Button onclick={() => run(() => api.offersReopen(id), "Zurück auf offen")}>Zurück auf offen</Button>{/if}
           <Button onclick={() => (confirmOpen = true)}>Auftragsbestätigung…</Button>
-          {#if offer.billingMode !== "full"}<Button disabled={busy} onclick={() => (billOpen = true)}>Positionen abrechnen…</Button>{/if}
+          {#if offer.billingMode === null || offer.billingMode === "positions"}<Button disabled={busy} onclick={() => (billOpen = true)}>Positionen abrechnen…</Button>{/if}
+          {#if !hasFinal && (offer.billingMode === null || offer.billingMode === "installments")}<Button disabled={busy} onclick={() => (installmentOpen = true)}>Abschlag erstellen…</Button>{/if}
+          {#if !hasFinal && offer.billingMode === "installments"}<Button data-variant="solid" disabled={busy} onclick={createFinal}>Schlussrechnung erstellen</Button>{/if}
           {#if offer.billingMode === null}<Button data-variant="solid" disabled={busy} onclick={createInvoice}>Rechnung erstellen</Button>{/if}
         {/if}
       {/if}
@@ -410,6 +453,9 @@
           <dt class="strong">Gesamtbetrag</dt>
           <dd class="strong">{formatMoney(offer.totals.grossTotal)}</dd>
         </dl>
+        {#if editable || paymentPlan.length}
+          <PaymentPlan bind:plan={paymentPlan} netTotal={offer.totals.netTotal} readOnly={!editable} {errors} />
+        {/if}
         <TextField label="Schlusstext" bind:value={closingText} multiline disabled={!editable} />
       </fieldset>
     </form>
@@ -417,6 +463,14 @@
   </div>
 
   <AcceptDialog bind:open={acceptOpen} {offer} onaccept={accept} />
+  <InstallmentDialog
+    bind:open={installmentOpen}
+    {offer}
+    project={projects.find((p) => p.id === offer?.projectId) ?? null}
+    {busy}
+    {errors}
+    oncreate={createInstallment}
+  />
   <BillPositionsDialog bind:open={billOpen} {offer} {busy} {errors} onbill={billPositions} />
   <ConfirmationDialog bind:open={confirmOpen} introDefault={settings.confirmationIntroText} {busy} onconfirm={confirm} />
 {/if}

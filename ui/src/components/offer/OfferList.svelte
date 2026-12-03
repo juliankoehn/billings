@@ -30,7 +30,7 @@
       if (projectId) {
         await api.offersUpdateDraft(draft.id, {
           customerId, projectId, offerDate: draft.offerDate, validUntil: draft.validUntil, title: draft.title,
-          introText: draft.introText, closingText: draft.closingText, lines: [],
+          introText: draft.introText, closingText: draft.closingText, lines: [], paymentPlan: [],
         })
       }
       router.navigate(`#/offers/${draft.id}`)

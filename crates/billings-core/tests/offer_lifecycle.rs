@@ -33,6 +33,7 @@ fn input_of(o: &Offer, lines: Vec<OfferLineInput>) -> OfferInput {
         intro_text: o.intro_text.clone(),
         closing_text: o.closing_text.clone(),
         lines,
+        payment_plan: Vec::new(),
         expected_updated_at: None,
     }
 }

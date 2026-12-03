@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Offer } from "../../lib/api/generated/Offer"
   import { formatDate, formatMoney, formatNumber } from "../../lib/format"
+  import { invoiceKindLabel } from "../../lib/invoices"
   import StatusBadge from "../StatusBadge.svelte"
 
   interface Props {
@@ -29,10 +30,13 @@
       </tbody>
     </table>
   {/if}
+  {#if offer.remainingNet !== null}
+    <p class="remaining">Noch nicht in Abschlägen: {formatMoney(offer.remainingNet)}</p>
+  {/if}
   <ul>
     {#each offer.invoices as inv (inv.id)}
       <li data-status={inv.status}>
-        <a href={`#/invoices/${inv.id}`}>{inv.number ? `Rechnung ${inv.number}` : "Rechnungsentwurf"}</a>
+        <a href={`#/invoices/${inv.id}`}>{inv.number ? `${invoiceKindLabel[inv.kind]} ${inv.number}` : `${invoiceKindLabel[inv.kind]}sentwurf`}</a>
         <span>{formatDate(inv.invoiceDate)}</span>
         <span class="num">{formatMoney(inv.netTotal)} netto</span>
         <StatusBadge status={inv.status} />
@@ -84,6 +88,10 @@
     display: flex;
     align-items: center;
     gap: 0.75rem;
+  }
+  .remaining {
+    margin: 0 0 0.5rem;
+    font-weight: 600;
   }
   li[data-status="cancelled"] a {
     text-decoration: line-through;

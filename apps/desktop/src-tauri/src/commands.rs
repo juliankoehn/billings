@@ -5,8 +5,8 @@ use billings_core::model::customer::{Customer, CustomerInput};
 use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
 use billings_core::model::offer::{
-    Offer, OfferInput, OfferState, OfferSummary, OrderConfirmation, OrderConfirmationInput,
-    PositionQuantity,
+    InstallmentInput, Offer, OfferInput, OfferState, OfferSummary, OrderConfirmation,
+    OrderConfirmationInput, PositionQuantity,
 };
 use billings_core::model::project::{Project, ProjectInput, ProjectOverview, ProjectStats};
 use billings_core::model::settings::{NumberSequence, Settings};
@@ -452,4 +452,18 @@ pub async fn offers_bill_positions(
     quantities: Vec<PositionQuantity>,
 ) -> R<Invoice> {
     core.offers().bill_positions(id, quantities, today())
+}
+
+#[tauri::command]
+pub async fn offers_create_installment(
+    core: State<'_, Core>,
+    id: Uuid,
+    input: InstallmentInput,
+) -> R<Invoice> {
+    core.offers().create_installment(id, input, today())
+}
+
+#[tauri::command]
+pub async fn offers_create_final_invoice(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
+    core.offers().create_final_invoice(id, today())
 }

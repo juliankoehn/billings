@@ -48,6 +48,7 @@ fn offer(t: &TestCore, accept: bool) -> Offer {
                     item("Option gewählt", dec!(200), true),
                     item("Option abgelehnt", dec!(300), true),
                 ],
+                payment_plan: Vec::new(),
                 expected_updated_at: None,
             },
         )

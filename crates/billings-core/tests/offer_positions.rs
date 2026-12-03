@@ -61,6 +61,7 @@ fn accepted_offer(t: &TestCore) -> Offer {
                     item("Konzept", dec!(10), "HUR", dec!(100), false),
                     item("Lizenz", dec!(1), "C62", dec!(500), false),
                 ],
+                payment_plan: Vec::new(),
                 expected_updated_at: None,
             },
         )
@@ -379,6 +380,7 @@ fn unchosen_optional_line_is_not_billable() {
                     item("Basis", dec!(1), "C62", dec!(1000), false),
                     item("Extra", dec!(1), "C62", dec!(200), true),
                 ],
+                payment_plan: Vec::new(),
                 expected_updated_at: None,
             },
         )

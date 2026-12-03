@@ -7,7 +7,7 @@
   import { useApi } from "../lib/api/client"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
   import { todayIso } from "../lib/format"
-  import { count, overview } from "../lib/invoices"
+  import { count, overview, isClaim } from "../lib/invoices"
 
   type Filter = "all" | "draft" | "issued" | "paid" | "cancellation"
 
@@ -32,7 +32,7 @@
       ? invoices
       : filter === "cancellation"
         ? invoices.filter((i) => i.kind === "cancellation")
-        : invoices.filter((i) => i.status === filter && i.kind === "invoice"),
+        : invoices.filter((i) => i.status === filter && isClaim(i.kind)),
   )
 </script>
 

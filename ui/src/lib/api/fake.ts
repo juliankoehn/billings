@@ -4,6 +4,9 @@ import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
 import type { Invoice } from "./generated/Invoice"
+import type { Deduction } from "./generated/Deduction"
+import type { InvoiceKind } from "./generated/InvoiceKind"
+import type { ServiceTime } from "./generated/ServiceTime"
 import type { NumberSequence } from "./generated/NumberSequence"
 import type { Project } from "./generated/Project"
 import type { ProjectInput } from "./generated/ProjectInput"
@@ -164,12 +167,36 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     const c = customers.get(inv.customerId)!
     const t = totals(inv, c, settings)
     inv.totals = t
+    if (inv.kind === "final" && inv.status === "draft" && inv.offerId) inv.deductions = paidInstallments(inv.offerId)
+    inv.amountDue = fix(Number(t.grossTotal) - (inv.deductions ?? []).reduce((s, d) => s + Number(d.gross), 0))
     inv.lines = inv.lines.map((l, i) => ({ ...l, net: t.lineNets[i] }))
     inv.customerName = c.companyName || c.contactName
     inv.dueDate = addDays(inv.invoiceDate, inv.paymentDays)
     inv.projectName = inv.projectId ? (projects.get(inv.projectId)?.name ?? null) : null
     return structuredClone(inv)
   }
+
+  const paidInstallments = (offerId: string): Deduction[] =>
+    [...invoices.values()]
+      .filter((i) => i.offerId === offerId && i.kind === "installment" && i.status === "paid")
+      .sort((a, b) => a.invoiceDate.localeCompare(b.invoiceDate))
+      .map((i) => ({
+        invoiceId: i.id, number: i.number ?? "", invoiceDate: i.invoiceDate, paidOn: i.paidOn ?? i.invoiceDate,
+        net: i.totals.netTotal, groups: i.totals.groups, gross: i.totals.grossTotal,
+      }))
+  const effectiveNet = (i: Invoice) => Number(i.totals.netTotal) - (i.deductions ?? []).reduce((s, d) => s + Number(d.net), 0)
+  const checkInstallmentsSettled = (offerId: string) => {
+    const insts = [...invoices.values()].filter((i) => i.offerId === offerId && i.kind === "installment")
+    if (insts.some((i) => i.status === "draft")) throw validation("status", "Abschlag im Entwurf – erst stellen oder löschen")
+    const open = insts.filter((i) => i.status === "issued").map((i) => i.number)
+    if (open.length === 1) throw validation("status", `Abschlag ${open[0]} ist noch offen – als bezahlt markieren oder stornieren`)
+    if (open.length > 1) throw validation("status", `Abschläge ${open.join(", ")} sind noch offen – als bezahlt markieren oder stornieren`)
+  }
+  const liveFinal = (offerId: string | null) =>
+    offerId ? [...invoices.values()].find((i) => i.offerId === offerId && i.kind === "final" && i.status !== "cancelled") : undefined
+
+  const formatMoneyDe = (n: number) =>
+    `${n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
 
   const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
   const validation = (field: string, message: string) => new ApiError({ code: "validation", message, issues: [{ field, message }] })
@@ -199,7 +226,10 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     const billingMode = accepted && live.length ? (offerModes.get(o.id) ?? "full") : null
     let state: OfferState = o.status
     if (o.status === "open" && o.validUntil < today) state = "expired"
-    if (billingMode === "positions")
+    if (billingMode === "installments") {
+      const settled = live.filter((i) => i.status === "issued" || i.status === "paid")
+      state = settled.some((i) => i.kind === "final") ? "billed" : settled.some((i) => i.kind === "installment") ? "partiallyBilled" : "inBilling"
+    } else if (billingMode === "positions")
       state = !live.some((i) => i.status === "draft") && billing.every((b) => Number(b.open) <= 0) ? "billed" : "partiallyBilled"
     else if (accepted && live.some((i) => i.status === "issued" || i.status === "paid")) state = "billed"
     else if (accepted && live.length) state = "inBilling"
@@ -208,9 +238,13 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       state,
       billing,
       billingMode,
+      remainingNet:
+        billingMode === "installments"
+          ? fix(net - live.filter((i) => i.kind === "installment").reduce((s, i) => s + Number(refresh(i).totals.netTotal), 0))
+          : null,
       invoices: all.map((i) => {
         const r = refresh(i)
-        return { id: r.id, number: r.number, status: r.status, invoiceDate: r.invoiceDate, netTotal: r.totals.netTotal }
+        return { id: r.id, number: r.number, status: r.status, invoiceDate: r.invoiceDate, netTotal: fix(effectiveNet(r)), kind: r.kind }
       }),
       invoiceIds: all.map((i) => i.id),
       lines: o.lines.map((l) => ({ ...l, net: l.kind === "item" ? fix(round2(Number(l.quantity) * Number(l.unitPrice))) : "0" })),
@@ -222,9 +256,16 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     articleId: l.articleId, title: l.title, description: l.description, quantity, unitCode: l.unitCode,
     unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: [], offerLineId: l.id,
   })
-  const draftFromOffer = async (o: Offer, lines: LineInput[], mode: BillingMode): Promise<Invoice> => {
+  const draftFromOffer = async (
+    o: Offer,
+    lines: LineInput[],
+    mode: BillingMode,
+    kind: InvoiceKind = "invoice",
+    extra: { introText?: string; serviceTime?: ServiceTime } = {},
+  ): Promise<Invoice> => {
     const draft = await api.invoicesCreateDraft(o.customerId)
-    await api.invoicesUpdateDraft(draft.id, { ...draft, lines, projectId: o.projectId })
+    await api.invoicesUpdateDraft(draft.id, { ...draft, ...extra, lines, projectId: o.projectId })
+    get(draft.id).kind = kind
     get(draft.id).offerId = o.id
     offerModes.set(o.id, mode)
     return refresh(get(draft.id))
@@ -295,14 +336,14 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const statsFor = (p: Project): ProjectStats => {
     const mine = [...invoices.values()].filter((i) => i.projectId === p.id).map(refresh)
     const billed = mine.filter((i) => i.status !== "draft")
-    const billedNet = billed.reduce((s, i) => s + Number(i.totals.netTotal), 0)
+    const billedNet = billed.reduce((s, i) => s + effectiveNet(i), 0)
     const billedHours = billed.flatMap((i) => i.lines).filter((l) => l.unitCode === "HUR").reduce((s, l) => s + Number(l.quantity), 0)
     const ratio = (v: number, b: string | null) => (b && Number(b) > 0 ? String(Math.round((v / Number(b)) * 10000) / 10000) : null)
     return {
       projectId: p.id,
       billedNet: fix(billedNet),
-      plannedNet: fix(mine.filter((i) => i.status === "draft").reduce((s, i) => s + Number(i.totals.netTotal), 0)),
-      openGross: fix(billed.filter((i) => i.status === "issued" && i.kind === "invoice").reduce((s, i) => s + Number(i.totals.grossTotal), 0)),
+      plannedNet: fix(mine.filter((i) => i.status === "draft").reduce((s, i) => s + effectiveNet(i), 0)),
+      openGross: fix(billed.filter((i) => i.status === "issued" && i.kind !== "cancellation").reduce((s, i) => s + Number(i.amountDue), 0)),
       billedHours: String(billedHours),
       openMinutes: openOf(p).reduce((s, e) => s + e.minutes, 0),
       nonbillableMinutes: mineEntries(p.id).filter((e) => !e.billable && !e.runningSince).reduce((s, e) => s + e.minutes, 0),
@@ -451,7 +492,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
           relatedId: i.cancelledById ?? i.cancelsId,
           relatedNumber: invoices.get(i.cancelledById ?? i.cancelsId ?? "")?.number ?? null,
           id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
-          invoiceDate: i.invoiceDate, grossTotal: i.totals.grossTotal, dueDate: i.dueDate, paidOn: i.paidOn,
+          invoiceDate: i.invoiceDate, grossTotal: i.amountDue, dueDate: i.dueDate, paidOn: i.paidOn,
           projectId: i.projectId, projectName: i.projectName, offerId: i.offerId,
         }))
     },
@@ -461,7 +502,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesCreateDraft(customerId) {
       const c = customers.get(customerId)!
       const inv: Invoice = {
-        id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null,
+        id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null, deductions: [], amountDue: "0",
         customerId, invoiceDate: today, serviceTime: { type: "period", from: "2026-11-01", to: "2026-11-30" },
         paymentDays: c.paymentDays ?? settings.defaultPaymentDays, dueDate: today,
         paymentMethodIds: c.paymentMethodIds ?? settings.paymentMethods.filter((m) => m.defaultOn).map((m) => m.id), buyerReference: "",
@@ -530,7 +571,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async invoicesIssue(invoiceId) {
       track("invoicesIssue", [invoiceId])
-      const inv = refresh(draft(invoiceId))
+      const pre = draft(invoiceId)
+      if (pre.kind === "final" && pre.offerId) checkInstallmentsSettled(pre.offerId)
+      const inv = refresh(pre)
       const stored = get(invoiceId)
       stored.status = "issued"
       stored.number = `2026-${String(sequence.nextNumber).padStart(4, "0")}`
@@ -538,6 +581,12 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       stored.pdfFile = `invoices/2026/${stored.number}.pdf`
       stored.issuedAt = today
       stored.totals = inv.totals
+      stored.deductions = inv.deductions
+      stored.amountDue = inv.amountDue
+      if (stored.kind === "final" && Number(stored.amountDue) <= 0) {
+        stored.status = "paid"
+        stored.paidOn = stored.invoiceDate
+      }
       stored.lines = inv.lines
       stored.customerName = inv.customerName
       return structuredClone(stored)
@@ -551,6 +600,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async invoicesMarkUnpaid(invoiceId) {
       const inv = get(invoiceId)
+      const fin = inv.kind === "installment" ? liveFinal(inv.offerId) : undefined
+      if (fin && fin.status !== "draft" && fin.deductions.some((d) => d.invoiceId === inv.id))
+        throw validation("status", `Abschlag ist in Schlussrechnung ${fin.number} abgezogen`)
       inv.status = "issued"
       inv.paidOn = null
       return structuredClone(inv)
@@ -558,6 +610,13 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesCancel(invoiceId) {
       track("invoicesCancel", [invoiceId])
       const inv = get(invoiceId)
+      const blocking = inv.kind === "installment" ? liveFinal(inv.offerId) : undefined
+      if (blocking?.status === "draft") throw validation("status", "Erst den Entwurf der Schlussrechnung löschen")
+      if (blocking) throw validation("status", "Erst die Schlussrechnung stornieren")
+      const mirrored = inv.deductions.map((d) => ({
+        ...d, net: fix(-Number(d.net)), gross: fix(-Number(d.gross)),
+        groups: d.groups.map((g) => ({ ...g, net: fix(-Number(g.net)), tax: fix(-Number(g.tax)) })),
+      }))
       const storno: Invoice = {
         ...structuredClone(inv),
         id: id(),
@@ -569,6 +628,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         paymentDays: 0,
         paidOn: null,
         offerId: null,
+        deductions: mirrored,
+        amountDue: fix(-Number(inv.amountDue)),
         lines: inv.lines.map((l) => ({ ...l, offerLineId: null, quantity: String(-Number(l.quantity)), net: String(-Number(l.net)) })),
         totals: { ...inv.totals, netTotal: String(-Number(inv.totals.netTotal)), taxTotal: String(-Number(inv.totals.taxTotal)), grossTotal: String(-Number(inv.totals.grossTotal)) },
       }
@@ -757,8 +818,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         id: id(), number: null, status: "draft", state: "draft", customerId, customerName: c.companyName || c.contactName,
         projectId: null, projectName: null, offerDate: today, validUntil: addDays(today, settings.offerValidDays), title: "",
         introText: settings.offerIntroText, closingText: settings.offerClosingText, lines: [],
-        totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, acceptedAt: null,
-        invoiceIds: [], invoices: [], billing: [], billingMode: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
+        totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, paymentPlan: [], acceptedAt: null,
+        invoiceIds: [], invoices: [], billing: [], billingMode: null, remainingNet: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
       }
       offers.set(o.id, o)
       return offerView(o)
@@ -814,7 +875,7 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       const copy = await api.offersCreateDraft(src.customerId)
       return api.offersUpdateDraft(copy.id, {
         customerId: src.customerId, projectId: src.projectId, offerDate: today, validUntil: copy.validUntil, title: src.title,
-        introText: src.introText, closingText: src.closingText,
+        introText: src.introText, closingText: src.closingText, paymentPlan: src.paymentPlan,
         lines: src.lines.map(({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional }) => ({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional })),
       })
     },
@@ -867,7 +928,71 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       )
       if (!lines.length) throw validation("quantities", "Mindestens eine Position mit Menge angeben")
       if (o.billingMode === "full") throw validation("status", "Das Angebot wird bereits als Ganzes abgerechnet")
+      if (o.billingMode === "installments") throw validation("status", "Das Angebot wird bereits in Abschlägen abgerechnet")
       return draftFromOffer(o, lines, "positions")
+    },
+    async offersCreateInstallment(offerId, input) {
+      track("offersCreateInstallment", [offerId, input])
+      const o = offerView(offer(offerId))
+      if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können abgerechnet werden")
+      if (o.billingMode === "full") throw validation("status", "Das Angebot wird bereits als Ganzes abgerechnet")
+      if (o.billingMode === "positions") throw validation("status", "Das Angebot wird bereits nach Positionen abgerechnet")
+      const fin = liveFinal(o.id)
+      if (fin?.status === "draft") throw validation("status", "Erst den Entwurf der Schlussrechnung löschen")
+      if (fin) throw validation("status", "Zu diesem Angebot gibt es bereits eine Schlussrechnung")
+      const groups = new Map<string, number>()
+      for (const l of o.lines.filter((l) => l.kind === "item" && (!l.optional || l.accepted)))
+        groups.set(String(Number(l.taxRate)), (groups.get(String(Number(l.taxRate))) ?? 0) + Number(l.net))
+      const base = [...groups.values()].reduce((s, v) => s + v, 0)
+      let net: number
+      let percent: number
+      if (input.percent !== null && input.net === null) {
+        percent = Number(input.percent)
+        if (!(percent > 0 && percent <= 100)) throw validation("percent", "Zwischen 0 und 100 %")
+        net = round2((base * percent) / 100)
+      } else if (input.percent === null && input.net !== null) {
+        net = round2(Number(input.net))
+        if (!(net > 0)) throw validation("net", "Betrag muss größer als 0 sein")
+        percent = round2((net / base) * 100)
+      } else throw validation("percent", "Prozent oder Betrag angeben")
+      const previous = invoicesOf(o.id).filter((i) => i.kind === "installment").map(refresh)
+      const billedByRate = new Map<string, number>()
+      for (const l of previous.flatMap((i) => i.lines)) billedByRate.set(String(Number(l.taxRate)), (billedByRate.get(String(Number(l.taxRate))) ?? 0) + Number(l.net))
+      const billed = [...billedByRate.values()].reduce((s, v) => s + v, 0)
+      const closing = input.percent !== null && Math.abs(billed + net - base) <= 0.01 * (previous.length + 1) + 1e-9
+      if (!closing && billed + net > base + 1e-9)
+        throw validation(input.percent !== null ? "percent" : "net", `Übersteigt den offenen Betrag von ${formatMoneyDe(base - billed)}`)
+      const rates = [...groups.keys()].sort((a, b) => Number(b) - Number(a))
+      const shares = new Map<string, number>()
+      let rest = net
+      for (const rate of rates.slice(1)) {
+        const share = closing ? groups.get(rate)! - (billedByRate.get(rate) ?? 0) : round2((net * groups.get(rate)!) / base)
+        shares.set(rate, share)
+        rest -= share
+      }
+      if (rates.length) shares.set(rates[0], closing ? groups.get(rates[0])! - (billedByRate.get(rates[0]) ?? 0) : rest)
+      const label = input.label.trim()
+      const n = previous.length + 1
+      const title = `Abschlag ${n}${label && label !== "Abschlag" ? ` – ${label}` : ""} gemäß Angebot ${o.number} (${String(percent).replace(".", ",")} %)`
+      const lines: LineInput[] = rates.map((rate) => ({
+        articleId: null, title, description: "", quantity: "1", unitCode: "C62", unitPrice: fix(shares.get(rate)!), taxRate: rate,
+        timeEntryIds: [], offerLineId: null,
+      }))
+      return draftFromOffer(o, lines, "installments", "installment", {
+        introText: `Abschlag zu Angebot ${o.number}; die Endabrechnung erfolgt mit der Schlussrechnung.`,
+        serviceTime: input.serviceTime,
+      })
+    },
+    async offersCreateFinalInvoice(offerId) {
+      track("offersCreateFinalInvoice", [offerId])
+      const o = offerView(offer(offerId))
+      if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können abgerechnet werden")
+      const live = invoicesOf(o.id)
+      if (live.some((i) => i.kind === "final")) throw validation("status", "Zu diesem Angebot gibt es bereits eine Schlussrechnung")
+      if (!live.some((i) => i.kind === "installment")) throw validation("status", "Ohne Abschläge bitte „Rechnung erstellen“ verwenden")
+      checkInstallmentsSettled(o.id)
+      const lines = o.lines.filter((l) => l.kind === "item" && (!l.optional || l.accepted)).map((l) => offerInvoiceLine(l, l.quantity))
+      return draftFromOffer(o, lines, "installments", "final")
     },
     async invoicesSetProject(invoiceId, projectId) {
       track("invoicesSetProject", [invoiceId, projectId])

@@ -1,10 +1,21 @@
 import type { InvoiceSummary } from "./api/generated/InvoiceSummary"
+import type { InvoiceKind } from "./api/generated/InvoiceKind"
 import { sumAmounts } from "./money"
 
-export const isOverdue = (i: InvoiceSummary, today: string) => i.kind === "invoice" && i.status === "issued" && i.dueDate < today
+export const invoiceKindLabel: Record<InvoiceKind, string> = {
+  invoice: "Rechnung",
+  cancellation: "Stornorechnung",
+  installment: "Abschlagsrechnung",
+  final: "Schlussrechnung",
+}
+
+/** Rechnungen, die Geld fordern: alles außer Stornorechnungen. */
+export const isClaim = (kind: InvoiceKind) => kind !== "cancellation"
+
+export const isOverdue = (i: InvoiceSummary, today: string) => isClaim(i.kind) && i.status === "issued" && i.dueDate < today
 
 export function overview(invoices: InvoiceSummary[], today: string) {
-  const open = invoices.filter((i) => i.kind === "invoice" && i.status === "issued")
+  const open = invoices.filter((i) => isClaim(i.kind) && i.status === "issued")
   const overdue = open.filter((i) => isOverdue(i, today))
   const daysOverdue = overdue.length
     ? Math.max(...overdue.map((i) => Math.round((Date.parse(today) - Date.parse(i.dueDate)) / 86_400_000)))
@@ -18,7 +29,7 @@ export function overview(invoices: InvoiceSummary[], today: string) {
       return { count: paid.length, total: sumAmounts(paid.map((i) => i.grossTotal)) }
     },
     billedIn: (prefix: string) => {
-      const billed = invoices.filter((i) => i.status !== "draft" && i.status !== "cancelled" && i.kind === "invoice" && i.invoiceDate.startsWith(prefix))
+      const billed = invoices.filter((i) => i.status !== "draft" && i.status !== "cancelled" && isClaim(i.kind) && i.invoiceDate.startsWith(prefix))
       return { count: billed.length, total: sumAmounts(billed.map((i) => i.grossTotal)) }
     },
   }

@@ -88,6 +88,10 @@ fn exemption(c: TaxCategory, note: Option<&str>) -> Option<(String, Option<&'sta
     }
 }
 
+/// UNTDID 1001 „Partial invoice“ für Abschlagsrechnungen; von KoSIT (XRechnung) und Mustang
+/// (ZUGFeRD EN 16931) akzeptiert, siehe `scripts/validate-einvoice.sh`.
+const INSTALLMENT_TYPE_CODE: u16 = 326;
+
 /// Builds a UN/CEFACT Cross Industry Invoice (CII, D16B) for EN 16931 or XRechnung 3.0.
 /// Cancellations are written as credit notes (381) with positive amounts.
 pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
@@ -116,14 +120,35 @@ pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
     let _ = write!(
         x,
         "<ram:TypeCode>{}</ram:TypeCode>",
-        if credit_note { 381 } else { 380 }
+        match s.kind {
+            InvoiceKind::Cancellation => 381,
+            InvoiceKind::Installment => INSTALLMENT_TYPE_CODE,
+            InvoiceKind::Invoice | InvoiceKind::Final => 380,
+        }
     );
     let _ = write!(
         x,
         "<ram:IssueDateTime>{}</ram:IssueDateTime>",
         date(s.invoice_date)
     );
-    for note in [&s.intro_text, &s.closing_text] {
+    let deductions_note = if s.deductions.is_empty() {
+        String::new()
+    } else {
+        let list: Vec<String> = s
+            .deductions
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} vom {} ({} EUR brutto)",
+                    d.number,
+                    d.invoice_date.format("%d.%m.%Y"),
+                    amount(sign(d.gross))
+                )
+            })
+            .collect();
+        format!("Abzüglich Abschläge: {}", list.join(", "))
+    };
+    for note in [&s.intro_text, &s.closing_text, &deductions_note] {
         if !note.trim().is_empty() {
             let _ = write!(
                 x,
@@ -448,15 +473,19 @@ pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
     }
 
     x.push_str("<ram:SpecifiedTradePaymentTerms>");
+    let due = s.amount_due();
+    let settled = !s.deductions.is_empty() && due.is_zero();
     let terms = if credit_note {
         "Der Betrag wird gutgeschrieben.".to_string()
+    } else if settled {
+        "Durch Abschläge beglichen.".to_string()
     } else if s.payment_days == 0 {
         "Zahlbar sofort ohne Abzug.".to_string()
     } else {
         format!("Zahlbar bis {} ohne Abzug.", s.due_date.format("%d.%m.%Y"))
     };
     let _ = write!(x, "<ram:Description>{}</ram:Description>", esc(&terms));
-    if !credit_note {
+    if !credit_note && !settled {
         let _ = write!(
             x,
             "<ram:DueDateDateTime>{}</ram:DueDateDateTime>",
@@ -487,10 +516,18 @@ pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
         "<ram:GrandTotalAmount>{}</ram:GrandTotalAmount>",
         amount(sign(t.gross_total))
     );
+    let prepaid = t.gross_total - due;
+    if !prepaid.is_zero() {
+        let _ = write!(
+            x,
+            "<ram:TotalPrepaidAmount>{}</ram:TotalPrepaidAmount>",
+            amount(sign(prepaid))
+        );
+    }
     let _ = write!(
         x,
         "<ram:DuePayableAmount>{}</ram:DuePayableAmount>",
-        amount(sign(t.gross_total))
+        amount(sign(due))
     );
     x.push_str("</ram:SpecifiedTradeSettlementHeaderMonetarySummation>");
 
@@ -499,6 +536,16 @@ pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
             x,
             "<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>{}</ram:IssuerAssignedID></ram:InvoiceReferencedDocument>",
             esc(orig)
+        );
+    }
+    // CII erlaubt nur einen Verweis auf eine vorausgegangene Rechnung: die Schlussrechnung nennt den
+    // zuletzt abgezogenen Abschlag, alle Abschläge stehen zusätzlich im Hinweis (BT-22).
+    if let (None, Some(d)) = (&s.cancels_number, s.deductions.last()) {
+        let _ = write!(
+            x,
+            r#"<ram:InvoiceReferencedDocument><ram:IssuerAssignedID>{}</ram:IssuerAssignedID><ram:FormattedIssueDateTime><qdt:DateTimeString format="102">{}</qdt:DateTimeString></ram:FormattedIssueDateTime></ram:InvoiceReferencedDocument>"#,
+            esc(&d.number),
+            d.invoice_date.format("%Y%m%d")
         );
     }
     x.push_str("</ram:ApplicableHeaderTradeSettlement>");

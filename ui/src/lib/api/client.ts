@@ -24,6 +24,7 @@ import type { OfferInput } from "./generated/OfferInput"
 import type { OfferState } from "./generated/OfferState"
 import type { OfferSummary } from "./generated/OfferSummary"
 import type { PositionQuantity } from "./generated/PositionQuantity"
+import type { InstallmentInput } from "./generated/InstallmentInput"
 import type { OrderConfirmation } from "./generated/OrderConfirmation"
 import type { OrderConfirmationInput } from "./generated/OrderConfirmationInput"
 import type { InvoiceDesign } from "./generated/InvoiceDesign"
@@ -104,6 +105,8 @@ export interface BillingsApi {
   confirmationsOpenPdf(id: string): Promise<void>
   offersCreateInvoice(id: string): Promise<Invoice>
   offersBillPositions(id: string, quantities: PositionQuantity[]): Promise<Invoice>
+  offersCreateInstallment(id: string, input: InstallmentInput): Promise<Invoice>
+  offersCreateFinalInvoice(id: string): Promise<Invoice>
 }
 
 export class ApiError extends Error {

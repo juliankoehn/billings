@@ -72,6 +72,7 @@ fn accepted_offer(t: &TestCore) -> Offer {
                     ),
                     line(OfferLineKind::Text, "Hinweis", dec!(0), dec!(0), false),
                 ],
+                payment_plan: Vec::new(),
                 expected_updated_at: None,
             },
         )

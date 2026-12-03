@@ -254,6 +254,7 @@ impl InvoiceService<'_> {
         let tx = conn.transaction()?;
         let inv = load_invoice(&tx, id)?;
         require_draft(&inv)?;
+        super::installment::check_final_issuable(&tx, &inv)?;
         let c = check(&tx, &inv, today)?;
         if !c.issues.is_empty() {
             return Err(CoreError::Validation(c.issues));
@@ -261,6 +262,13 @@ impl InvoiceService<'_> {
         let customer = load_customer(&tx, inv.customer_id)?;
         let settings = load_settings(&tx)?;
         let file = self.finalize(&tx, &inv, &customer, &settings, None)?;
+        // Durch Abschläge vollständig beglichen: nichts mehr offen.
+        if inv.kind == InvoiceKind::Final && inv.amount_due <= rust_decimal::Decimal::ZERO {
+            tx.execute(
+                "UPDATE invoices SET status = 'paid', paid_on = ?2 WHERE id = ?1",
+                params![id.to_string(), inv.invoice_date.to_string()],
+            )?;
+        }
         tx.commit()?;
         file.keep();
         load_invoice(&conn, id)
@@ -352,9 +360,11 @@ impl InvoiceService<'_> {
         let tx = conn.transaction()?;
         let orig = load_invoice(&tx, id)?;
         let snap = match (&orig.snapshot, orig.status, orig.kind) {
-            (Some(s), InvoiceStatus::Issued | InvoiceStatus::Paid, InvoiceKind::Invoice) => {
-                s.clone()
-            }
+            (
+                Some(s),
+                InvoiceStatus::Issued | InvoiceStatus::Paid,
+                InvoiceKind::Invoice | InvoiceKind::Installment | InvoiceKind::Final,
+            ) => s.clone(),
             _ => {
                 return Err(CoreError::invalid(
                     "status",
@@ -362,6 +372,7 @@ impl InvoiceService<'_> {
                 ));
             }
         };
+        super::installment::check_installment_cancellable(&tx, &orig)?;
         let input = DraftInput {
             customer_id: orig.customer_id,
             invoice_date: today,
@@ -370,7 +381,12 @@ impl InvoiceService<'_> {
             buyer_reference: snap.buyer_reference.clone(),
             order_reference: snap.order_reference.clone(),
             intro_text: format!(
-                "Hiermit stornieren wir die Rechnung {} vom {}.",
+                "Hiermit stornieren wir die {} {} vom {}.",
+                match orig.kind {
+                    InvoiceKind::Installment => "Abschlagsrechnung",
+                    InvoiceKind::Final => "Schlussrechnung",
+                    _ => "Rechnung",
+                },
                 snap.number,
                 fmt_date(snap.invoice_date)
             ),
@@ -458,6 +474,7 @@ impl InvoiceService<'_> {
                 "Rechnung ist nicht als bezahlt markiert",
             ));
         }
+        super::installment::check_not_deducted(&conn, &inv)?;
         conn.execute(
             "UPDATE invoices SET status = 'issued', paid_on = NULL, updated_at = ?2 WHERE id = ?1",
             params![id.to_string(), ts(now())],

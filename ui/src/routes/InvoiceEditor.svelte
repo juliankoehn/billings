@@ -25,6 +25,7 @@
   import TextField from "../components/TextField.svelte"
   import LineItems from "../components/LineItems.svelte"
   import type { LineDraft } from "../lib/lineDraft"
+  import { invoiceKindLabel, isClaim } from "../lib/invoices"
   import { toApiError, useApi } from "../lib/api/client"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
@@ -364,18 +365,18 @@
     !invoice
       ? ""
       : invoice.status === "draft"
-        ? `Rechnungsentwurf – ${invoice.customerName}`
-        : `${invoice.kind === "cancellation" ? "Stornorechnung" : "Rechnung"} ${invoice.number}`,
+        ? `${invoiceKindLabel[invoice.kind]}sentwurf – ${invoice.customerName}`
+        : `${invoiceKindLabel[invoice.kind]} ${invoice.number}`,
   )
 </script>
 
 {#if invoice && settings}
   <header class="page-header">
     <div class="title">
-      <RLabel number={invoice.number} size="lg" overdue={invoice.kind === "invoice" && invoice.status === "issued" && invoice.dueDate < todayIso()} cancelled={invoice.status === "cancelled"} />
+      <RLabel number={invoice.number} size="lg" overdue={isClaim(invoice.kind) && invoice.status === "issued" && invoice.dueDate < todayIso()} cancelled={invoice.status === "cancelled"} />
       <div>
         <h1>{title}</h1>
-        <StatusBadge status={invoice.status} overdue={invoice.kind === "invoice" && invoice.status === "issued" && invoice.dueDate < todayIso()} />
+        <StatusBadge status={invoice.status} overdue={isClaim(invoice.kind) && invoice.status === "issued" && invoice.dueDate < todayIso()} />
       </div>
       {#if !readOnly}
         <span class="muted save-state" role="status" aria-live="polite">
@@ -389,9 +390,9 @@
         <Button onclick={() => savePdf(id)}>PDF speichern unter…</Button>
         {#if invoice.xmlFile}<Button onclick={() => api.invoicesRevealXml(id).catch((e) => toast("XML nicht gefunden", { description: toApiError(e).message }))}>E-Rechnung (XML) zeigen</Button>{/if}
         {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
-        {#if invoice.kind === "invoice" && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}
+        {#if isClaim(invoice.kind) && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}
         {#if invoice.status === "paid"}<Button onclick={markUnpaid}>Zahlung zurücknehmen</Button>{/if}
-        {#if invoice.kind === "invoice" && (invoice.status === "issued" || invoice.status === "paid")}
+        {#if isClaim(invoice.kind) && (invoice.status === "issued" || invoice.status === "paid")}
           <AlertDialog onOpenChange={(open, d) => cancelInvoice(open, d.returnValue)}>
             <AlertDialogTrigger>Stornieren</AlertDialogTrigger>
             <AlertDialogBackdrop />
@@ -526,6 +527,14 @@
           {/each}
           <dt class="strong">Gesamtbetrag</dt>
           <dd class="strong"><output aria-label="Gesamtbetrag">{formatMoney(invoice.totals.grossTotal)}</output></dd>
+          {#each invoice.deductions as d (d.invoiceId)}
+            <dt>Abzüglich Abschlag {d.number}</dt>
+            <dd>{formatMoney(String(-Number(d.gross)))}</dd>
+          {/each}
+          {#if invoice.deductions.length}
+            <dt class="strong">Zahlbetrag</dt>
+            <dd class="strong"><output aria-label="Zahlbetrag">{formatMoney(invoice.amountDue)}</output></dd>
+          {/if}
         </dl>
 
         <div class="row">

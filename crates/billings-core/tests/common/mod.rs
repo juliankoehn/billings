@@ -108,3 +108,5 @@ pub fn draft_with(
     input.project_id = project_id;
     t.core.invoices().update_draft(inv.id, input).unwrap()
 }
+
+pub mod offer_setup;

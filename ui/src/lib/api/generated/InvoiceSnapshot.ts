@@ -2,11 +2,13 @@
 import type { BankAccount } from "./BankAccount";
 import type { Company } from "./Company";
 import type { Customer } from "./Customer";
+import type { Deduction } from "./Deduction";
 import type { DocumentType } from "./DocumentType";
 import type { EInvoiceFormat } from "./EInvoiceFormat";
 import type { InvoiceDesign } from "./InvoiceDesign";
 import type { InvoiceKind } from "./InvoiceKind";
 import type { Line } from "./Line";
+import type { PaymentPlanItem } from "./PaymentPlanItem";
 import type { ServiceTime } from "./ServiceTime";
 import type { SnapshotLetterheads } from "./SnapshotLetterheads";
 import type { SnapshotLogo } from "./SnapshotLogo";
@@ -35,4 +37,8 @@ timeReport: Array<SnapshotTimeEntry> | null, billingIncrement: number | null, do
 /**
  * Angebot, auf das sich AB oder Rechnung beziehen.
  */
-offerNumber: string | null, offerDate: string | null, };
+offerNumber: string | null, offerDate: string | null, deductions?: Array<Deduction>, 
+/**
+ * Zahlungsplan im Angebot bzw. in der Auftragsbestätigung.
+ */
+paymentPlan?: Array<PaymentPlanItem>, };

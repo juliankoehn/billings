@@ -229,3 +229,21 @@ test("an issued invoice can be saved as PDF from editor and list", async () => {
   await user.click(await screen.findByRole("menuitem", { name: "PDF speichern unter…" }))
   await vi.waitFor(() => expect(api.calls.invoicesSavePdfAs).toHaveLength(2))
 })
+
+test("open filter includes installments and final invoices", async () => {
+  const { seedOffers, offerItem, offerWith } = await import("./offerFixtures")
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100")])
+  await api.offersFinalize(o.id)
+  const offer = await api.offersAccept(o.id, [])
+  const inst = await api.offersCreateInstallment(offer.id, {
+    label: "Abschlag", percent: "30", net: null, serviceTime: { type: "date", date: "2026-12-02" },
+  })
+  const issued = await api.invoicesIssue(inst.id)
+  window.location.hash = "#/invoices"
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await screen.findByRole("heading", { level: 1, name: "Vorgänge" })
+  await user.click(screen.getByRole("radio", { name: "Offen" }))
+  expect(await screen.findByRole("link", { name: `Abschlagsrechnung ${issued.number} öffnen` })).toBeInTheDocument()
+})

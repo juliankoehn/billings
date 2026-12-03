@@ -17,6 +17,6 @@ export async function offerWith(api: FakeApi, customerId: string, lines: OfferLi
   const o = await api.offersCreateDraft(customerId)
   return api.offersUpdateDraft(o.id, {
     customerId, projectId: null, offerDate: o.offerDate, validUntil: extra.validUntil ?? o.validUntil, title: extra.title ?? "",
-    introText: "", closingText: "", lines,
+    introText: "", closingText: "", lines, paymentPlan: [],
   })
 }

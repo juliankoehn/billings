@@ -87,6 +87,7 @@ pub enum OfferState {
 pub enum BillingMode {
     Full,
     Positions,
+    Installments,
 }
 
 impl BillingMode {
@@ -94,8 +95,41 @@ impl BillingMode {
         match self {
             BillingMode::Full => "full",
             BillingMode::Positions => "positions",
+            BillingMode::Installments => "installments",
         }
     }
+
+    /// Gespeicherter Modus; ältere Angebote ohne Wert wurden ganz abgerechnet.
+    pub fn parse(s: Option<&str>) -> Self {
+        match s {
+            Some("positions") => BillingMode::Positions,
+            Some("installments") => BillingMode::Installments,
+            _ => BillingMode::Full,
+        }
+    }
+}
+
+/// Abschlag in Prozent vom Angebotsnetto oder als Nettobetrag (genau eines von beiden).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InstallmentInput {
+    pub label: String,
+    #[ts(type = "string | null")]
+    pub percent: Option<Decimal>,
+    #[ts(type = "string | null")]
+    pub net: Option<Decimal>,
+    pub service_time: crate::model::invoice::ServiceTime,
+}
+
+/// Eintrag im Zahlungsplan eines Angebots: Abschlag in Prozent vom Angebotsnetto.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PaymentPlanItem {
+    pub label: String,
+    #[ts(type = "string")]
+    pub percent: Decimal,
 }
 
 /// Menge einer Angebotsposition, die jetzt abgerechnet werden soll.
@@ -135,6 +169,7 @@ pub struct OfferInvoiceRef {
     pub invoice_date: NaiveDate,
     #[ts(type = "string")]
     pub net_total: Decimal,
+    pub kind: crate::model::invoice::InvoiceKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -174,6 +209,8 @@ pub struct OfferInput {
     #[serde(default)]
     pub closing_text: String,
     pub lines: Vec<OfferLineInput>,
+    #[serde(default)]
+    pub payment_plan: Vec<PaymentPlanItem>,
     /// Stand, auf dem die Eingabe beruht; weicht er ab, wurde das Angebot inzwischen geändert.
     #[serde(default)]
     #[ts(optional)]
@@ -221,6 +258,8 @@ pub struct OfferSnapshot {
     pub project_number: Option<String>,
     pub lines: Vec<OfferLine>,
     pub totals: Totals,
+    #[serde(default)]
+    pub payment_plan: Vec<PaymentPlanItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -277,11 +316,15 @@ pub struct Offer {
     pub closing_text: String,
     pub lines: Vec<OfferLine>,
     pub totals: Totals,
+    pub payment_plan: Vec<PaymentPlanItem>,
     pub accepted_at: Option<DateTime<Utc>>,
     pub invoice_ids: Vec<Uuid>,
     pub invoices: Vec<OfferInvoiceRef>,
     pub billing: Vec<OfferLineBilling>,
     pub billing_mode: Option<BillingMode>,
+    /// Im Modus Abschläge: Angebotsnetto abzüglich der nicht stornierten Abschläge.
+    #[ts(type = "string | null")]
+    pub remaining_net: Option<Decimal>,
     pub confirmations: Vec<OrderConfirmationSummary>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

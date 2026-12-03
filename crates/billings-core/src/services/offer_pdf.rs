@@ -106,6 +106,8 @@ pub(crate) fn offer_snapshot(
         project_name: offer.project_name.clone(),
         time_report: false,
         offer_id: None,
+        deductions: Vec::new(),
+        amount_due: rust_decimal::Decimal::ZERO,
         snapshot: None,
         pdf_file: None,
         pdf_sha256: None,
@@ -117,6 +119,7 @@ pub(crate) fn offer_snapshot(
     };
     let mut snap = crate::pdf::build_snapshot(&carrier, &customer, &settings, text.number, None);
     snap.document = text.document;
+    snap.payment_plan = offer.payment_plan.clone();
     snap.payments = Vec::new();
     snap.e_invoice = None;
     if text.document == DocumentType::Offer {

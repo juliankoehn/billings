@@ -223,3 +223,39 @@ test("unparsable quantity shows a field error instead of dropping the line", asy
   expect(await within(dialog).findByText("Ungültige Menge")).toBeInTheDocument()
   expect(api.calls.offersBillPositions).toBeUndefined()
 })
+
+test("fake installments and final invoice", async () => {
+  const { api, acme } = await seedOffers()
+  const draft = await offerWith(api, acme.id, [offerItem("Konzept", "10", "100")])
+  await api.offersUpdateDraft(draft.id, {
+    customerId: acme.id, projectId: null, offerDate: draft.offerDate, validUntil: draft.validUntil, title: "",
+    introText: "", closingText: "", lines: [offerItem("Konzept", "10", "100")],
+    paymentPlan: [{ label: "bei Auftrag", percent: "30" }, { label: "bei Abnahme", percent: "70" }],
+  })
+  await api.offersFinalize(draft.id)
+  const offer = await api.offersAccept(draft.id, [])
+  expect(offer.paymentPlan).toHaveLength(2)
+  const inst = await api.offersCreateInstallment(offer.id, {
+    label: "bei Auftrag", percent: "30", net: null, serviceTime: { type: "date", date: "2026-12-02" },
+  })
+  expect(inst.kind).toBe("installment")
+  expect(inst.lines[0].title).toBe(`bei Auftrag 1 gemäß Angebot ${offer.number} (30 %)`)
+  await expect(api.offersCreateFinalInvoice(offer.id)).rejects.toThrow("Abschlag im Entwurf – erst stellen oder löschen")
+  const issued = await api.invoicesIssue(inst.id)
+  await expect(api.offersCreateFinalInvoice(offer.id)).rejects.toThrow(`Abschlag ${issued.number} ist noch offen`)
+  await api.invoicesMarkPaid(inst.id, "2026-12-03")
+  const fin = await api.offersCreateFinalInvoice(offer.id)
+  expect(fin.kind).toBe("final")
+  expect(fin.deductions).toHaveLength(1)
+  expect(fin.amountDue).toBe("833.00")
+  let state = await api.offersGet(offer.id)
+  expect(state.state).toBe("partiallyBilled")
+  expect(state.remainingNet).toBe("700.00")
+  await api.invoicesIssue(fin.id)
+  state = await api.offersGet(offer.id)
+  expect(state.state).toBe("billed")
+  await expect(api.invoicesMarkUnpaid(inst.id)).rejects.toThrow("Abschlag ist in Schlussrechnung")
+  await expect(api.invoicesCancel(inst.id)).rejects.toThrow("Erst die Schlussrechnung stornieren")
+  const list = await api.invoicesList()
+  expect(list.find((i) => i.id === fin.id)?.grossTotal).toBe("833.00")
+})

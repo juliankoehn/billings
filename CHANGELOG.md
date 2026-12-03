@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.7](https://github.com/juliankoehn/billings/compare/v0.1.6...v0.1.7) (2026-12-03)
+
+
+### Features
+
+* **core:** metrics count final invoices by their remainder ([5dfc7de](https://github.com/juliankoehn/billings/commit/5dfc7dee74196df0f7b873bc521c6949146b13d0))
+* **desktop:** installment commands ([278432a](https://github.com/juliankoehn/billings/commit/278432a4caad2ec1d2de405820374a812c22702b))
+* **einvoice:** installment and final invoices ([8519c87](https://github.com/juliankoehn/billings/commit/8519c87119a54ef3ab65c64e090de691eda75377))
+* **pdf:** installment and final invoice layout ([5caab70](https://github.com/juliankoehn/billings/commit/5caab700327f28f2a364d09372e5fbef99e6357a))
+* **ui:** installments and final invoices ([f879ce4](https://github.com/juliankoehn/billings/commit/f879ce4a76a3ad5c8113b2ef8ce3421218c15eff))
+* **ui:** Vorgänge als Dropdown mit Rechnungen und Angebote in der Navigation ([de843e8](https://github.com/juliankoehn/billings/commit/de843e847b3137f1bf105edb520f8e491d9349f8))
+
+
+### Bug Fixes
+
+* installment review findings ([a881c46](https://github.com/juliankoehn/billings/commit/a881c46fa54e61ff61379c3de428283459a4ecc4))
+* **pdf:** list deduction tax per rate on its own line ([82e56cc](https://github.com/juliankoehn/billings/commit/82e56cc6561136f79b4736796785d06c94f9cd66))
+* **ui:** tidy payment plan and installment dialog inputs ([2fe9f8b](https://github.com/juliankoehn/billings/commit/2fe9f8b7600b8ff053d6448d5efaa5118a07ed48))
+
 ## [0.1.6](https://github.com/juliankoehn/billings/compare/v0.1.5...v0.1.6) (2026-12-02)
 
 

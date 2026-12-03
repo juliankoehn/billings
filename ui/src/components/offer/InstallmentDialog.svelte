@@ -77,7 +77,7 @@
   <DialogContent class="form-dialog">
     <DialogTitle>Abschlag erstellen</DialogTitle>
     <DialogDescription>
-      Die Abschlagsrechnung wird je Steuersatz des Angebots aufgeteilt.{#if offer.remainingNet !== null} Noch nicht in Abschlägen: {formatMoney(offer.remainingNet)}.{/if}
+      Die Abschlagsrechnung wird je Steuersatz des Angebots aufgeteilt.{#if offer.remainingNet !== null}{" "}Noch nicht in Abschlägen: {formatMoney(offer.remainingNet)}.{/if}
     </DialogDescription>
     {#if offer.paymentPlan.length}
       <span id={`${uid}-plan`} class="group-label">Zahlungsplan</span>
@@ -95,7 +95,7 @@
     </RadioGroup>
     <Field invalid={errors.for("percent") || errors.for("net") ? true : undefined}>
       <FieldLabel>{mode === "percent" ? "Prozent vom Angebotsnetto" : "Nettobetrag in €"}</FieldLabel>
-      <Input inputmode="decimal" bind:value class="narrow" />
+      <div class="amount"><Input inputmode="decimal" bind:value /></div>
       <FieldError>{errors.for("percent") ?? errors.for("net")}</FieldError>
     </Field>
     <div class="dates">
@@ -131,6 +131,10 @@
   :global(.choices.inline) {
     display: flex;
     gap: 1.25rem;
+  }
+  .amount :global(input) {
+    width: 10rem;
+    text-align: right;
   }
   .choice {
     display: flex;

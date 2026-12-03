@@ -82,6 +82,10 @@
     align-items: center;
     gap: 0.35rem;
   }
+  .percent :global(input) {
+    width: 5rem;
+    text-align: right;
+  }
   .num {
     text-align: right;
     font-variant-numeric: tabular-nums;

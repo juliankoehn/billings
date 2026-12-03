@@ -241,6 +241,31 @@
   }
 }))
 
+#if d.at("deductions", default: ()).len() > 0 {
+  v(4mm)
+  text(weight: "semibold")[Abzüglich Abschläge]
+  v(1mm)
+  table(
+    columns: (1fr, 24mm, 36mm, 24mm),
+    stroke: none,
+    inset: (x: 0mm, y: 1.2mm),
+    column-gutter: 3mm,
+    align: (left, right, right, right),
+    text(fill: muted)[Abschlag], text(fill: muted)[Netto], text(fill: muted)[USt], text(fill: muted)[Brutto],
+    ..d.deductions.map(r => (r.label, r.net, r.tax, r.gross)).flatten(),
+  )
+  align(right, box(width: 90mm, {
+    line(length: 100%, stroke: 0.6pt + accent)
+    v(0.5mm)
+    grid(columns: (1fr, 28mm), column-gutter: 4mm, text(weight: "bold")[Zahlbetrag], align(right, text(weight: "bold", d.amount_due)))
+  }))
+}
+#if d.at("payment_plan", default: ()).len() > 0 {
+  v(4mm)
+  text(weight: "semibold")[Zahlungsplan]
+  v(1mm)
+  grid(columns: (1fr, auto), column-gutter: 4mm, row-gutter: 1.8mm, ..d.payment_plan.map(((k, v)) => (k, align(right, v))).flatten())
+}
 #v(5mm)
 #if d.tax_note != none [#d.tax_note #v(2mm)]
 #d.payment_text

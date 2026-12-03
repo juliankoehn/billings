@@ -174,6 +174,7 @@ pub fn build_snapshot(
         offer_number: None,
         offer_date: None,
         deductions: inv.deductions.clone(),
+        payment_plan: Vec::new(),
     }
 }
 

@@ -228,6 +228,9 @@ pub struct InvoiceSnapshot {
     pub offer_date: Option<NaiveDate>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deductions: Vec<Deduction>,
+    /// Zahlungsplan im Angebot bzw. in der Auftragsbestätigung.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub payment_plan: Vec<crate::model::offer::PaymentPlanItem>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

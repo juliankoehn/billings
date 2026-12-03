@@ -119,6 +119,7 @@ pub(crate) fn offer_snapshot(
     };
     let mut snap = crate::pdf::build_snapshot(&carrier, &customer, &settings, text.number, None);
     snap.document = text.document;
+    snap.payment_plan = offer.payment_plan.clone();
     snap.payments = Vec::new();
     snap.e_invoice = None;
     if text.document == DocumentType::Offer {

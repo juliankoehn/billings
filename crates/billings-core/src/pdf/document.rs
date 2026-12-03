@@ -141,6 +141,20 @@ pub struct RenderData {
     footer: [Vec<String>; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     time_report: Option<RenderTimeReport>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    deductions: Vec<RenderDeduction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    amount_due: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    payment_plan: Vec<[String; 2]>,
+}
+
+#[derive(Serialize)]
+pub struct RenderDeduction {
+    label: String,
+    net: String,
+    tax: String,
+    gross: String,
 }
 
 #[derive(Serialize)]
@@ -297,12 +311,19 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         ],
     };
     if s.document == DocumentType::Invoice {
+        let planned = if s.kind == InvoiceKind::Installment {
+            " (geplant)"
+        } else {
+            ""
+        };
         match &s.service_time {
             ServiceTime::Period { from, to } => info.push([
-                "Leistungszeitraum".into(),
+                format!("Leistungszeitraum{planned}"),
                 format!("{} – {}", fmt_date(*from), fmt_date(*to)),
             ]),
-            ServiceTime::Date { date } => info.push(["Leistungsdatum".into(), fmt_date(*date)]),
+            ServiceTime::Date { date } => {
+                info.push([format!("Leistungsdatum{planned}"), fmt_date(*date)])
+            }
         }
     }
     if !buyer.customer_number.is_empty() {
@@ -370,9 +391,12 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         })
         .collect();
 
+    let due = s.amount_due();
     let payment_text = if s.document != DocumentType::Invoice {
         String::new()
-    } else if s.totals.gross_total.is_sign_negative() {
+    } else if !s.deductions.is_empty() && due.is_zero() {
+        "Der Rechnungsbetrag ist durch die Abschläge vollständig beglichen.".to_string()
+    } else if due.is_sign_negative() {
         "Der Betrag wird Ihnen gutgeschrieben.".to_string()
     } else if s.payment_days == 0 {
         "Zahlbar sofort ohne Abzug.".to_string()
@@ -443,6 +467,40 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         payments: render_payments(s),
         footer,
         time_report,
+        deductions: s
+            .deductions
+            .iter()
+            .map(|dd| RenderDeduction {
+                label: format!(
+                    "Abschlag {} vom {}, bezahlt am {}",
+                    dd.number,
+                    fmt_date(dd.invoice_date),
+                    fmt_date(dd.paid_on)
+                ),
+                net: format!("{} €", fmt_money(dd.net)),
+                tax: dd
+                    .groups
+                    .iter()
+                    .map(|g| format!("{} %: {} €", fmt_decimal(g.rate), fmt_money(g.tax)))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+                gross: format!("{} €", fmt_money(dd.gross)),
+            })
+            .collect(),
+        amount_due: (!s.deductions.is_empty()).then(|| format!("{} €", fmt_money(due))),
+        payment_plan: s
+            .payment_plan
+            .iter()
+            .map(|p| {
+                let amount = crate::money::round2(
+                    s.totals.net_total * p.percent / rust_decimal::Decimal::ONE_HUNDRED,
+                );
+                [
+                    p.label.clone(),
+                    format!("{} % · {} €", fmt_decimal(p.percent), fmt_money(amount)),
+                ]
+            })
+            .collect(),
     }
 }
 

@@ -24,6 +24,21 @@ impl OfferService<'_> {
         today: NaiveDate,
     ) -> Result<Invoice> {
         let offer = self.accepted(id)?;
+        match live_final_status(&self.core.conn(), id)?.as_deref() {
+            None => {}
+            Some("draft") => {
+                return Err(CoreError::invalid(
+                    "status",
+                    "Erst den Entwurf der Schlussrechnung löschen",
+                ));
+            }
+            Some(_) => {
+                return Err(CoreError::invalid(
+                    "status",
+                    "Zu diesem Angebot gibt es bereits eine Schlussrechnung",
+                ));
+            }
+        }
         let mut groups: BTreeMap<Decimal, Decimal> = BTreeMap::new();
         for l in offer.lines.iter().filter(|l| l.counts(true)) {
             *groups.entry(l.tax_rate.normalize()).or_default() += l.net;
@@ -77,18 +92,35 @@ impl OfferService<'_> {
             }
         }
         let billed: Decimal = billed_by_rate.values().sum();
-        let closing =
-            input.percent.is_some() && (billed + net - base).abs() <= Decimal::new(n as i64, 2);
+        let tolerance = Decimal::new(n as i64, 2);
+        let closing = input.percent.is_some() && (billed + net - base).abs() <= tolerance;
+        if !closing && billed + net > base {
+            let field = if input.percent.is_some() {
+                "percent"
+            } else {
+                "net"
+            };
+            return Err(CoreError::invalid(
+                field,
+                format!(
+                    "Übersteigt den offenen Betrag von {} €",
+                    crate::pdf::document::fmt_money(base - billed)
+                ),
+            ));
+        }
         let number = offer.number.clone().unwrap_or_default();
-        let label = if input.label.trim().is_empty() {
-            "Abschlag".to_string()
+        let label = input.label.trim();
+        let title = if label.is_empty() || label == "Abschlag" {
+            format!(
+                "Abschlag {n} gemäß Angebot {number} ({} %)",
+                de_percent(percent)
+            )
         } else {
-            input.label.trim().to_string()
+            format!(
+                "Abschlag {n} – {label} gemäß Angebot {number} ({} %)",
+                de_percent(percent)
+            )
         };
-        let title = format!(
-            "{label} {n} gemäß Angebot {number} ({} %)",
-            de_percent(percent)
-        );
         let top = groups.keys().next_back().copied();
         let mut rest = net;
         let mut shares: Vec<(Decimal, Decimal)> = Vec::new();
@@ -235,18 +267,51 @@ pub(crate) fn check_installment_cancellable(conn: &Connection, inv: &Invoice) ->
     let (InvoiceKind::Installment, Some(oid)) = (inv.kind, inv.offer_id) else {
         return Ok(());
     };
-    let finals: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND kind = 'final' AND status != 'cancelled'",
-        [oid.to_string()],
-        |r| r.get(0),
-    )?;
-    if finals > 0 {
-        return Err(CoreError::invalid(
+    match live_final_status(conn, oid)?.as_deref() {
+        None => Ok(()),
+        Some("draft") => Err(CoreError::invalid(
+            "status",
+            "Erst den Entwurf der Schlussrechnung löschen",
+        )),
+        Some(_) => Err(CoreError::invalid(
             "status",
             "Erst die Schlussrechnung stornieren",
+        )),
+    }
+}
+
+/// Status der nicht stornierten Schlussrechnung eines Angebots; gestellte gehen Entwürfen vor.
+fn live_final_status(conn: &Connection, offer_id: Uuid) -> Result<Option<String>> {
+    let statuses: Vec<String> = conn
+        .prepare(
+            "SELECT status FROM invoices WHERE offer_id = ?1 AND kind = 'final' AND status != 'cancelled'",
+        )?
+        .query_map([offer_id.to_string()], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(statuses
+        .iter()
+        .find(|s| *s != "draft")
+        .or(statuses.first())
+        .cloned())
+}
+
+/// Vor dem Stellen: keine zweite gestellte Schlussrechnung und alle Abschläge erledigt.
+pub(crate) fn check_final_issuable(conn: &Connection, inv: &Invoice) -> Result<()> {
+    let (InvoiceKind::Final, Some(oid)) = (inv.kind, inv.offer_id) else {
+        return Ok(());
+    };
+    let issued: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM invoices WHERE offer_id = ?1 AND kind = 'final' AND status IN ('issued', 'paid') AND id != ?2",
+        [oid.to_string(), inv.id.to_string()],
+        |r| r.get(0),
+    )?;
+    if issued > 0 {
+        return Err(CoreError::invalid(
+            "status",
+            "Zu diesem Angebot gibt es bereits eine Schlussrechnung",
         ));
     }
-    Ok(())
+    check_installments_settled(conn, oid)
 }
 
 /// Ein abgezogener Abschlag darf nicht wieder als unbezahlt gelten.

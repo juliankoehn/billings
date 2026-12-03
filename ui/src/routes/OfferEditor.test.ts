@@ -239,7 +239,7 @@ test("fake installments and final invoice", async () => {
     label: "bei Auftrag", percent: "30", net: null, serviceTime: { type: "date", date: "2026-12-02" },
   })
   expect(inst.kind).toBe("installment")
-  expect(inst.lines[0].title).toBe(`bei Auftrag 1 gemäß Angebot ${offer.number} (30 %)`)
+  expect(inst.lines[0].title).toBe(`Abschlag 1 – bei Auftrag gemäß Angebot ${offer.number} (30 %)`)
   await expect(api.offersCreateFinalInvoice(offer.id)).rejects.toThrow("Abschlag im Entwurf – erst stellen oder löschen")
   const issued = await api.invoicesIssue(inst.id)
   await expect(api.offersCreateFinalInvoice(offer.id)).rejects.toThrow(`Abschlag ${issued.number} ist noch offen`)
@@ -301,7 +301,7 @@ test("installment dialog creates an installment from the plan", async () => {
   await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/invoices\//))
   expect(await screen.findByRole("heading", { level: 1, name: /Abschlagsrechnungsentwurf/ })).toBeInTheDocument()
   const inv = await api.invoicesGet(window.location.hash.split("/")[2])
-  expect(inv.lines[0].title).toBe(`bei Abnahme 1 gemäß Angebot ${offer.number} (70 %)`)
+  expect(inv.lines[0].title).toBe(`Abschlag 1 – bei Abnahme gemäß Angebot ${offer.number} (70 %)`)
 })
 
 test("final invoice button shows open installments", async () => {
@@ -318,4 +318,38 @@ test("final invoice button shows open installments", async () => {
   expect(screen.getByRole("link", { name: `Abschlagsrechnung ${issued.number}` })).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Schlussrechnung erstellen" }))
   expect(await screen.findByText(`Abschlag ${issued.number} ist noch offen – als bezahlt markieren oder stornieren`)).toBeInTheDocument()
+})
+
+test("no further installment once a final invoice exists", async () => {
+  const { api, offer } = await acceptedWithPlan()
+  const inst = await api.offersCreateInstallment(offer.id, {
+    label: "bei Auftrag", percent: "30", net: null, serviceTime: { type: "date", date: "2026-12-02" },
+  })
+  await api.invoicesIssue(inst.id)
+  await api.invoicesMarkPaid(inst.id, "2026-12-03")
+  await expect(
+    api.offersCreateInstallment(offer.id, { label: "Abschlag", percent: "80", net: null, serviceTime: { type: "date", date: "2026-12-02" } }),
+  ).rejects.toThrow("Übersteigt den offenen Betrag von 700,00 €")
+  const fin = await api.offersCreateFinalInvoice(offer.id)
+  await expect(
+    api.offersCreateInstallment(offer.id, { label: "Abschlag", percent: "10", net: null, serviceTime: { type: "date", date: "2026-12-02" } }),
+  ).rejects.toThrow("Erst den Entwurf der Schlussrechnung löschen")
+  await expect(api.invoicesCancel(inst.id)).rejects.toThrow("Erst den Entwurf der Schlussrechnung löschen")
+  start(`#/offers/${offer.id}`, api)
+  await screen.findByRole("link", { name: "Schlussrechnungsentwurf" })
+  expect(screen.queryByRole("button", { name: "Abschlag erstellen…" })).not.toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Schlussrechnung erstellen" })).not.toBeInTheDocument()
+  void fin
+})
+
+test("fully settled final invoice is paid on issue", async () => {
+  const { api, offer } = await acceptedWithPlan()
+  const inst = await api.offersCreateInstallment(offer.id, {
+    label: "Abschlag", percent: "100", net: null, serviceTime: { type: "date", date: "2026-12-02" },
+  })
+  await api.invoicesIssue(inst.id)
+  await api.invoicesMarkPaid(inst.id, "2026-12-03")
+  const fin = await api.offersCreateFinalInvoice(offer.id)
+  const issued = await api.invoicesIssue(fin.id)
+  expect(issued.status).toBe("paid")
 })

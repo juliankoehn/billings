@@ -134,15 +134,21 @@ fn final_deducts_paid_installments() {
 fn issue_freezes_deductions_and_rechecks() {
     let t = issuable_core();
     let o = thousand(&t);
-    paid(&t, &installment(&t, &o, dec!(30)));
+    let first = paid(&t, &installment(&t, &o, dec!(30)));
     let fin = final_draft(&t, &o);
-    let late = installment(&t, &o, dec!(10));
+    t.core.invoices().mark_unpaid(first.id).unwrap();
     let err = t.core.invoices().issue(fin.id, d(2026, 12, 7)).unwrap_err();
     assert_eq!(
         messages(err)[0].1,
-        "Abschlag im Entwurf – erst stellen oder löschen"
+        format!(
+            "Abschlag {} ist noch offen – als bezahlt markieren oder stornieren",
+            first.number.clone().unwrap()
+        )
     );
-    t.core.invoices().delete_draft(late.id).unwrap();
+    t.core
+        .invoices()
+        .mark_paid(first.id, d(2026, 12, 6))
+        .unwrap();
     let fin = t.core.invoices().issue(fin.id, d(2026, 12, 7)).unwrap();
     let snap = fin.snapshot.clone().unwrap();
     assert_eq!(snap.deductions.len(), 1);
@@ -211,8 +217,18 @@ fn installment_cancel_blocked_by_final() {
         .invoices()
         .cancel(first.id, d(2026, 12, 8))
         .unwrap_err();
+    assert_eq!(
+        messages(err)[0].1,
+        "Erst den Entwurf der Schlussrechnung löschen"
+    );
+    let fin = issued(&t, &fin);
+    let err = t
+        .core
+        .invoices()
+        .cancel(first.id, d(2026, 12, 8))
+        .unwrap_err();
     assert_eq!(messages(err)[0].1, "Erst die Schlussrechnung stornieren");
-    t.core.invoices().delete_draft(fin.id).unwrap();
+    t.core.invoices().cancel(fin.id, d(2026, 12, 8)).unwrap();
     t.core.invoices().cancel(first.id, d(2026, 12, 8)).unwrap();
 }
 
@@ -277,4 +293,118 @@ fn installment_and_final_cannot_be_duplicated() {
             "Abschlags- und Schlussrechnungen werden aus dem Angebot erstellt"
         );
     }
+}
+
+#[test]
+fn no_installment_after_final() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    paid(&t, &installment(&t, &o, dec!(30)));
+    let fin = final_draft(&t, &o);
+    let try_installment = || {
+        t.core
+            .offers()
+            .create_installment(
+                o.id,
+                InstallmentInput {
+                    label: "Abschlag".into(),
+                    percent: Some(dec!(10)),
+                    net: None,
+                    service_time: ServiceTime::Date {
+                        date: d(2026, 12, 8),
+                    },
+                },
+                d(2026, 12, 8),
+            )
+            .unwrap_err()
+    };
+    assert_eq!(
+        messages(try_installment())[0].1,
+        "Erst den Entwurf der Schlussrechnung löschen"
+    );
+    issued(&t, &fin);
+    assert_eq!(
+        messages(try_installment())[0].1,
+        "Zu diesem Angebot gibt es bereits eine Schlussrechnung"
+    );
+}
+
+#[test]
+fn installment_storno_with_final_draft_says_delete() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    let first = paid(&t, &installment(&t, &o, dec!(30)));
+    final_draft(&t, &o);
+    let err = t
+        .core
+        .invoices()
+        .cancel(first.id, d(2026, 12, 8))
+        .unwrap_err();
+    assert_eq!(
+        messages(err)[0].1,
+        "Erst den Entwurf der Schlussrechnung löschen"
+    );
+}
+
+#[test]
+fn settled_final_is_paid_on_issue() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    paid(&t, &installment(&t, &o, dec!(100)));
+    let fin = issued(&t, &final_draft(&t, &o));
+    assert_eq!(fin.amount_due, dec!(0));
+    assert_eq!(fin.status, InvoiceStatus::Paid);
+    assert_eq!(fin.paid_on, Some(fin.invoice_date));
+}
+
+#[test]
+fn second_final_cannot_be_issued() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    paid(&t, &installment(&t, &o, dec!(30)));
+    let first = final_draft(&t, &o);
+    // Zweiter Entwurf, wie ihn ein gleichzeitiger Aufruf erzeugen könnte.
+    let conn = rusqlite::Connection::open(t.dir.path().join("billings.sqlite3")).unwrap();
+    let second = t.core.invoices().duplicate(first.id, d(2026, 12, 7));
+    assert!(second.is_err(), "finals cannot be duplicated");
+    conn.execute(
+        "INSERT INTO invoices (id, status, kind, customer_id, invoice_date, service_time, payment_days, created_at, updated_at, payment_methods, offer_id)
+         SELECT ?2, 'draft', 'final', customer_id, invoice_date, service_time, payment_days, created_at, updated_at, payment_methods, offer_id FROM invoices WHERE id = ?1",
+        [first.id.to_string(), uuid::Uuid::now_v7().to_string()],
+    )
+    .unwrap();
+    let copy: String = conn
+        .query_row(
+            "SELECT id FROM invoices WHERE kind = 'final' AND id != ?1",
+            [first.id.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    issued(&t, &first);
+    let err = t
+        .core
+        .invoices()
+        .issue(copy.parse().unwrap(), d(2026, 12, 7))
+        .unwrap_err();
+    assert_eq!(
+        messages(err)[0].1,
+        "Zu diesem Angebot gibt es bereits eine Schlussrechnung"
+    );
+}
+
+#[test]
+fn final_storno_names_its_kind() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    paid(&t, &installment(&t, &o, dec!(30)));
+    let fin = issued(&t, &final_draft(&t, &o));
+    let storno = t.core.invoices().cancel(fin.id, d(2026, 12, 8)).unwrap();
+    assert!(
+        storno.intro_text.starts_with(&format!(
+            "Hiermit stornieren wir die Schlussrechnung {}",
+            fin.number.unwrap()
+        )),
+        "{}",
+        storno.intro_text
+    );
 }

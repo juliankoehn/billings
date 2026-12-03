@@ -195,6 +195,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const liveFinal = (offerId: string | null) =>
     offerId ? [...invoices.values()].find((i) => i.offerId === offerId && i.kind === "final" && i.status !== "cancelled") : undefined
 
+  const formatMoneyDe = (n: number) =>
+    `${n.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+
   const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
   const validation = (field: string, message: string) => new ApiError({ code: "validation", message, issues: [{ field, message }] })
   const numbered = (format: string, n: number) =>
@@ -580,6 +583,10 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       stored.totals = inv.totals
       stored.deductions = inv.deductions
       stored.amountDue = inv.amountDue
+      if (stored.kind === "final" && Number(stored.amountDue) <= 0) {
+        stored.status = "paid"
+        stored.paidOn = stored.invoiceDate
+      }
       stored.lines = inv.lines
       stored.customerName = inv.customerName
       return structuredClone(stored)
@@ -603,7 +610,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     async invoicesCancel(invoiceId) {
       track("invoicesCancel", [invoiceId])
       const inv = get(invoiceId)
-      if (inv.kind === "installment" && liveFinal(inv.offerId)) throw validation("status", "Erst die Schlussrechnung stornieren")
+      const blocking = inv.kind === "installment" ? liveFinal(inv.offerId) : undefined
+      if (blocking?.status === "draft") throw validation("status", "Erst den Entwurf der Schlussrechnung löschen")
+      if (blocking) throw validation("status", "Erst die Schlussrechnung stornieren")
       const mirrored = inv.deductions.map((d) => ({
         ...d, net: fix(-Number(d.net)), gross: fix(-Number(d.gross)),
         groups: d.groups.map((g) => ({ ...g, net: fix(-Number(g.net)), tax: fix(-Number(g.tax)) })),
@@ -928,6 +937,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können abgerechnet werden")
       if (o.billingMode === "full") throw validation("status", "Das Angebot wird bereits als Ganzes abgerechnet")
       if (o.billingMode === "positions") throw validation("status", "Das Angebot wird bereits nach Positionen abgerechnet")
+      const fin = liveFinal(o.id)
+      if (fin?.status === "draft") throw validation("status", "Erst den Entwurf der Schlussrechnung löschen")
+      if (fin) throw validation("status", "Zu diesem Angebot gibt es bereits eine Schlussrechnung")
       const groups = new Map<string, number>()
       for (const l of o.lines.filter((l) => l.kind === "item" && (!l.optional || l.accepted)))
         groups.set(String(Number(l.taxRate)), (groups.get(String(Number(l.taxRate))) ?? 0) + Number(l.net))
@@ -948,6 +960,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       for (const l of previous.flatMap((i) => i.lines)) billedByRate.set(String(Number(l.taxRate)), (billedByRate.get(String(Number(l.taxRate))) ?? 0) + Number(l.net))
       const billed = [...billedByRate.values()].reduce((s, v) => s + v, 0)
       const closing = input.percent !== null && Math.abs(billed + net - base) <= 0.01 * (previous.length + 1) + 1e-9
+      if (!closing && billed + net > base + 1e-9)
+        throw validation(input.percent !== null ? "percent" : "net", `Übersteigt den offenen Betrag von ${formatMoneyDe(base - billed)}`)
       const rates = [...groups.keys()].sort((a, b) => Number(b) - Number(a))
       const shares = new Map<string, number>()
       let rest = net
@@ -957,8 +971,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
         rest -= share
       }
       if (rates.length) shares.set(rates[0], closing ? groups.get(rates[0])! - (billedByRate.get(rates[0]) ?? 0) : rest)
-      const label = input.label.trim() || "Abschlag"
-      const title = `${label} ${previous.length + 1} gemäß Angebot ${o.number} (${String(percent).replace(".", ",")} %)`
+      const label = input.label.trim()
+      const n = previous.length + 1
+      const title = `Abschlag ${n}${label && label !== "Abschlag" ? ` – ${label}` : ""} gemäß Angebot ${o.number} (${String(percent).replace(".", ",")} %)`
       const lines: LineInput[] = rates.map((rate) => ({
         articleId: null, title, description: "", quantity: "1", unitCode: "C62", unitPrice: fix(shares.get(rate)!), taxRate: rate,
         timeEntryIds: [], offerLineId: null,

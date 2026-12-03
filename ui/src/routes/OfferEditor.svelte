@@ -332,6 +332,7 @@
   }
 
   const heading = $derived(!offer ? "" : offer.status === "draft" ? `Angebotsentwurf – ${offer.customerName}` : `Angebot ${offer.number}`)
+  const hasFinal = $derived(offer?.invoices.some((i) => i.kind === "final" && i.status !== "cancelled") ?? false)
   const canReopenAccepted = $derived(offer?.state === "accepted" && offer.confirmations.length === 0 && offer.invoiceIds.length === 0)
 </script>
 
@@ -375,8 +376,8 @@
           {#if canReopenAccepted}<Button onclick={() => run(() => api.offersReopen(id), "Zurück auf offen")}>Zurück auf offen</Button>{/if}
           <Button onclick={() => (confirmOpen = true)}>Auftragsbestätigung…</Button>
           {#if offer.billingMode === null || offer.billingMode === "positions"}<Button disabled={busy} onclick={() => (billOpen = true)}>Positionen abrechnen…</Button>{/if}
-          {#if offer.billingMode === null || offer.billingMode === "installments"}<Button disabled={busy} onclick={() => (installmentOpen = true)}>Abschlag erstellen…</Button>{/if}
-          {#if offer.billingMode === "installments"}<Button data-variant="solid" disabled={busy} onclick={createFinal}>Schlussrechnung erstellen</Button>{/if}
+          {#if !hasFinal && (offer.billingMode === null || offer.billingMode === "installments")}<Button disabled={busy} onclick={() => (installmentOpen = true)}>Abschlag erstellen…</Button>{/if}
+          {#if !hasFinal && offer.billingMode === "installments"}<Button data-variant="solid" disabled={busy} onclick={createFinal}>Schlussrechnung erstellen</Button>{/if}
           {#if offer.billingMode === null}<Button data-variant="solid" disabled={busy} onclick={createInvoice}>Rechnung erstellen</Button>{/if}
         {/if}
       {/if}

@@ -392,7 +392,9 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
         .collect();
 
     let due = s.amount_due();
-    let payment_text = if s.document != DocumentType::Invoice {
+    let payment_text = if s.document != DocumentType::Invoice
+        || (s.kind == InvoiceKind::Cancellation && due.is_zero())
+    {
         String::new()
     } else if !s.deductions.is_empty() && due.is_zero() {
         "Der Rechnungsbetrag ist durch die Abschläge vollständig beglichen.".to_string()

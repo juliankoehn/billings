@@ -127,3 +127,23 @@ fn offer_pdf_shows_payment_plan() {
     assert!(s.contains("bei Auftrag 30 % · 300,00 €"), "{s}");
     assert!(s.contains("bei Abnahme 70 % · 700,00 €"), "{s}");
 }
+
+#[test]
+fn settled_final_storno_does_not_claim_settlement() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    paid(&t, &installment(&t, &o, dec!(100)));
+    let fin = t
+        .core
+        .offers()
+        .create_final_invoice(o.id, d(2026, 12, 7))
+        .unwrap();
+    let fin = t.core.invoices().issue(fin.id, d(2026, 12, 7)).unwrap();
+    let storno = t.core.invoices().cancel(fin.id, d(2026, 12, 8)).unwrap();
+    let s = text(&t, storno.id);
+    assert!(!s.contains("vollständig beglichen"), "{s}");
+    assert!(
+        s.contains("Hiermit stornieren wir die Schlussrechnung"),
+        "{s}"
+    );
+}

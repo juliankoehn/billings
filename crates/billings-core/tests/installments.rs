@@ -351,3 +351,57 @@ fn installment_input_validation() {
     );
     assert!(t.core.invoices().list(None).unwrap().is_empty());
 }
+
+#[test]
+fn installments_cannot_exceed_the_offer() {
+    let t = issuable_core();
+    let o = thousand(&t);
+    t.core
+        .offers()
+        .create_installment(o.id, by_percent(dec!(60)), d(2026, 12, 5))
+        .unwrap();
+    let err = t
+        .core
+        .offers()
+        .create_installment(o.id, by_percent(dec!(50)), d(2026, 12, 5))
+        .unwrap_err();
+    assert_eq!(
+        messages(err),
+        [(
+            "percent".to_string(),
+            "Übersteigt den offenen Betrag von 400,00 €".to_string()
+        )]
+    );
+    let err = t
+        .core
+        .offers()
+        .create_installment(
+            o.id,
+            InstallmentInput {
+                percent: None,
+                net: Some(dec!(400.01)),
+                ..by_percent(dec!(1))
+            },
+            d(2026, 12, 5),
+        )
+        .unwrap_err();
+    assert_eq!(
+        messages(err),
+        [(
+            "net".to_string(),
+            "Übersteigt den offenen Betrag von 400,00 €".to_string()
+        )]
+    );
+    t.core
+        .offers()
+        .create_installment(
+            o.id,
+            InstallmentInput {
+                percent: None,
+                net: Some(dec!(400)),
+                ..by_percent(dec!(1))
+            },
+            d(2026, 12, 5),
+        )
+        .unwrap();
+}

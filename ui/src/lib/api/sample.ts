@@ -82,5 +82,24 @@ export async function createSampleApi() {
     { offerLineId: careAccepted.lines[1].id, quantity: "3" },
   ])
   await api.invoicesIssue(firstPart.id)
+  const appOffer = await makeOffer(nord.id, "App-Entwicklung", [
+    offerLine("Konzept und Design", "40", "160"),
+    offerLine("Entwicklung", "120", "160"),
+    offerLine("Fachbuch Mobile UX", "1", "60", { unitCode: "C62", taxRate: "7" }),
+  ])
+  await api.offersUpdateDraft(appOffer.id, {
+    customerId: nord.id, projectId: null, offerDate: appOffer.offerDate, validUntil: appOffer.validUntil, title: appOffer.title,
+    introText: appOffer.introText, closingText: appOffer.closingText,
+    lines: appOffer.lines.map(({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional }) => ({ kind, articleId, title, description, quantity, unitCode, unitPrice, taxRate, optional })),
+    paymentPlan: [{ label: "bei Auftrag", percent: "30" }, { label: "bei Abnahme", percent: "70" }],
+  })
+  await api.offersFinalize(appOffer.id)
+  await api.offersAccept(appOffer.id, [])
+  const deposit = await api.offersCreateInstallment(appOffer.id, {
+    label: "bei Auftrag", percent: "30", net: null, serviceTime: { type: "period", from: "2026-12-01", to: "2026-12-31" },
+  })
+  await api.invoicesIssue(deposit.id)
+  await api.invoicesMarkPaid(deposit.id, "2026-12-02")
+  await api.offersCreateFinalInvoice(appOffer.id)
   return api
 }

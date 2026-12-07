@@ -340,7 +340,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "hayro 0.9.0",
- "hayro-svg",
+ "hayro-svg 0.9.0",
  "hex",
  "image",
  "lopdf 0.48.0",
@@ -2419,6 +2419,21 @@ dependencies = [
  "hayro-interpret 0.7.0",
  "image",
  "kurbo",
+ "siphasher",
+ "xmlwriter",
+]
+
+[[package]]
+name = "hayro-svg"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0edc5390c89046716cabb1d73ded73b074376f404642c9348017627534f3cea7"
+dependencies = [
+ "base64 0.22.1",
+ "hayro-interpret 0.9.0",
+ "image",
+ "kurbo",
+ "rustc-hash",
  "siphasher",
  "xmlwriter",
 ]
@@ -6905,7 +6920,7 @@ dependencies = [
  "ecow",
  "flate2",
  "hayro 0.7.1",
- "hayro-svg",
+ "hayro-svg 0.7.0",
  "image",
  "indexmap 2.14.2",
  "itoa",

@@ -1,4 +1,5 @@
 pub mod calc;
+pub mod contact;
 pub mod db;
 pub mod einvoice;
 pub mod error;

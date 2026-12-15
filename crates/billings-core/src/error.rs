@@ -32,6 +32,8 @@ pub enum CoreError {
     Pdf(String),
     #[error("Dateifehler: {0}")]
     Io(String),
+    #[error("{0}")]
+    Contacts(String),
 }
 
 impl CoreError {
@@ -47,6 +49,7 @@ impl CoreError {
             CoreError::Db(_) => "db",
             CoreError::Pdf(_) => "pdf",
             CoreError::Io(_) => "io",
+            CoreError::Contacts(_) => "contacts",
         }
     }
 }

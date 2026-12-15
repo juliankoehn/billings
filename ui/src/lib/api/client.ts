@@ -1,6 +1,15 @@
 import { getContext, setContext } from "svelte"
 import type { Article } from "./generated/Article"
 import type { ArticleInput } from "./generated/ArticleInput"
+import type { Availability } from "./generated/Availability"
+import type { Contact } from "./generated/Contact"
+import type { ContactChange } from "./generated/ContactChange"
+import type { ContactSourceInfo } from "./generated/ContactSourceInfo"
+import type { ContactSummary } from "./generated/ContactSummary"
+import type { CustomerExtras } from "./generated/CustomerExtras"
+import type { FieldDecision } from "./generated/FieldDecision"
+import type { LinkChoice } from "./generated/LinkChoice"
+import type { LinkInfo } from "./generated/LinkInfo"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
 import type { DraftInput } from "./generated/DraftInput"
@@ -53,6 +62,17 @@ export interface BillingsApi {
   customersCreate(input: CustomerInput): Promise<Customer>
   customersUpdate(id: string, input: CustomerInput): Promise<Customer>
   customersDelete(id: string): Promise<void>
+  contactsSources(): Promise<ContactSourceInfo[]>
+  contactsRequestAccess(source: string): Promise<Availability>
+  contactsSearch(source: string, query: string): Promise<ContactSummary[]>
+  contactsGet(source: string, externalId: string): Promise<Contact>
+  contactsCreateCustomer(source: string, externalId: string, choice: LinkChoice, extra: CustomerExtras): Promise<Customer>
+  contactsLink(customerId: string, source: string, externalId: string, choice: LinkChoice): Promise<Customer>
+  contactsUnlink(customerId: string): Promise<void>
+  contactsLinkOf(customerId: string): Promise<LinkInfo | null>
+  contactsCheck(source: string): Promise<ContactChange[]>
+  contactsResolve(customerId: string, source: string, decisions: FieldDecision[]): Promise<Customer>
+  contactsOpen(source: string, externalId: string): Promise<void>
   invoicesList(status?: InvoiceStatus): Promise<InvoiceSummary[]>
   invoicesGet(id: string): Promise<Invoice>
   invoicesCreateDraft(customerId: string): Promise<Invoice>

@@ -176,7 +176,7 @@ impl CustomerService<'_> {
                 }
             }
             settings.next_customer_number = n;
-            save_settings(&conn, settings)?;
+            save_settings(conn, settings)?;
         }
         conn.execute(
             &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17)"),
@@ -200,7 +200,7 @@ impl CustomerService<'_> {
                 input.e_invoice_format.as_str()
             ],
         )?;
-        load_customer(&conn, id)
+        load_customer(conn, id)
     }
 
     pub fn update(&self, id: Uuid, input: CustomerInput) -> Result<Customer> {

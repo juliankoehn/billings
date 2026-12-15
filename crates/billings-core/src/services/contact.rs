@@ -1,0 +1,466 @@
+use super::Core;
+use super::customer::{apply_contact_fields, load_customer};
+use crate::contact::{Contact, ContactField, ContactFields, ContactSource, LinkChoice};
+use crate::error::{CoreError, Result};
+use crate::model::customer::{Customer, CustomerInput, EInvoiceFormat};
+use crate::model::{now, parse_ts, ts};
+use crate::tax::TaxMode;
+use chrono::{DateTime, Utc};
+use rusqlite::{Connection, params};
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+use uuid::Uuid;
+
+pub struct ContactService<'a> {
+    pub(crate) core: &'a Core,
+}
+
+/// Billings-eigene Felder, die beim Übernehmen eines Kontakts mitgegeben werden.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct CustomerExtras {
+    pub vat_id: String,
+    pub leitweg_id: String,
+    pub note: String,
+    pub tax_mode: TaxMode,
+    pub payment_days: Option<u32>,
+    pub payment_method_ids: Option<Vec<Uuid>>,
+    pub e_invoice_format: EInvoiceFormat,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LinkInfo {
+    pub customer_id: Uuid,
+    pub source: String,
+    pub external_id: String,
+    pub address_index: u32,
+    pub email_index: u32,
+    pub linked_at: DateTime<Utc>,
+    pub checked_at: DateTime<Utc>,
+}
+
+pub(crate) fn is_linked(conn: &Connection, customer_id: Uuid, machine: Uuid) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM contact_links WHERE customer_id = ?1 AND machine_id = ?2)",
+        params![customer_id.to_string(), machine.to_string()],
+        |r| r.get(0),
+    )?)
+}
+
+fn field_value(c: &Customer, f: ContactField) -> &str {
+    match f {
+        ContactField::CompanyName => &c.company_name,
+        ContactField::ContactName => &c.contact_name,
+        ContactField::Street => &c.street,
+        ContactField::PostalCode => &c.postal_code,
+        ContactField::City => &c.city,
+        ContactField::Country => &c.country,
+        ContactField::Email => &c.email,
+    }
+}
+
+fn input_value(i: &CustomerInput, f: ContactField) -> &str {
+    match f {
+        ContactField::CompanyName => &i.company_name,
+        ContactField::ContactName => &i.contact_name,
+        ContactField::Street => &i.street,
+        ContactField::PostalCode => &i.postal_code,
+        ContactField::City => &i.city,
+        ContactField::Country => &i.country,
+        ContactField::Email => &i.email,
+    }
+}
+
+/// Verknüpfte Kunden: Kontaktfelder dürfen nur dort geändert werden, wo das Adressbuch führt.
+pub(crate) fn ensure_contact_fields_unchanged(
+    current: &Customer,
+    input: &CustomerInput,
+) -> Result<()> {
+    let issues: Vec<_> = ContactField::ALL
+        .iter()
+        .filter(|f| field_value(current, **f) != input_value(input, **f))
+        .map(|f| crate::error::ValidationIssue::new(f.key(), "Wird vom Adressbuch geführt"))
+        .collect();
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FieldChange {
+    pub field: ContactField,
+    pub billings: String,
+    pub contact: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ChangeStatus {
+    Changed,
+    ContactMissing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ContactChange {
+    pub customer_id: Uuid,
+    pub customer_name: String,
+    pub status: ChangeStatus,
+    pub fields: Vec<FieldChange>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FieldDecision {
+    pub field: ContactField,
+    pub take: bool,
+}
+
+struct LinkRow {
+    customer_id: Uuid,
+    external_id: String,
+    choice: LinkChoice,
+    base: ContactFields,
+}
+
+fn fields_of(c: &Customer) -> ContactFields {
+    ContactFields {
+        company_name: c.company_name.clone(),
+        contact_name: c.contact_name.clone(),
+        street: c.street.clone(),
+        postal_code: c.postal_code.clone(),
+        city: c.city.clone(),
+        country: c.country.clone(),
+        email: c.email.clone(),
+    }
+}
+
+fn set_field(f: &mut ContactFields, field: ContactField, value: &str) {
+    let v = value.to_string();
+    match field {
+        ContactField::CompanyName => f.company_name = v,
+        ContactField::ContactName => f.contact_name = v,
+        ContactField::Street => f.street = v,
+        ContactField::PostalCode => f.postal_code = v,
+        ContactField::City => f.city = v,
+        ContactField::Country => f.country = v,
+        ContactField::Email => f.email = v,
+    }
+}
+
+fn apply_fields(mut input: CustomerInput, f: &ContactFields) -> CustomerInput {
+    input.company_name = f.company_name.clone();
+    input.contact_name = f.contact_name.clone();
+    input.street = f.street.clone();
+    input.postal_code = f.postal_code.clone();
+    input.city = f.city.clone();
+    input.country = f.country.clone();
+    input.email = f.email.clone();
+    input
+}
+
+fn fetch(source: &dyn ContactSource, external_id: &str) -> Result<Contact> {
+    source
+        .get(external_id)?
+        .ok_or_else(|| CoreError::invalid("externalId", "Kontakt nicht gefunden"))
+}
+
+impl ContactService<'_> {
+    fn ensure_free(
+        &self,
+        conn: &Connection,
+        source: &str,
+        external_id: &str,
+        except: Option<Uuid>,
+    ) -> Result<()> {
+        let holder: Option<String> = conn
+            .query_row(
+                "SELECT customer_id FROM contact_links WHERE source=?1 AND external_id=?2 AND machine_id=?3",
+                params![source, external_id, self.core.machine_id().to_string()],
+                |r| r.get(0),
+            )
+            .map(Some)
+            .or_else(|e| match e {
+                rusqlite::Error::QueryReturnedNoRows => Ok(None),
+                e => Err(e),
+            })?;
+        match holder {
+            Some(h) if Some(h.clone()) != except.map(|e| e.to_string()) => Err(CoreError::invalid(
+                "externalId",
+                "Kontakt ist bereits mit einem Kunden verknüpft",
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    fn store_link(
+        &self,
+        conn: &Connection,
+        customer_id: Uuid,
+        source: &str,
+        external_id: &str,
+        choice: &LinkChoice,
+        base: &ContactFields,
+    ) -> Result<()> {
+        let t = ts(now());
+        conn.execute(
+            "INSERT OR REPLACE INTO contact_links
+             (customer_id, machine_id, source, external_id, address_index, email_index, base, linked_at, checked_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+            params![
+                customer_id.to_string(),
+                self.core.machine_id().to_string(),
+                source,
+                external_id,
+                choice.address_index,
+                choice.email_index,
+                serde_json::to_string(base)?,
+                t
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn create_customer(
+        &self,
+        source: &dyn ContactSource,
+        external_id: &str,
+        choice: LinkChoice,
+        extra: CustomerExtras,
+    ) -> Result<Customer> {
+        let contact = fetch(source, external_id)?;
+        {
+            let conn = self.core.conn();
+            self.ensure_free(&conn, source.id(), external_id, None)?;
+        }
+        let fields = contact.fields(&choice);
+        let input = apply_fields(
+            CustomerInput {
+                vat_id: extra.vat_id,
+                leitweg_id: extra.leitweg_id,
+                note: extra.note,
+                tax_mode: extra.tax_mode,
+                payment_days: extra.payment_days,
+                payment_method_ids: extra.payment_method_ids,
+                e_invoice_format: extra.e_invoice_format,
+                ..Default::default()
+            },
+            &fields,
+        );
+        let customer = self.core.customers().create(input)?;
+        let conn = self.core.conn();
+        self.store_link(
+            &conn,
+            customer.id,
+            source.id(),
+            external_id,
+            &choice,
+            &fields,
+        )?;
+        load_customer(&conn, customer.id)
+    }
+
+    pub fn link(
+        &self,
+        customer_id: Uuid,
+        source: &dyn ContactSource,
+        external_id: &str,
+        choice: LinkChoice,
+    ) -> Result<Customer> {
+        let contact = fetch(source, external_id)?;
+        let fields = contact.fields(&choice);
+        let conn = self.core.conn();
+        let current = load_customer(&conn, customer_id)?;
+        self.ensure_free(&conn, source.id(), external_id, Some(customer_id))?;
+        apply_fields(CustomerInput::from(&current), &fields).validate()?;
+        apply_contact_fields(&conn, customer_id, &fields)?;
+        self.store_link(
+            &conn,
+            customer_id,
+            source.id(),
+            external_id,
+            &choice,
+            &fields,
+        )?;
+        load_customer(&conn, customer_id)
+    }
+
+    pub fn unlink(&self, customer_id: Uuid) -> Result<()> {
+        self.core.conn().execute(
+            "DELETE FROM contact_links WHERE customer_id = ?1 AND machine_id = ?2",
+            params![customer_id.to_string(), self.core.machine_id().to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn link_of(&self, customer_id: Uuid) -> Result<Option<LinkInfo>> {
+        let conn = self.core.conn();
+        let row = conn.query_row(
+            "SELECT source, external_id, address_index, email_index, linked_at, checked_at
+             FROM contact_links WHERE customer_id = ?1 AND machine_id = ?2",
+            params![customer_id.to_string(), self.core.machine_id().to_string()],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, u32>(2)?,
+                    r.get::<_, u32>(3)?,
+                    parse_ts(&r.get::<_, String>(4)?)?,
+                    parse_ts(&r.get::<_, String>(5)?)?,
+                ))
+            },
+        );
+        match row {
+            Ok((source, external_id, address_index, email_index, linked_at, checked_at)) => {
+                Ok(Some(LinkInfo {
+                    customer_id,
+                    source,
+                    external_id,
+                    address_index,
+                    email_index,
+                    linked_at,
+                    checked_at,
+                }))
+            }
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    fn rows(&self, conn: &Connection, source: &str, only: Option<Uuid>) -> Result<Vec<LinkRow>> {
+        let mut stmt = conn.prepare(
+            "SELECT l.customer_id, l.external_id, l.address_index, l.email_index, l.base
+             FROM contact_links l JOIN customers c ON c.id = l.customer_id
+             WHERE l.machine_id = ?1 AND l.source = ?2 AND c.deleted_at IS NULL",
+        )?;
+        let raw = stmt
+            .query_map(params![self.core.machine_id().to_string(), source], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, u32>(2)?,
+                    r.get::<_, u32>(3)?,
+                    r.get::<_, String>(4)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut out = Vec::new();
+        for (cid, external_id, address_index, email_index, base) in raw {
+            let customer_id =
+                crate::model::parse_uuid(&cid).map_err(|e| CoreError::Db(e.to_string()))?;
+            if only.is_some_and(|o| o != customer_id) {
+                continue;
+            }
+            out.push(LinkRow {
+                customer_id,
+                external_id,
+                choice: LinkChoice {
+                    address_index,
+                    email_index,
+                },
+                base: serde_json::from_str(&base)?,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn list_links(&self) -> Result<Vec<LinkInfo>> {
+        let ids: Vec<String> = {
+            let conn = self.core.conn();
+            let mut stmt =
+                conn.prepare("SELECT customer_id FROM contact_links WHERE machine_id = ?1")?;
+            stmt.query_map([self.core.machine_id().to_string()], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut out = Vec::new();
+        for id in ids {
+            if let Ok(uuid) = Uuid::parse_str(&id) {
+                out.extend(self.link_of(uuid)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Meldet Kunden, deren Kontakt sich seit dem letzten Abgleich geändert hat. Liest nur.
+    pub fn check(&self, source: &dyn ContactSource) -> Result<Vec<ContactChange>> {
+        let rows = self.rows(&self.core.conn(), source.id(), None)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let contact = source.get(&row.external_id)?;
+            let conn = self.core.conn();
+            let customer = load_customer(&conn, row.customer_id)?;
+            let Some(contact) = contact else {
+                out.push(ContactChange {
+                    customer_id: customer.id,
+                    customer_name: customer.display_name(),
+                    status: ChangeStatus::ContactMissing,
+                    fields: Vec::new(),
+                });
+                continue;
+            };
+            let now_fields = contact.fields(&row.choice);
+            let fields: Vec<FieldChange> = ContactField::ALL
+                .iter()
+                .filter(|f| {
+                    now_fields.get(**f) != row.base.get(**f)
+                        && now_fields.get(**f) != field_value(&customer, **f)
+                })
+                .map(|f| FieldChange {
+                    field: *f,
+                    billings: field_value(&customer, *f).to_string(),
+                    contact: now_fields.get(*f).to_string(),
+                })
+                .collect();
+            if !fields.is_empty() {
+                out.push(ContactChange {
+                    customer_id: customer.id,
+                    customer_name: customer.display_name(),
+                    status: ChangeStatus::Changed,
+                    fields,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Übernimmt oder behält je Feld und schreibt den Kontaktstand als neuen Abgleichsstand.
+    pub fn resolve(
+        &self,
+        customer_id: Uuid,
+        source: &dyn ContactSource,
+        decisions: Vec<FieldDecision>,
+    ) -> Result<Customer> {
+        let rows = self.rows(&self.core.conn(), source.id(), Some(customer_id))?;
+        let row = rows.into_iter().next().ok_or(CoreError::NotFound)?;
+        let contact = fetch(source, &row.external_id)?;
+        let now_fields = contact.fields(&row.choice);
+        let conn = self.core.conn();
+        let customer = load_customer(&conn, customer_id)?;
+        let mut target = fields_of(&customer);
+        for d in decisions.iter().filter(|d| d.take) {
+            set_field(&mut target, d.field, now_fields.get(d.field));
+        }
+        apply_fields(CustomerInput::from(&customer), &target).validate()?;
+        apply_contact_fields(&conn, customer_id, &target)?;
+        conn.execute(
+            "UPDATE contact_links SET base = ?3, checked_at = ?4 WHERE customer_id = ?1 AND machine_id = ?2",
+            params![
+                customer_id.to_string(),
+                self.core.machine_id().to_string(),
+                serde_json::to_string(&now_fields)?,
+                ts(now())
+            ],
+        )?;
+        load_customer(&conn, customer_id)
+    }
+}

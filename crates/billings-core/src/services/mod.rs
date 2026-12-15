@@ -1,5 +1,6 @@
 pub mod article;
 pub mod confirmation;
+pub mod contact;
 pub mod customer;
 pub mod design;
 pub mod installment;
@@ -105,6 +106,10 @@ impl Core {
 
     pub fn customers(&self) -> customer::CustomerService<'_> {
         customer::CustomerService { core: self }
+    }
+
+    pub fn contacts(&self) -> contact::ContactService<'_> {
+        contact::ContactService { core: self }
     }
 }
 

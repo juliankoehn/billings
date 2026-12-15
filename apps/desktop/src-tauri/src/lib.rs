@@ -1,5 +1,6 @@
 mod backup;
 mod commands;
+mod contacts;
 mod environment;
 
 use billings_core::Core;
@@ -7,6 +8,7 @@ use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(contacts::ContactRegistry::new(contacts::default_sources()))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -39,6 +41,17 @@ pub fn run() {
             commands::customers_create,
             commands::customers_update,
             commands::customers_delete,
+            contacts::contacts_sources,
+            contacts::contacts_request_access,
+            contacts::contacts_search,
+            contacts::contacts_get,
+            contacts::contacts_create_customer,
+            contacts::contacts_link,
+            contacts::contacts_unlink,
+            contacts::contacts_link_of,
+            contacts::contacts_check,
+            contacts::contacts_resolve,
+            contacts::contacts_open,
             commands::invoices_list,
             commands::invoices_get,
             commands::invoices_create_draft,

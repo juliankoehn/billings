@@ -615,7 +615,9 @@ export function createFakeApi(
       l.base = now
       return structuredClone(updated)
     },
-    async contactsOpen() {},
+    async contactsOpen(_source, externalId) {
+      track("contactsOpen", [externalId])
+    },
     async invoicesList(status) {
       return [...invoices.values()]
         .map(refresh)

@@ -2,9 +2,14 @@
   import { Button } from "@ui-sdk/svelte/button"
   import { Input } from "@ui-sdk/svelte/input"
   import { untrack } from "svelte"
+  import ContactChangesDialog from "../components/ContactChangesDialog.svelte"
+  import ContactPickerDialog from "../components/ContactPickerDialog.svelte"
   import CustomerDialog from "../components/CustomerDialog.svelte"
   import { useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
+  import type { ContactChange } from "../lib/api/generated/ContactChange"
+  import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
+  import { contactSource } from "../lib/contacts"
   import { taxModeLabels } from "../lib/countries"
 
   interface Props {
@@ -18,6 +23,23 @@
   let loaded = $state(false)
   let dialogOpen = $state(untrack(() => create))
   let version = $state(0)
+  let source = $state<ContactSourceInfo | null>(null)
+  let pickerOpen = $state(false)
+  let changesOpen = $state(false)
+  let changes = $state<ContactChange[]>([])
+
+  async function checkContacts() {
+    if (source?.availability !== "available") return
+    changes = await api.contactsCheck(source.id)
+    if (!changes.length) changesOpen = false
+  }
+
+  $effect(() => {
+    contactSource(api).then((s) => {
+      source = s
+      checkContacts()
+    })
+  })
 
   $effect(() => {
     version
@@ -33,8 +55,21 @@
 
 <header class="page-header">
   <h1>Kunden</h1>
-  <Button data-variant="solid" onclick={() => (dialogOpen = true)}>Neuer Kunde</Button>
+  <div class="actions">
+    {#if source}
+      <Button onclick={() => (pickerOpen = true)}>Aus Adressbuch übernehmen</Button>
+      {#if source.availability === "available"}<Button onclick={checkContacts}>Abgleichen</Button>{/if}
+    {/if}
+    <Button data-variant="solid" onclick={() => (dialogOpen = true)}>Neuer Kunde</Button>
+  </div>
 </header>
+
+{#if changes.length}
+  <p class="notice" role="status">
+    Ich habe neue Kontaktdaten gefunden ({changes.length})
+    <Button onclick={() => (changesOpen = true)}>Ansehen</Button>
+  </p>
+{/if}
 
 <Input type="search" aria-label="Kunden suchen" placeholder="Name, Ort oder Kundennummer" bind:value={query} class="search" />
 
@@ -62,8 +97,22 @@
 </table>
 
 <CustomerDialog bind:open={dialogOpen} id={null} onsaved={() => version++} />
+{#if source}
+  <ContactPickerDialog bind:open={pickerOpen} {source} ondone={() => { version++; checkContacts() }} />
+  <ContactChangesDialog bind:open={changesOpen} source={source.id} {changes} onresolved={() => { version++; checkContacts() }} />
+{/if}
 
 <style>
+  .actions {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .notice {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    margin: 0 0 1rem;
+  }
   table :global(td.empty) {
     padding-block: 2.5rem;
     text-align: center;

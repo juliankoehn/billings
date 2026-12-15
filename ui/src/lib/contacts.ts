@@ -1,0 +1,18 @@
+import type { BillingsApi } from "./api/client"
+import type { ContactSourceInfo } from "./api/generated/ContactSourceInfo"
+
+/** Erstes nutzbares Adressbuch dieses Systems, sonst `null` (dann blendet die Oberfläche alles aus). */
+export async function contactSource(api: BillingsApi): Promise<ContactSourceInfo | null> {
+  const sources = await api.contactsSources()
+  return sources.find((s) => s.availability !== "unsupported") ?? null
+}
+
+export const fieldLabels = {
+  companyName: "Firma",
+  contactName: "Ansprechpartner",
+  street: "Straße",
+  postalCode: "PLZ",
+  city: "Ort",
+  country: "Land",
+  email: "E-Mail",
+} as const

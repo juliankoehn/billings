@@ -1,13 +1,26 @@
 <script lang="ts">
+  import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogClose,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+    AlertDialogTrigger,
+  } from "@ui-sdk/svelte/alert-dialog"
   import { Button } from "@ui-sdk/svelte/button"
   import { onMount } from "svelte"
+  import ContactPickerDialog from "../components/ContactPickerDialog.svelte"
   import CustomerDialog from "../components/CustomerDialog.svelte"
   import InvoiceTable from "../components/InvoiceTable.svelte"
   import MoneyStrip from "../components/MoneyStrip.svelte"
   import ProjectCards from "../components/project/ProjectCards.svelte"
   import OfferList from "../components/offer/OfferList.svelte"
   import { toApiError, useApi } from "../lib/api/client"
+  import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
   import type { Customer } from "../lib/api/generated/Customer"
+  import type { LinkInfo } from "../lib/api/generated/LinkInfo"
+  import { contactSource } from "../lib/contacts"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
   import { countries, taxModeLabels } from "../lib/countries"
   import { todayIso } from "../lib/format"
@@ -28,10 +41,15 @@
   let invoices = $state<InvoiceSummary[]>([])
   let loaded = $state(false)
   let editOpen = $state(false)
+  let link = $state<LinkInfo | null>(null)
+  let source = $state<ContactSourceInfo | null>(null)
+  let pickerOpen = $state(false)
 
   async function reload() {
-    const [c, all] = await Promise.all([api.customersGet(id), api.invoicesList()])
+    const [c, all, l, src] = await Promise.all([api.customersGet(id), api.invoicesList(), api.contactsLinkOf(id), contactSource(api)])
     customer = c
+    link = l
+    source = src
     invoices = all.filter((i) => i.customerId === id)
     loaded = true
   }
@@ -53,6 +71,22 @@
     }
   }
 
+  async function openInAddressBook() {
+    if (!link) return
+    try {
+      await api.contactsOpen(link.source, link.externalId)
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
+  }
+
+  async function unlink(value: unknown) {
+    if (value !== "confirm") return
+    await api.contactsUnlink(id)
+    toast("Verknüpfung gelöst")
+    await reload()
+  }
+
   async function duplicateLast() {
     if (!lastInvoice) return
     const copy = await api.invoicesDuplicate(lastInvoice.id)
@@ -66,6 +100,7 @@
   <header class="page-header head">
     <div>
       <h1>{name}</h1>
+      {#if link}<p class="linked"><span class="label-caps">Mit Adressbuch verknüpft</span></p>{/if}
       <p class="address">
         {#if customer.companyName && customer.contactName}{customer.contactName}{" · "}{/if}{customer.street}, {customer.postalCode} {customer.city}{#if customer.country !== "DE"}, {country}{/if}
       </p>
@@ -79,6 +114,23 @@
     </div>
     <div class="actions">
       <Button onclick={() => (editOpen = true)}>Bearbeiten</Button>
+      {#if link}
+        <Button onclick={openInAddressBook}>Im Adressbuch bearbeiten</Button>
+        <AlertDialog container={document.body} onOpenChange={(open, details) => { if (!open) unlink(details.returnValue) }}>
+          <AlertDialogTrigger class="quiet-button">Verknüpfung lösen</AlertDialogTrigger>
+          <AlertDialogBackdrop />
+          <AlertDialogContent>
+            <AlertDialogTitle>Verknüpfung lösen?</AlertDialogTitle>
+            <AlertDialogDescription>Die Felder sind danach wieder in Billings bearbeitbar.</AlertDialogDescription>
+            <div class="dialog-actions">
+              <AlertDialogClose>Abbrechen</AlertDialogClose>
+              <AlertDialogClose value="confirm" data-agent-confirm="Löst die Verknüpfung mit dem Adressbuch">Lösen</AlertDialogClose>
+            </div>
+          </AlertDialogContent>
+        </AlertDialog>
+      {:else if source}
+        <Button onclick={() => (pickerOpen = true)}>Mit Adressbuch verknüpfen</Button>
+      {/if}
       {#if lastInvoice}<Button onclick={duplicateLast}>Letzte duplizieren</Button>{/if}
       <Button data-variant="solid" onclick={newInvoice}>Neue Rechnung</Button>
     </div>
@@ -107,6 +159,7 @@
   <h2 class="section">Vorgänge</h2>
   <InvoiceTable {invoices} {loaded} hideCustomer label={`Vorgänge von ${name}`} empty="Für diesen Kunden gibt es noch keine Vorgänge." onchanged={reload} />
 
+  {#if source}<ContactPickerDialog bind:open={pickerOpen} {source} customerId={id} ondone={reload} />{/if}
   <CustomerDialog bind:open={editOpen} {id} onsaved={reload} ondeleted={() => router.navigate("#/customers")} />
 {/if}
 

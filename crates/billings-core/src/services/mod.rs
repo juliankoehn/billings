@@ -20,6 +20,30 @@ use std::sync::{Mutex, MutexGuard};
 pub struct Core {
     conn: Mutex<Connection>,
     data_dir: PathBuf,
+    machine_id: uuid::Uuid,
+}
+
+fn load_or_create_machine_id(conn: &Connection) -> Result<uuid::Uuid> {
+    let existing: Option<String> = conn
+        .query_row(
+            "SELECT value FROM app_meta WHERE key = 'machine_id'",
+            [],
+            |r| r.get(0),
+        )
+        .map(Some)
+        .or_else(|e| match e {
+            rusqlite::Error::QueryReturnedNoRows => Ok(None),
+            e => Err(e),
+        })?;
+    if let Some(id) = existing.and_then(|s| uuid::Uuid::parse_str(&s).ok()) {
+        return Ok(id);
+    }
+    let id = uuid::Uuid::now_v7();
+    conn.execute(
+        "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('machine_id', ?1)",
+        [id.to_string()],
+    )?;
+    Ok(id)
 }
 
 impl Core {
@@ -28,10 +52,17 @@ impl Core {
         let mut conn = Connection::open(data_dir.join("billings.sqlite3"))?;
         db::configure(&conn)?;
         db::migrate(&mut conn)?;
+        let machine_id = load_or_create_machine_id(&conn)?;
         Ok(Core {
             conn: Mutex::new(conn),
             data_dir: data_dir.to_path_buf(),
+            machine_id,
         })
+    }
+
+    /// Kennung dieses Datenordners/Rechners; Verknüpfungen zu Adressbüchern gelten nur hier.
+    pub fn machine_id(&self) -> uuid::Uuid {
+        self.machine_id
     }
 
     pub fn data_dir(&self) -> &Path {

@@ -9,6 +9,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/005_offers.sql"),
     include_str!("sql/006_offer_billing.sql"),
     include_str!("sql/007_installments.sql"),
+    include_str!("sql/008_contacts.sql"),
 ];
 
 pub fn configure(conn: &Connection) -> Result<()> {

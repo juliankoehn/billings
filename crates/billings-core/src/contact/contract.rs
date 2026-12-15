@@ -25,7 +25,7 @@ pub fn assert_contact_source_contract(source: &dyn ContactSource, known: &Contac
     };
     let hits = source.search(&needle, 5).unwrap();
     assert!(
-        hits.iter().any(|h| &h.reference == &known.reference),
+        hits.iter().any(|h| h.reference == known.reference),
         "search muss den bekannten Kontakt finden"
     );
     assert!(

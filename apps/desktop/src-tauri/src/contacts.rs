@@ -145,7 +145,14 @@ pub async fn contacts_open(
 
 /// Adapter dieses Systems. Weitere Adapter hier eintragen (siehe docs/contacts.md).
 pub fn default_sources() -> Vec<Box<dyn ContactSource>> {
-    Vec::new()
+    #[cfg(target_os = "macos")]
+    {
+        vec![Box::new(crate::contacts_mac::MacContacts)]
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

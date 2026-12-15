@@ -1,6 +1,8 @@
 mod backup;
 mod commands;
 mod contacts;
+#[cfg(target_os = "macos")]
+mod contacts_mac;
 mod environment;
 
 use billings_core::Core;

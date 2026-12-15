@@ -12,5 +12,10 @@
         "hiddenTitle": true
       }
     ]
+  },
+  "bundle": {
+    "macOS": {
+      "entitlements": "entitlements.plist"
+    }
   }
 }

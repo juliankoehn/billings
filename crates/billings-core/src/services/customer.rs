@@ -148,13 +148,18 @@ impl CustomerService<'_> {
     }
 
     pub fn create(&self, input: CustomerInput) -> Result<Customer> {
+        let conn = self.core.conn();
+        self.create_on(&conn, input)
+    }
+
+    /// Wie `create`, aber auf einer bereits gehaltenen Verbindung (für atomare Abläufe).
+    pub(crate) fn create_on(&self, conn: &Connection, input: CustomerInput) -> Result<Customer> {
         let mut input = normalized(input);
         input.validate()?;
         let id = Uuid::now_v7();
         let t = ts(now());
-        let conn = self.core.conn();
         if input.customer_number.is_empty() {
-            let mut settings = load_settings(&conn)?;
+            let mut settings = load_settings(conn)?;
             let today = chrono::Local::now().date_naive();
             let mut n = settings.next_customer_number.max(1);
             loop {

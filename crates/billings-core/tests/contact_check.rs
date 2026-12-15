@@ -151,3 +151,76 @@ fn links_of_other_machines_are_ignored() {
     assert!(t.core.contacts().check(&s).unwrap().is_empty());
     assert!(t.core.contacts().link_of(c.id).unwrap().is_none());
 }
+
+struct Flaky {
+    inner: MemoryContacts,
+    broken: &'static str,
+}
+impl billings_core::contact::ContactSource for Flaky {
+    fn id(&self) -> &'static str {
+        self.inner.id()
+    }
+    fn name(&self) -> String {
+        "Flaky".into()
+    }
+    fn availability(&self) -> billings_core::contact::Availability {
+        billings_core::contact::Availability::Available
+    }
+    fn request_access(
+        &self,
+    ) -> Result<billings_core::contact::Availability, billings_core::contact::ContactError> {
+        self.inner.request_access()
+    }
+    fn search(
+        &self,
+        q: &str,
+        l: usize,
+    ) -> Result<Vec<billings_core::contact::ContactSummary>, billings_core::contact::ContactError>
+    {
+        self.inner.search(q, l)
+    }
+    fn get(
+        &self,
+        id: &str,
+    ) -> Result<Option<billings_core::contact::Contact>, billings_core::contact::ContactError> {
+        if id == self.broken {
+            Err(billings_core::contact::ContactError::Other("kaputt".into()))
+        } else {
+            self.inner.get(id)
+        }
+    }
+    fn open_in_app(&self, id: &str) -> Result<(), billings_core::contact::ContactError> {
+        self.inner.open_in_app(id)
+    }
+}
+
+#[test]
+fn one_failing_contact_does_not_block_the_others() {
+    let t = common::core();
+    let inner = MemoryContacts::new(
+        "memory",
+        vec![
+            common::contact_sample("bad", "Kaputt GmbH", "Kiel"),
+            common::contact_sample("good", "Gut GmbH", "Kiel"),
+        ],
+    );
+    let s = Flaky {
+        inner,
+        broken: "never",
+    };
+    for id in ["bad", "good"] {
+        t.core
+            .contacts()
+            .create_customer(&s, id, LinkChoice::default(), CustomerExtras::default())
+            .unwrap();
+    }
+    s.inner
+        .set(common::contact_sample("good", "Gut GmbH", "Hamburg"));
+    let s = Flaky {
+        inner: s.inner,
+        broken: "bad",
+    };
+    let ch = t.core.contacts().check(&s).unwrap();
+    assert_eq!(ch.len(), 1);
+    assert_eq!(ch[0].customer_name, "Gut GmbH");
+}

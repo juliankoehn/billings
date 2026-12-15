@@ -183,6 +183,12 @@ impl ContactService<'_> {
         external_id: &str,
         except: Option<Uuid>,
     ) -> Result<()> {
+        // Gelöschte Kunden geben ihren Kontakt wieder frei.
+        conn.execute(
+            "DELETE FROM contact_links WHERE source=?1 AND external_id=?2 AND machine_id=?3
+             AND customer_id IN (SELECT id FROM customers WHERE deleted_at IS NOT NULL)",
+            params![source, external_id, self.core.machine_id().to_string()],
+        )?;
         let holder: Option<String> = conn
             .query_row(
                 "SELECT customer_id FROM contact_links WHERE source=?1 AND external_id=?2 AND machine_id=?3",
@@ -214,9 +220,12 @@ impl ContactService<'_> {
     ) -> Result<()> {
         let t = ts(now());
         conn.execute(
-            "INSERT OR REPLACE INTO contact_links
+            "INSERT INTO contact_links
              (customer_id, machine_id, source, external_id, address_index, email_index, base, linked_at, checked_at)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)",
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8)
+             ON CONFLICT(customer_id, machine_id) DO UPDATE SET
+               source=excluded.source, external_id=excluded.external_id, address_index=excluded.address_index,
+               email_index=excluded.email_index, base=excluded.base, linked_at=excluded.linked_at, checked_at=excluded.checked_at",
             params![
                 customer_id.to_string(),
                 self.core.machine_id().to_string(),
@@ -239,10 +248,6 @@ impl ContactService<'_> {
         extra: CustomerExtras,
     ) -> Result<Customer> {
         let contact = fetch(source, external_id)?;
-        {
-            let conn = self.core.conn();
-            self.ensure_free(&conn, source.id(), external_id, None)?;
-        }
         let fields = contact.fields(&choice);
         let input = apply_fields(
             CustomerInput {
@@ -257,16 +262,13 @@ impl ContactService<'_> {
             },
             &fields,
         );
-        let customer = self.core.customers().create(input)?;
+        // Prüfen, anlegen und verknüpfen unter einer Sperre und in einer Transaktion.
         let conn = self.core.conn();
-        self.store_link(
-            &conn,
-            customer.id,
-            source.id(),
-            external_id,
-            &choice,
-            &fields,
-        )?;
+        let tx = conn.unchecked_transaction()?;
+        self.ensure_free(&tx, source.id(), external_id, None)?;
+        let customer = self.core.customers().create_on(&tx, input)?;
+        self.store_link(&tx, customer.id, source.id(), external_id, &choice, &fields)?;
+        tx.commit()?;
         load_customer(&conn, customer.id)
     }
 
@@ -282,16 +284,24 @@ impl ContactService<'_> {
         let conn = self.core.conn();
         let current = load_customer(&conn, customer_id)?;
         self.ensure_free(&conn, source.id(), external_id, Some(customer_id))?;
+        let lost: Vec<_> = ContactField::ALL
+            .iter()
+            .filter(|f| !field_value(&current, **f).is_empty() && fields.get(**f).is_empty())
+            .map(|f| {
+                crate::error::ValidationIssue::new(
+                    f.key(),
+                    "Der Kontakt hat dafür keinen Wert; der Kunde würde Daten verlieren",
+                )
+            })
+            .collect();
+        if !lost.is_empty() {
+            return Err(CoreError::Validation(lost));
+        }
         apply_fields(CustomerInput::from(&current), &fields).validate()?;
-        apply_contact_fields(&conn, customer_id, &fields)?;
-        self.store_link(
-            &conn,
-            customer_id,
-            source.id(),
-            external_id,
-            &choice,
-            &fields,
-        )?;
+        let tx = conn.unchecked_transaction()?;
+        apply_contact_fields(&tx, customer_id, &fields)?;
+        self.store_link(&tx, customer_id, source.id(), external_id, &choice, &fields)?;
+        tx.commit()?;
         load_customer(&conn, customer_id)
     }
 
@@ -396,7 +406,14 @@ impl ContactService<'_> {
         let rows = self.rows(&self.core.conn(), source.id(), None)?;
         let mut out = Vec::new();
         for row in rows {
-            let contact = source.get(&row.external_id)?;
+            let contact = match source.get(&row.external_id) {
+                Ok(c) => c,
+                // Ohne Berechtigung gibt es nichts zu prüfen; ein einzelner defekter Kontakt blockiert die anderen nicht.
+                Err(crate::contact::ContactError::PermissionDenied) => {
+                    return Err(crate::contact::ContactError::PermissionDenied.into());
+                }
+                Err(_) => continue,
+            };
             let conn = self.core.conn();
             let customer = load_customer(&conn, row.customer_id)?;
             let Some(contact) = contact else {

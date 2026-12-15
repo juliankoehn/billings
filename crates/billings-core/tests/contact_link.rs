@@ -139,3 +139,106 @@ fn link_requires_existing_contact() {
     );
     assert!(t.core.contacts().link_of(existing.id).unwrap().is_none());
 }
+
+#[test]
+fn deleted_customer_releases_its_contact() {
+    let t = common::core();
+    let s = src();
+    let first = create(&t, &s, "c-1").unwrap();
+    t.core.customers().delete(first.id).unwrap();
+    let second = create(&t, &s, "c-1").unwrap();
+    assert_ne!(first.id, second.id);
+    assert!(t.core.contacts().link_of(second.id).unwrap().is_some());
+}
+
+#[test]
+fn contact_with_country_name_maps_to_iso_code() {
+    let t = common::core();
+    let mut c = common::contact_sample("c-3", "Name AG", "Wien");
+    c.addresses[0].country = "Österreich".into();
+    let s = MemoryContacts::new("memory", vec![c]);
+    assert_eq!(create(&t, &s, "c-3").unwrap().country, "AT");
+}
+
+#[test]
+fn contact_with_unknown_country_is_refused_with_a_field_error() {
+    let t = common::core();
+    let mut c = common::contact_sample("c-4", "Utopia AG", "Nirgendwo");
+    c.addresses[0].country = "Utopia".into();
+    let s = MemoryContacts::new("memory", vec![c]);
+    match create(&t, &s, "c-4") {
+        Err(CoreError::Validation(i)) => assert!(i.iter().any(|i| i.field == "country")),
+        other => panic!("{other:?}"),
+    }
+    assert!(t.core.customers().list(None).unwrap().is_empty());
+}
+
+#[test]
+fn link_refuses_to_blank_existing_customer_data() {
+    let t = common::core();
+    let mut input = common::customer_input("Müller GmbH");
+    input.email = "info@mueller.example".into();
+    let existing = t.core.customers().create(input).unwrap();
+    let mut card = common::contact_sample("c-5", "", "Kiel");
+    card.emails.clear();
+    let s = MemoryContacts::new("memory", vec![card]);
+    match t
+        .core
+        .contacts()
+        .link(existing.id, &s, "c-5", LinkChoice::default())
+    {
+        Err(CoreError::Validation(i)) => {
+            let f: Vec<_> = i.iter().map(|i| i.field.as_str()).collect();
+            assert!(f.contains(&"companyName") && f.contains(&"email"), "{f:?}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(
+        t.core.customers().get(existing.id).unwrap().email,
+        "info@mueller.example"
+    );
+    assert!(t.core.contacts().link_of(existing.id).unwrap().is_none());
+}
+
+#[test]
+fn link_to_a_contact_held_by_another_customer_is_refused() {
+    let t = common::core();
+    let s = src();
+    let holder = create(&t, &s, "c-1").unwrap();
+    let other = t
+        .core
+        .customers()
+        .create(common::customer_input("Anderer"))
+        .unwrap();
+    assert!(
+        t.core
+            .contacts()
+            .link(other.id, &s, "c-1", LinkChoice::default())
+            .is_err()
+    );
+    assert!(t.core.contacts().link_of(holder.id).unwrap().is_some());
+    assert!(t.core.contacts().link_of(other.id).unwrap().is_none());
+}
+
+#[test]
+fn link_with_incomplete_address_is_refused_and_leaves_customer_unchanged() {
+    let t = common::core();
+    let existing = t
+        .core
+        .customers()
+        .create(common::customer_input("Alt GmbH"))
+        .unwrap();
+    let mut c = common::contact_sample("c-6", "Neu AG", "Kiel");
+    c.addresses.clear();
+    let s = MemoryContacts::new("memory", vec![c]);
+    assert!(
+        t.core
+            .contacts()
+            .link(existing.id, &s, "c-6", LinkChoice::default())
+            .is_err()
+    );
+    assert_eq!(
+        t.core.customers().get(existing.id).unwrap().company_name,
+        "Alt GmbH"
+    );
+}

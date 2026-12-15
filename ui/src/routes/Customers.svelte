@@ -30,7 +30,12 @@
 
   async function checkContacts() {
     if (source?.availability !== "available") return
-    changes = await api.contactsCheck(source.id)
+    try {
+      changes = await api.contactsCheck(source.id)
+    } catch {
+      // Ein defektes Adressbuch darf die Kundenliste nicht blockieren.
+      changes = []
+    }
     if (!changes.length) changesOpen = false
   }
 
@@ -99,7 +104,7 @@
 <CustomerDialog bind:open={dialogOpen} id={null} onsaved={() => version++} />
 {#if source}
   <ContactPickerDialog bind:open={pickerOpen} {source} ondone={() => { version++; checkContacts() }} />
-  <ContactChangesDialog bind:open={changesOpen} source={source.id} {changes} onresolved={() => { version++; checkContacts() }} />
+  <ContactChangesDialog bind:open={changesOpen} source={source.id} {changes} onresolved={() => { version++; checkContacts() }} ondismiss={(id) => (changes = changes.filter((c) => c.customerId !== id))} />
 {/if}
 
 <style>

@@ -13,9 +13,11 @@
     changes: ContactChange[]
     /** Wird nach jeder erledigten Meldung aufgerufen, damit die Liste neu geprüft wird. */
     onresolved: () => void
+    /** „Behalten“: Meldung für diesen Kunden bis zum nächsten Öffnen der Liste ausblenden. */
+    ondismiss: (customerId: string) => void
   }
 
-  let { open = $bindable(), source, changes, onresolved }: Props = $props()
+  let { open = $bindable(), source, changes, onresolved, ondismiss }: Props = $props()
   const api = useApi()
   // Standard: Adressbuch führt, also übernehmen.
   let skipped = $state<Record<string, boolean>>({})
@@ -31,13 +33,18 @@
       toast("Kontaktdaten abgeglichen")
       onresolved()
     } catch (e) {
-      error = toApiError(e).message
+      const err = toApiError(e)
+      error = err.issues.length ? err.issues.map((i) => i.message).join(" · ") : err.message
     }
   }
 
   async function unlink(change: ContactChange) {
-    await api.contactsUnlink(change.customerId)
-    onresolved()
+    try {
+      await api.contactsUnlink(change.customerId)
+      onresolved()
+    } catch (e) {
+      error = toApiError(e).message
+    }
   }
 </script>
 
@@ -52,6 +59,7 @@
         {#if change.status === "contactMissing"}
           <p>Der Kontakt wurde im Adressbuch nicht mehr gefunden.</p>
           <div class="dialog-actions">
+            <Button type="button" onclick={() => ondismiss(change.customerId)}>Behalten</Button>
             <Button type="button" onclick={() => unlink(change)}>Verknüpfung lösen</Button>
           </div>
         {:else}

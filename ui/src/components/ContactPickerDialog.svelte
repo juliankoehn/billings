@@ -9,6 +9,8 @@
   import type { ContactSummary } from "../lib/api/generated/ContactSummary"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { CustomerExtras } from "../lib/api/generated/CustomerExtras"
+  import type { TaxMode } from "../lib/api/generated/TaxMode"
+  import { taxModeLabels } from "../lib/countries"
 
   interface Props {
     open: boolean
@@ -20,8 +22,9 @@
 
   let { open = $bindable(), source, customerId = null, ondone }: Props = $props()
   const api = useApi()
-  const extras: CustomerExtras = {
-    vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd",
+  let extras = $state<CustomerExtras>(freshExtras())
+  function freshExtras(): CustomerExtras {
+    return { vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd" }
   }
 
   let availability = $state<Availability>("available")
@@ -39,6 +42,7 @@
     query = ""
     picked = null
     error = ""
+    extras = freshExtras()
   })
 
   $effect(() => {
@@ -79,7 +83,7 @@
       const id = picked.reference.externalId
       const customer = customerId
         ? await api.contactsLink(customerId, source.id, id, choice)
-        : await api.contactsCreateCustomer(source.id, id, choice, extras)
+        : await api.contactsCreateCustomer(source.id, id, choice, $state.snapshot(extras))
       open = false
       ondone(customer)
     } catch (e) {
@@ -117,6 +121,21 @@
           {#each picked.emails as m, i (i)}
             <label><input type="radio" name="email" checked={emailIndex === i} onchange={() => (emailIndex = i)} />{m.address}{m.label ? ` (${m.label})` : ""}</label>
           {/each}
+        </fieldset>
+      {/if}
+      {#if !customerId}
+        <fieldset>
+          <legend>Umsatzsteuer</legend>
+          {#each Object.entries(taxModeLabels) as [value, label] (value)}
+            <label><input type="radio" name="taxMode" checked={extras.taxMode === value} onchange={() => (extras.taxMode = value as TaxMode)} />{label}</label>
+          {/each}
+        </fieldset>
+        <label class="extra">USt-IdNr.<Input aria-label="USt-IdNr." bind:value={extras.vatId} /></label>
+        <label class="extra">Leitweg-ID<Input aria-label="Leitweg-ID" bind:value={extras.leitwegId} /></label>
+        <fieldset>
+          <legend>E-Rechnung</legend>
+          <label><input type="radio" name="eInvoice" checked={extras.eInvoiceFormat === "zugferd"} onchange={() => (extras.eInvoiceFormat = "zugferd")} />ZUGFeRD im PDF (Standard)</label>
+          <label><input type="radio" name="eInvoice" checked={extras.eInvoiceFormat === "xrechnung"} onchange={() => (extras.eInvoiceFormat = "xrechnung")} />XRechnung (Behörden, Leitweg-ID nötig)</label>
         </fieldset>
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}

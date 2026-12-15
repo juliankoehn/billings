@@ -151,6 +151,40 @@ impl ContactFields {
     }
 }
 
+/// Ländername oder ISO-Code -> ISO-2. Unbekannte Namen ergeben "" (Pflichtfeld-Fehler statt ungültiger Daten).
+pub fn normalize_country(raw: &str) -> String {
+    let t = raw.trim();
+    if t.chars().count() == 2 && t.chars().all(|c| c.is_ascii_alphabetic()) {
+        return t.to_ascii_uppercase();
+    }
+    let key = t.to_lowercase();
+    let code = match key.as_str() {
+        "deutschland" | "germany" | "allemagne" | "bundesrepublik deutschland" => "DE",
+        "österreich" | "oesterreich" | "austria" => "AT",
+        "schweiz" | "switzerland" | "suisse" | "svizzera" => "CH",
+        "frankreich" | "france" => "FR",
+        "niederlande" | "netherlands" | "the netherlands" | "holland" => "NL",
+        "belgien" | "belgium" => "BE",
+        "luxemburg" | "luxembourg" => "LU",
+        "italien" | "italy" | "italia" => "IT",
+        "spanien" | "spain" | "españa" => "ES",
+        "portugal" => "PT",
+        "dänemark" | "denmark" => "DK",
+        "schweden" | "sweden" => "SE",
+        "norwegen" | "norway" => "NO",
+        "finnland" | "finland" => "FI",
+        "polen" | "poland" => "PL",
+        "tschechien" | "czech republic" | "czechia" => "CZ",
+        "irland" | "ireland" => "IE",
+        "vereinigtes königreich" | "großbritannien" | "united kingdom" | "uk" | "great britain" => {
+            "GB"
+        }
+        "vereinigte staaten" | "usa" | "united states" | "united states of america" => "US",
+        _ => "",
+    };
+    code.to_string()
+}
+
 impl Contact {
     pub fn default_choice(&self) -> LinkChoice {
         let pick = |labels: Vec<&str>| {
@@ -189,7 +223,7 @@ impl Contact {
             street: a.map(|a| t(&a.street)).unwrap_or_default(),
             postal_code: a.map(|a| t(&a.postal_code)).unwrap_or_default(),
             city: a.map(|a| t(&a.city)).unwrap_or_default(),
-            country: a.map(|a| t(&a.country)).unwrap_or_default(),
+            country: a.map(|a| normalize_country(&a.country)).unwrap_or_default(),
             email: self
                 .emails
                 .get(ei)

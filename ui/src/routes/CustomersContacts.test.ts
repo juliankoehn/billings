@@ -96,3 +96,50 @@ test("changes dialog keeps a field when unchecked", async () => {
   await vi.waitFor(() => expect(screen.queryByText(/Ich habe neue Kontaktdaten/)).not.toBeInTheDocument())
   expect((await api.customersGet(c.id)).city).toBe("Kiel")
 })
+
+test("picker passes tax mode and vat id to the new customer", async () => {
+  const api = start("#/customers")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Aus Adressbuch übernehmen" }))
+  const dialog = await screen.findByRole("dialog", { name: "Kontakt aus Adressbuch" })
+  await user.click(await within(dialog).findByRole("button", { name: /Beispiel GmbH/ }))
+  await user.click(await within(dialog).findByRole("radio", { name: "EU-Unternehmen (Reverse Charge)" }))
+  await user.type(within(dialog).getByRole("textbox", { name: "USt-IdNr." }), "ATU12345678")
+  await user.click(within(dialog).getByRole("button", { name: "Kunden anlegen" }))
+  await screen.findByRole("table", { name: "Kunden" })
+  await vi.waitFor(() =>
+    expect(api.calls.contactsCreateCustomer[0][2]).toMatchObject({ taxMode: "euReverseCharge", vatId: "ATU12345678" }),
+  )
+})
+
+test("picker shows the field error when reverse charge has no vat id", async () => {
+  start("#/customers")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Aus Adressbuch übernehmen" }))
+  const dialog = await screen.findByRole("dialog", { name: "Kontakt aus Adressbuch" })
+  await user.click(await within(dialog).findByRole("button", { name: /Beispiel GmbH/ }))
+  await user.click(await within(dialog).findByRole("radio", { name: "EU-Unternehmen (Reverse Charge)" }))
+  await user.click(within(dialog).getByRole("button", { name: "Kunden anlegen" }))
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/USt-IdNr/)
+})
+
+test("a missing contact can be kept and disappears from the list", async () => {
+  const { api } = await linkedApi()
+  api.removeContact("c-1")
+  start("#/customers", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Ansehen" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neue Kontaktdaten" })
+  await user.click(within(dialog).getByRole("button", { name: "Behalten" }))
+  await vi.waitFor(() => expect(screen.queryByText(/Ich habe neue Kontaktdaten/)).not.toBeInTheDocument())
+})
+
+test("a failing check does not break the customer list", async () => {
+  const { api } = await linkedApi()
+  api.contactsCheck = async () => {
+    throw new Error("boom")
+  }
+  start("#/customers", api)
+  expect(await screen.findByRole("table", { name: "Kunden" })).toBeInTheDocument()
+  expect(screen.queryByText(/Ich habe neue Kontaktdaten/)).not.toBeInTheDocument()
+})

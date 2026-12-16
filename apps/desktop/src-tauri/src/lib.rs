@@ -26,11 +26,16 @@ pub fn run() {
             // Aktive Kontaktquelle ohne Netz- und ohne Schlüsselbund-Zugriff bauen.
             let secrets: Arc<dyn secrets::SecretStore> = Arc::new(secrets::KeyringStore);
             let registry = contacts::ContactRegistry::new();
-            if let Some(id) = contacts::init_active_source(&core, contacts::DEFAULT_SOURCE)?
-                && let Some((source, can_open)) =
-                    contacts::build_source(&core, &id, secrets.clone(), app.handle())
-            {
-                registry.set_active(Some(source), can_open);
+            match contacts::init_active_source(&core, contacts::DEFAULT_SOURCE) {
+                Ok(Some(id)) => {
+                    if let Some((source, can_open)) =
+                        contacts::build_source(&core, &id, secrets.clone(), app.handle())
+                    {
+                        registry.set_active(Some(source), can_open);
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("Kontaktquelle nicht geladen: {e}"),
             }
             app.manage(registry);
             app.manage(contacts::Secrets(secrets));

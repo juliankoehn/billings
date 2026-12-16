@@ -1,6 +1,6 @@
 //! Tauri-Befehle für die Adressbuch-Anbindung. Übersetzen nur; Logik liegt in `billings-core`.
 
-use crate::secrets::{SecretStore, account_key};
+use crate::secrets::{SecretStore, keychain_account, server_url_for};
 use billings_carddav::source::{Opener, SOURCE_ID as CARDDAV};
 use billings_carddav::{CardDavSource, PasswordProvider};
 use billings_core::Core;
@@ -12,8 +12,7 @@ use billings_core::model::customer::Customer;
 use billings_core::services::contact::{
     ContactChange, CustomerExtras, CustomerMatch, FieldDecision, LinkInfo, SwitchReport,
 };
-use billings_core::services::contact_account::{CardDavProvider, ICLOUD_URL};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use uuid::Uuid;
@@ -42,13 +41,21 @@ struct Active {
 /// Die aktive Kontaktquelle dieses Rechners (oder keine). Austauschbar zur Laufzeit.
 pub struct ContactRegistry {
     active: RwLock<Option<Active>>,
+    /// Hält Wechsel der aktiven Quelle (Registry und Datenbank) hintereinander.
+    switching: Mutex<()>,
 }
 
 impl ContactRegistry {
     pub fn new() -> Self {
         Self {
             active: RwLock::new(None),
+            switching: Mutex::new(()),
         }
+    }
+
+    /// Sperre für Änderungen der aktiven Quelle, damit Registry und Datenbank übereinstimmen.
+    pub fn lock_switch(&self) -> MutexGuard<'_, ()> {
+        self.switching.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn active(&self) -> R<Arc<dyn ContactSource>> {
@@ -143,10 +150,7 @@ pub(crate) fn build_source_with(
         MAC_CONTACTS => Some((Arc::new(crate::contacts_mac::MacContacts), true)),
         CARDDAV => {
             let account = core.contact_accounts().get(CARDDAV).ok()??;
-            let server_url = match account.provider {
-                CardDavProvider::ICloud => ICLOUD_URL.to_string(),
-                CardDavProvider::Generic => account.server_url.clone(),
-            };
+            let server_url = server_url_for(account.provider, &account.server_url);
             let source = CardDavSource::new(
                 account.provider,
                 server_url.clone(),
@@ -157,7 +161,11 @@ pub(crate) fn build_source_with(
                     .unwrap_or_else(|| server_url.clone()),
                 Box::new(StoredPassword {
                     store: secrets,
-                    account: account_key(&account.username, &server_url),
+                    account: keychain_account(
+                        account.provider,
+                        &account.server_url,
+                        &account.username,
+                    ),
                 }),
                 opener,
             );
@@ -349,6 +357,7 @@ pub async fn contacts_switch_source(app: AppHandle, to: Option<String>) -> R<Swi
     blocking(app, move |app| {
         let core = app.state::<Core>();
         let reg = registry(app);
+        let _switching = reg.lock_switch();
         let Some(id) = to else {
             let report = core.contacts().switch_source(None)?;
             reg.set_active(None, false);

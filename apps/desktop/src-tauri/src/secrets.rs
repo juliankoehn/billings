@@ -1,5 +1,6 @@
 //! Passwörter im Schlüsselbund des Systems. Nur die Desktop-App kennt den Schlüsselbund.
 
+use billings_core::services::contact_account::{CardDavProvider, ICLOUD_URL};
 #[cfg(test)]
 use std::collections::HashMap;
 #[cfg(test)]
@@ -27,6 +28,19 @@ pub fn account_key(username: &str, server_url: &str) -> String {
         .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
         .unwrap_or_default();
     format!("{}@{host}", username.trim())
+}
+
+/// Server-Adresse eines Kontos: bei iCloud fest, sonst die eingegebene (getrimmt).
+pub fn server_url_for(provider: CardDavProvider, server_url: &str) -> String {
+    match provider {
+        CardDavProvider::ICloud => ICLOUD_URL.to_string(),
+        CardDavProvider::Generic => server_url.trim().to_string(),
+    }
+}
+
+/// Schlüsselbund-Konto eines CardDAV-Kontos – an allen Stellen gleich gebildet.
+pub fn keychain_account(provider: CardDavProvider, server_url: &str, username: &str) -> String {
+    account_key(username, &server_url_for(provider, server_url))
 }
 
 /// Schlüsselbund des Systems (macOS-Schlüsselbund, Windows-Anmeldeinformationen,
@@ -136,6 +150,34 @@ mod tests {
         assert_eq!(
             account_key(" max ", "https://DAV.Example.org:8443/remote.php/dav"),
             "max@dav.example.org"
+        );
+    }
+
+    #[test]
+    fn keychain_account_uses_fixed_icloud_host() {
+        assert_eq!(
+            keychain_account(
+                CardDavProvider::ICloud,
+                "https://evil.example/",
+                " max@icloud.com "
+            ),
+            "max@icloud.com@contacts.icloud.com"
+        );
+        assert_eq!(
+            keychain_account(CardDavProvider::ICloud, "", "max@icloud.com"),
+            "max@icloud.com@contacts.icloud.com"
+        );
+        assert_eq!(
+            keychain_account(
+                CardDavProvider::Generic,
+                " https://dav.example.org/x ",
+                "max"
+            ),
+            "max@dav.example.org"
+        );
+        assert_eq!(
+            server_url_for(CardDavProvider::Generic, " https://dav.example.org/x "),
+            "https://dav.example.org/x"
         );
     }
 

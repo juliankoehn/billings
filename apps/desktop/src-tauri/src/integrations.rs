@@ -2,14 +2,12 @@
 //! `billings-core` und `billings-carddav`.
 
 use crate::contacts::{ContactRegistry, DEFAULT_SOURCE, Secrets, blocking, build_source};
-use crate::secrets::account_key;
+use crate::secrets::{SecretStore, keychain_account, server_url_for};
 use billings_carddav::source::SOURCE_ID as CARDDAV;
 use billings_carddav::{CardDavError, Credentials, discover};
 use billings_core::Core;
 use billings_core::error::CoreError;
-use billings_core::services::contact_account::{
-    CardDavProvider, ContactAccount, ContactAccountInput, ICLOUD_URL,
-};
+use billings_core::services::contact_account::{ContactAccount, ContactAccountInput};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
@@ -64,12 +62,15 @@ pub(crate) fn test_error(e: CardDavError) -> CoreError {
     CoreError::Contacts(format!("{kind}:{e}"))
 }
 
-/// Startpunkt der Discovery: bei iCloud fest, sonst die eingegebene Adresse.
-fn start_url(input: &ContactAccountInput) -> String {
-    match input.provider {
-        CardDavProvider::ICloud => ICLOUD_URL.to_string(),
-        CardDavProvider::Generic => input.server_url.trim().to_string(),
-    }
+/// Schlüsselbund-Konto eines gespeicherten Kontos.
+fn account_of(a: &ContactAccount) -> String {
+    keychain_account(a.provider, &a.server_url, &a.username)
+}
+
+/// Ob ein Passwort gespeichert ist. Ein Lesefehler (gesperrter Schlüsselbund, abgebrochene
+/// Entsperrung) gilt als „keins“, damit der Reiter trotzdem lädt.
+fn has_password(store: &dyn SecretStore, account: Option<&ContactAccount>) -> bool {
+    account.is_some_and(|a| matches!(store.get(&account_of(a)), Ok(Some(_))))
 }
 
 /// Leeres Passwortfeld heißt „nicht übergeben“.
@@ -83,15 +84,7 @@ pub async fn integrations_contacts_get(app: AppHandle) -> R<ContactsIntegration>
         let core = app.state::<Core>();
         let carddav = core.contact_accounts().get(CARDDAV)?;
         // Einziger Lesezugriff auf den Schlüsselbund außerhalb echter Quellzugriffe.
-        let has_password = match &carddav {
-            Some(a) => app
-                .state::<Secrets>()
-                .0
-                .get(&account_key(&a.username, &a.server_url))
-                .map_err(CoreError::Contacts)?
-                .is_some(),
-            None => false,
-        };
+        let has_password = has_password(app.state::<Secrets>().0.as_ref(), carddav.as_ref());
         Ok(ContactsIntegration {
             active: core.contacts().active_source(DEFAULT_SOURCE)?,
             mac_available: cfg!(target_os = "macos"),
@@ -110,14 +103,18 @@ pub async fn integrations_carddav_test(
     password: Option<String>,
 ) -> R<Vec<AddressBookInfo>> {
     blocking(app, move |app| {
-        let start = start_url(&input);
+        let start = server_url_for(input.provider, &input.server_url);
         let username = input.username.trim().to_string();
         let password = match given(password) {
             Some(p) => p,
             None => app
                 .state::<Secrets>()
                 .0
-                .get(&account_key(&username, &start))
+                .get(&keychain_account(
+                    input.provider,
+                    &input.server_url,
+                    &username,
+                ))
                 .map_err(CoreError::Contacts)?
                 .ok_or_else(|| CoreError::invalid("password", "Passwort fehlt"))?,
         };
@@ -127,8 +124,9 @@ pub async fn integrations_carddav_test(
     .await
 }
 
-/// Speichert das Konto; das Passwort nur, wenn übergeben. Ist CardDAV aktiv, wird die Quelle
-/// neu gebaut, damit sie das neue Passwort liest.
+/// Speichert das Konto; das Passwort nur, wenn übergeben. Ist CardDAV aktiv und ein neues
+/// Passwort übergeben, wird die Quelle neu gebaut, damit sie es liest; sonst behält sie ihren
+/// Zustand (Passwort, Cache).
 #[tauri::command]
 pub async fn integrations_carddav_save(
     app: AppHandle,
@@ -138,14 +136,14 @@ pub async fn integrations_carddav_save(
     blocking(app, move |app| {
         let core = app.state::<Core>();
         let secrets = app.state::<Secrets>().0.clone();
+        let reg = app.state::<ContactRegistry>();
+        let _switching = reg.lock_switch();
         let accounts = core.contact_accounts();
         let existed = accounts.get(CARDDAV)?.is_some();
         let account = accounts.save(CARDDAV, input)?;
-        if let Some(password) = given(password)
-            && let Err(e) = secrets.set(
-                &account_key(&account.username, &account.server_url),
-                &password,
-            )
+        let password = given(password);
+        if let Some(password) = &password
+            && let Err(e) = secrets.set(&account_of(&account), password)
         {
             // Ohne Schlüsselbund nichts speichern.
             if !existed {
@@ -153,8 +151,8 @@ pub async fn integrations_carddav_save(
             }
             return Err(CoreError::Contacts(e));
         }
-        let reg = app.state::<ContactRegistry>();
-        if reg.get(CARDDAV).is_ok()
+        if password.is_some()
+            && reg.get(CARDDAV).is_ok()
             && let Some((source, can_open)) = build_source(&core, CARDDAV, secrets, app)
         {
             reg.set_active(Some(source), can_open);
@@ -170,16 +168,17 @@ pub async fn integrations_carddav_save(
 pub async fn integrations_carddav_remove(app: AppHandle) -> R<()> {
     blocking(app, |app| {
         let core = app.state::<Core>();
+        let reg = app.state::<ContactRegistry>();
+        let _switching = reg.lock_switch();
         let account = core.contact_accounts().get(CARDDAV)?;
         core.contact_accounts().remove(CARDDAV)?;
-        let reg = app.state::<ContactRegistry>();
         if reg.get(CARDDAV).is_ok() {
             reg.set_active(None, false);
         }
         if let Some(a) = account {
             app.state::<Secrets>()
                 .0
-                .delete(&account_key(&a.username, &a.server_url))
+                .delete(&account_of(&a))
                 .map_err(CoreError::Contacts)?;
         }
         Ok(())
@@ -205,6 +204,48 @@ mod tests {
             CoreError::Contacts(m) => m,
             other => panic!("falscher Fehler: {other:?}"),
         }
+    }
+
+    struct LockedStore;
+
+    impl SecretStore for LockedStore {
+        fn get(&self, _: &str) -> Result<Option<String>, String> {
+            Err("Schlüsselbund gesperrt".into())
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), String> {
+            Err("Schlüsselbund gesperrt".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("Schlüsselbund gesperrt".into())
+        }
+    }
+
+    fn icloud_account() -> ContactAccount {
+        ContactAccount {
+            source: "carddav".into(),
+            provider: billings_core::services::contact_account::CardDavProvider::ICloud,
+            server_url: billings_core::services::contact_account::ICLOUD_URL.into(),
+            username: "max@icloud.com".into(),
+            addressbook_url: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        }
+    }
+
+    #[test]
+    fn keychain_read_error_means_no_password() {
+        assert!(!has_password(&LockedStore, Some(&icloud_account())));
+    }
+
+    #[test]
+    fn has_password_reads_store_under_keychain_account() {
+        let store = crate::secrets::MemoryStore::default();
+        assert!(!has_password(&store, None));
+        assert!(!has_password(&store, Some(&icloud_account())));
+        store
+            .set("max@icloud.com@contacts.icloud.com", "geheim")
+            .unwrap();
+        assert!(has_password(&store, Some(&icloud_account())));
     }
 
     #[test]

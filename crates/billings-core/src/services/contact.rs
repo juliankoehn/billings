@@ -126,6 +126,34 @@ pub struct FieldDecision {
     pub take: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MatchReason {
+    Email,
+    NameAndPostalCode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CustomerMatch {
+    pub customer_id: Uuid,
+    pub customer_name: String,
+    pub customer_number: String,
+    pub reason: MatchReason,
+}
+
+const MAX_MATCHES: usize = 5;
+
+/// Vergleichsform: getrimmt, kleingeschrieben, Leerraumfolgen zu einem Leerzeichen.
+fn norm(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 struct LinkRow {
     customer_id: Uuid,
     external_id: String,
@@ -337,6 +365,84 @@ impl ContactService<'_> {
         self.store_link(&tx, customer_id, source.id(), external_id, &choice, &fields)?;
         tx.commit()?;
         load_customer(&conn, customer_id)
+    }
+
+    /// Wie `link`, ändert den Kunden aber nicht. Der Kunde bleibt Ausgangsstand, die Unterschiede
+    /// zum Kontakt meldet danach `check`.
+    pub fn link_keeping(
+        &self,
+        customer_id: Uuid,
+        source: &dyn ContactSource,
+        external_id: &str,
+        choice: LinkChoice,
+    ) -> Result<Customer> {
+        fetch(source, external_id)?;
+        let conn = self.core.conn();
+        let current = load_customer(&conn, customer_id)?;
+        self.ensure_free(&conn, source.id(), external_id, Some(customer_id))?;
+        let tx = conn.unchecked_transaction()?;
+        self.store_link(
+            &tx,
+            customer_id,
+            source.id(),
+            external_id,
+            &choice,
+            &fields_of(&current),
+        )?;
+        tx.commit()?;
+        load_customer(&conn, customer_id)
+    }
+
+    /// Unverknüpfte, nicht gelöschte Kunden, die zum Kontakt passen: erst E-Mail-Treffer, dann
+    /// Name mit Postleitzahl, höchstens fünf.
+    pub fn matches(&self, contact: &Contact, choice: LinkChoice) -> Result<Vec<CustomerMatch>> {
+        let fields = contact.fields(&choice);
+        let emails: Vec<String> = contact
+            .emails
+            .iter()
+            .map(|e| norm(&e.address))
+            .filter(|e| !e.is_empty())
+            .collect();
+        let plz = norm(&fields.postal_code);
+        let (name, name_of): (String, fn(&Customer) -> &str) = if fields.company_name.is_empty() {
+            (norm(&fields.contact_name), |c| &c.contact_name)
+        } else {
+            (norm(&fields.company_name), |c| &c.company_name)
+        };
+        let customers = self.core.customers().list(None)?;
+        let conn = self.core.conn();
+        let mut by_email = Vec::new();
+        let mut by_name = Vec::new();
+        for c in customers {
+            if is_linked(&conn, c.id, self.core.machine_id())? {
+                continue;
+            }
+            let email = norm(&c.email);
+            let reason = if !email.is_empty() && emails.contains(&email) {
+                MatchReason::Email
+            } else if !name.is_empty()
+                && !plz.is_empty()
+                && norm(name_of(&c)) == name
+                && norm(&c.postal_code) == plz
+            {
+                MatchReason::NameAndPostalCode
+            } else {
+                continue;
+            };
+            let m = CustomerMatch {
+                customer_id: c.id,
+                customer_name: c.display_name(),
+                customer_number: c.customer_number.clone(),
+                reason,
+            };
+            match reason {
+                MatchReason::Email => by_email.push(m),
+                MatchReason::NameAndPostalCode => by_name.push(m),
+            }
+        }
+        by_email.extend(by_name);
+        by_email.truncate(MAX_MATCHES);
+        Ok(by_email)
     }
 
     pub fn unlink(&self, customer_id: Uuid) -> Result<()> {

@@ -115,3 +115,27 @@ fn file_names() {
         "Auswertung 01.01.2026–31.12.2026.pdf"
     );
 }
+
+#[test]
+fn csv_neutralizes_formula_cells() {
+    let t = issuable_core();
+    issue(
+        &t,
+        vec![
+            line("- Rabatt", dec!(1), dec!(10), dec!(19)),
+            line("=SUM(A1)", dec!(1), dec!(10), dec!(19)),
+        ],
+    );
+    let csv = t.core.reports().csv(&nov()).unwrap();
+    assert!(csv.contains(";'- Rabatt;"), "{csv}");
+    assert!(csv.contains(";'=SUM(A1);"), "{csv}");
+    assert!(!csv.contains(";'1;"), "numbers stay untouched: {csv}");
+}
+
+#[test]
+fn csv_keeps_precise_unit_price() {
+    let t = issuable_core();
+    issue(&t, vec![line("Kleinteil", dec!(8), dec!(0.125), dec!(19))]);
+    let csv = t.core.reports().csv(&nov()).unwrap();
+    assert!(csv.contains(";8;HUR;0,125;1,00;"), "{csv}");
+}

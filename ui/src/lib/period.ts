@@ -37,3 +37,10 @@ export function periodLabel(kind: PeriodKind, from: string, to: string): string 
   if (kind === "quarter") return `Q${Math.floor((m - 1) / 3) + 1} ${y}`
   return `${de(from)} – ${de(to)}`
 }
+
+/** Prüft einen freien Zeitraum, bevor er abgefragt wird; `null`, wenn er gültig ist. */
+export function rangeProblem(from: string | null, to: string | null): string | null {
+  if (!from || !to) return "Zeitraum unvollständig"
+  if (from > to) return "Ende liegt vor dem Anfang"
+  return null
+}

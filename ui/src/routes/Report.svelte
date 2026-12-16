@@ -4,8 +4,8 @@
   interface Remembered {
     kind: PeriodKind
     anchor: string
-    from: string
-    to: string
+    from: string | null
+    to: string | null
     basis: "invoiceDate" | "paymentDate"
     articleIds: string[]
     customerIds: string[]
@@ -22,7 +22,7 @@
   import { Button } from "@ui-sdk/svelte/button"
   import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox"
   import { DateInput } from "@ui-sdk/svelte/date-input"
-  import { Field, FieldLabel } from "@ui-sdk/svelte/field"
+  import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
   import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectItemIndicator, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
@@ -38,7 +38,7 @@
   import type { ReportFilter } from "../lib/api/generated/ReportFilter"
   import type { ReportFormat } from "../lib/api/generated/ReportFormat"
   import { formatNumber, todayIso } from "../lib/format"
-  import { periodLabel, periodRange, shiftPeriod } from "../lib/period"
+  import { periodLabel, periodRange, rangeProblem, shiftPeriod } from "../lib/period"
   import { toast } from "../lib/toast"
 
   const api = useApi()
@@ -63,7 +63,8 @@
     ;[articles, customers, projects] = await Promise.all([api.articlesList(), api.customersList(), api.projectsList(undefined, true)])
   })
 
-  const range = $derived(s.kind === "custom" ? { from: s.from, to: s.to } : periodRange(s.kind, s.anchor))
+  const problem = $derived(s.kind === "custom" ? rangeProblem(s.from, s.to) : null)
+  const range = $derived(s.kind === "custom" ? { from: s.from ?? "", to: s.to ?? "" } : periodRange(s.kind, s.anchor))
   const filter = $derived<ReportFilter>({
     from: range.from, to: range.to, basis: s.basis,
     articleIds: [...s.articleIds], customerIds: [...s.customerIds], projectIds: [...s.projectIds],
@@ -73,9 +74,18 @@
   $effect(() => {
     const f = filter
     const mine = ++request
+    // Ohne gültigen Zeitraum keine Abfrage und keine alten Zahlen unter neuem Zeitraum.
+    if (problem) {
+      report = null
+      return
+    }
     api.reportsRun(f).then(
-      (r) => mine === request && (report = r),
-      (e) => toast(toApiError(e).message),
+      (r) => {
+        if (mine === request) report = r
+      },
+      (e) => {
+        if (mine === request) toast(toApiError(e).message)
+      },
     )
   })
 
@@ -98,6 +108,10 @@
   }
 
   async function save(format: ReportFormat) {
+    if (problem) {
+      toast(problem)
+      return
+    }
     try {
       const target = await api.reportsSaveAs(filter, format, { groupBy: s.groupBy, withBookings })
       if (target) toast("Gespeichert", { description: target })
@@ -142,7 +156,11 @@
     </Field>
     {#if s.kind === "custom"}
       <Field><FieldLabel>Von</FieldLabel><DateInput locale="de-DE" bind:value={s.from} /></Field>
-      <Field><FieldLabel>Bis</FieldLabel><DateInput locale="de-DE" bind:value={s.to} /></Field>
+      <Field invalid={problem ? true : undefined}>
+        <FieldLabel>Bis</FieldLabel>
+        <DateInput locale="de-DE" bind:value={s.to} />
+        {#if problem}<FieldError match>{problem}</FieldError>{/if}
+      </Field>
     {:else}
       <div class="stepper">
         <Button aria-label="Vorheriger Zeitraum" onclick={() => shift(-1)}><ChevronLeft size={16} aria-hidden="true" /></Button>

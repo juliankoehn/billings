@@ -2,7 +2,7 @@ use super::report::ReportService;
 use crate::error::Result;
 use crate::model::invoice::{InvoiceKind, InvoiceStatus};
 use crate::model::report::*;
-use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money};
+use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money, fmt_money_precise};
 use crate::pdf::report::{RenderReport, render};
 use crate::services::settings::load_settings;
 use chrono::Datelike;
@@ -56,6 +56,15 @@ fn field(s: &str) -> String {
     }
 }
 
+/// Textzellen, die Excel als Formel lesen würde, bekommen ein führendes Apostroph (OWASP CSV Injection).
+fn text(s: &str) -> String {
+    if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    }
+}
+
 impl ReportService<'_> {
     /// CSV für deutsches Excel: UTF-8 mit BOM, Semikolon, Dezimalkomma.
     pub fn csv(&self, filter: &ReportFilter) -> Result<String> {
@@ -69,15 +78,15 @@ impl ReportService<'_> {
                 b.invoice_number.clone(),
                 kind_label(b.invoice_kind).into(),
                 status_label(b.invoice_status).into(),
-                b.customer_name.clone(),
-                b.customer_number.clone(),
-                b.project_name.clone().unwrap_or_default(),
-                b.project_number.clone().unwrap_or_default(),
-                b.service.clone(),
-                b.title.clone(),
+                text(&b.customer_name),
+                text(&b.customer_number),
+                text(&b.project_name.clone().unwrap_or_default()),
+                text(&b.project_number.clone().unwrap_or_default()),
+                text(&b.service),
+                text(&b.title),
                 fmt_decimal(b.quantity),
                 b.unit_code.clone(),
-                fmt_money(b.unit_price),
+                fmt_money_precise(b.unit_price),
                 fmt_money(b.net),
                 fmt_decimal(b.tax_rate),
                 format!("{:?}", b.tax_category),

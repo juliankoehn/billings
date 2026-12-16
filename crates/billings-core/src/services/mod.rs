@@ -1,6 +1,7 @@
 pub mod article;
 pub mod confirmation;
 pub mod contact;
+pub mod contact_account;
 pub mod customer;
 pub mod design;
 pub mod installment;
@@ -110,6 +111,10 @@ impl Core {
 
     pub fn contacts(&self) -> contact::ContactService<'_> {
         contact::ContactService { core: self }
+    }
+
+    pub fn contact_accounts(&self) -> contact_account::ContactAccountService<'_> {
+        contact_account::ContactAccountService { core: self }
     }
 }
 

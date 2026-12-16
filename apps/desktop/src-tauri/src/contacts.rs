@@ -39,6 +39,7 @@ impl ContactRegistry {
                 id: s.id().to_string(),
                 name: s.name(),
                 availability: s.availability(),
+                can_open: true,
             })
             .collect()
     }

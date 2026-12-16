@@ -6,7 +6,7 @@ use crate::model::customer::{Customer, CustomerInput, EInvoiceFormat};
 use crate::model::{now, parse_ts, ts};
 use crate::tax::TaxMode;
 use chrono::{DateTime, Utc};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 use uuid::Uuid;
@@ -176,6 +176,40 @@ fn fetch(source: &dyn ContactSource, external_id: &str) -> Result<Contact> {
 }
 
 impl ContactService<'_> {
+    /// Gespeicherte Wahl dieser Maschine, sonst `default`. Eine gespeicherte Zeile ohne Wert
+    /// heißt „Keine“ und schlägt die Vorgabe.
+    pub fn active_source(&self, default: Option<&str>) -> Result<Option<String>> {
+        let stored: Option<Option<String>> = self
+            .core
+            .conn()
+            .query_row(
+                "SELECT active_source FROM contact_settings WHERE machine_id = ?1",
+                [self.core.machine_id().to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(match stored {
+            Some(choice) => choice,
+            None => default.map(str::to_string),
+        })
+    }
+
+    /// `None` wählt „Keine“. `carddav` setzt ein gespeichertes Konto voraus.
+    pub fn set_active_source(&self, source: Option<&str>) -> Result<()> {
+        if source == Some("carddav") && self.core.contact_accounts().get("carddav")?.is_none() {
+            return Err(CoreError::invalid(
+                "source",
+                "Zuerst ein CardDAV-Konto verbinden",
+            ));
+        }
+        self.core.conn().execute(
+            "INSERT INTO contact_settings (machine_id, active_source) VALUES (?1, ?2)
+             ON CONFLICT(machine_id) DO UPDATE SET active_source = excluded.active_source",
+            params![self.core.machine_id().to_string(), source],
+        )?;
+        Ok(())
+    }
+
     fn ensure_free(
         &self,
         conn: &Connection,

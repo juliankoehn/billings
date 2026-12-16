@@ -75,6 +75,8 @@ pub struct ContactSourceInfo {
     pub id: String,
     pub name: String,
     pub availability: Availability,
+    /// Ob „In Kontakte öffnen“ für diese Quelle möglich ist.
+    pub can_open: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

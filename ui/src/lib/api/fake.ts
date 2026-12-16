@@ -531,7 +531,7 @@ export function createFakeApi(
     },
     async contactsSources() {
       if (!seed.contacts) return []
-      return [{ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available" }]
+      return [{ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available", canOpen: true }]
     },
     async contactsRequestAccess() {
       return seed.contactsAvailability ?? "available"

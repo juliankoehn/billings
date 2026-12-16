@@ -125,6 +125,8 @@ export interface FakeSeed {
   contactsAvailability?: Availability
   /** Kontakte der CardDAV-Quelle (Quelle `carddav`). */
   carddavContacts?: Contact[]
+  /** Kontakte der Mac-Kontakte-App (Quelle `mac-contacts`). */
+  macContacts?: Contact[]
   macAvailable?: boolean
   /** Vorbelegte aktive Quelle; Standard: `fake-contacts`, wenn `contacts` gesetzt ist. */
   contactsActive?: string | null
@@ -136,6 +138,7 @@ export interface FakeSeed {
 const CONTACT_FIELDS: ContactField[] = ["companyName", "contactName", "street", "postalCode", "city", "country", "email"]
 export const FAKE_CONTACT_SOURCE = "fake-contacts"
 const CARDDAV = "carddav"
+const MAC = "mac-contacts"
 const APPLE_SUFFIX = ":ABPerson"
 const normText = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase()
 
@@ -181,6 +184,7 @@ export function createFakeApi(
   const stores: Record<string, Map<string, Contact>> = {
     [FAKE_CONTACT_SOURCE]: toMap(seed.contacts ?? []),
     [CARDDAV]: toMap(seed.carddavContacts ?? []),
+    [MAC]: toMap(seed.macContacts ?? []),
   }
   let active: string | null = seed.contactsActive !== undefined ? seed.contactsActive : seed.contacts ? FAKE_CONTACT_SOURCE : null
   // Kontakte der aktiven Quelle; ohne aktive Quelle leer.
@@ -553,6 +557,7 @@ export function createFakeApi(
     async contactsSources() {
       const out = []
       if (seed.contacts) out.push({ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available", canOpen: true })
+      if (seed.macContacts) out.push({ id: MAC, name: "Kontakte", availability: "available" as const, canOpen: true })
       if (account) out.push({ id: CARDDAV, name: "CardDAV", availability: "available" as const, canOpen: false })
       return out
     },

@@ -118,3 +118,12 @@ describe("fake contacts", () => {
     })
   })
 })
+
+describe("fake mac source", () => {
+  it("lists mac-contacts and can be switched to", async () => {
+    const api = createFakeApi({ macContacts: [contact("m-1", "Mac GmbH", "Kiel")], macAvailable: true, contactsActive: null })
+    expect((await api.contactsSources()).map((s) => s.id)).toEqual(["mac-contacts"])
+    await api.contactsSwitchSource("mac-contacts")
+    expect((await api.contactsSearch("mac-contacts", "mac"))).toHaveLength(1)
+  })
+})

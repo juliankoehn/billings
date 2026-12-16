@@ -16,6 +16,7 @@
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs"
   import { onMount } from "svelte"
   import DesignPanel from "../components/design/DesignPanel.svelte"
+  import ContactsIntegration from "../components/ContactsIntegration.svelte"
   import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
@@ -23,15 +24,22 @@
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
   import { formatNumberPreview } from "../lib/numbering"
+  import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
 
   const api = useApi()
   const errors = createErrors()
+  const router = useRouter()
   let settings = $state<Settings | null>(null)
   let nextNumber = $state<number | null>(1)
   let savedNext = 1
   let saving = $state(false)
-  let tab = $state<string | null>("company")
+  let tab = $state<string | null>(null)
+  tab = (router.route.name === "settings" && router.route.tab) || "company"
+  $effect(() => {
+    const r = router.route
+    if (r.name === "settings" && r.tab) tab = r.tab
+  })
   let version = $state<string | null>(null)
   let autoUpdate = $state(false)
 
@@ -46,7 +54,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault()
-    if (!settings) return
+    if (!settings || tab === "integrations") return
     saving = true
     errors.clear()
     try {
@@ -83,6 +91,7 @@
         <TabsTab value="numbers">Nummernkreise</TabsTab>
         <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
+        <TabsTab value="integrations">Integrationen</TabsTab>
         <TabsTab value="info">Info</TabsTab>
       </TabsList>
 
@@ -297,6 +306,10 @@
         <Button type="button" onclick={() => api.appOpenDataDir()}>Datenordner öffnen</Button>
       </TabsPanel>
 
+      <TabsPanel value="integrations">
+        <ContactsIntegration />
+      </TabsPanel>
+
       <TabsPanel value="info">
         <div class="about">
           <h2>Billings</h2>
@@ -310,7 +323,7 @@
       </TabsPanel>
     </Tabs>
 
-    {#if tab !== "payment" && tab !== "data" && tab !== "design" && tab !== "info"}
+    {#if tab !== "payment" && tab !== "data" && tab !== "integrations" && tab !== "design" && tab !== "info"}
       <div class="actions">
         <Button type="submit" data-variant="solid" disabled={saving}>Speichern</Button>
       </div>

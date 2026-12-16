@@ -11,7 +11,7 @@ export type Route =
   | { name: "offer"; id: string }
   | { name: "projects" }
   | { name: "project"; id: string }
-  | { name: "settings" }
+  | { name: "settings"; tab?: string }
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean)
@@ -28,7 +28,7 @@ export function parseHash(hash: string): Route {
     case "projects":
       return parts[1] ? { name: "project", id: parts[1] } : { name: "projects" }
     case "settings":
-      return { name: "settings" }
+      return parts[1] ? { name: "settings", tab: parts[1] } : { name: "settings" }
     default:
       return { name: "invoices" }
   }

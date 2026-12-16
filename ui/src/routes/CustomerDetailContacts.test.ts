@@ -52,3 +52,15 @@ test("unlink unlocks the fields after confirming", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Kunde bearbeiten" })
   expect(await within(dialog).findByRole("textbox", { name: "Ort" })).toBeEnabled()
 })
+
+test("open_button_hidden_when_cannot_open", async () => {
+  const api = createFakeApi({ contacts: [contact] })
+  const c = await api.contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0 }, extras)
+  const sources = await api.contactsSources()
+  api.contactsSources = async () => sources.map((s) => ({ ...s, canOpen: false }))
+  window.location.hash = `#/customers/${c.id}`
+  render(App, { props: { api } })
+  expect(await screen.findByText("Mit Adressbuch verknüpft")).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Im Adressbuch bearbeiten" })).not.toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "Verknüpfung lösen" })).toBeInTheDocument()
+})

@@ -4,6 +4,7 @@
   import { untrack } from "svelte"
   import ContactChangesDialog from "../components/ContactChangesDialog.svelte"
   import ContactPickerDialog from "../components/ContactPickerDialog.svelte"
+  import ContactsLoginExpired from "../components/ContactsLoginExpired.svelte"
   import CustomerDialog from "../components/CustomerDialog.svelte"
   import { useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
@@ -35,6 +36,12 @@
     } catch {
       // Ein defektes Adressbuch darf die Kundenliste nicht blockieren.
       changes = []
+      // Abgelaufene Anmeldung: die Quelle meldet sich danach als „denied“.
+      try {
+        source = await contactSource(api)
+      } catch {
+        // Der Hinweis ist nur eine Zugabe.
+      }
     }
     if (!changes.length) changesOpen = false
   }
@@ -68,6 +75,17 @@
     <Button data-variant="solid" onclick={() => (dialogOpen = true)}>Neuer Kunde</Button>
   </div>
 </header>
+
+{#if source?.id === "carddav" && source.availability === "denied"}
+  <ContactsLoginExpired
+    {source}
+    onretry={(availability) => {
+      if (!source) return
+      source = { ...source, availability }
+      checkContacts()
+    }}
+  />
+{/if}
 
 {#if changes.length}
   <p class="notice" role="status">
@@ -103,7 +121,12 @@
 
 <CustomerDialog bind:open={dialogOpen} id={null} onsaved={() => version++} />
 {#if source}
-  <ContactPickerDialog bind:open={pickerOpen} {source} ondone={() => { version++; checkContacts() }} />
+  <ContactPickerDialog bind:open={pickerOpen} {source} ondone={async (c, linkedExisting) => {
+      version++
+      await checkContacts()
+      // Verknüpft ohne Überschreiben: Abweichungen gleich feldweise entscheiden lassen.
+      if (linkedExisting && changes.some((x) => x.customerId === c.id)) changesOpen = true
+    }} />
   <ContactChangesDialog bind:open={changesOpen} source={source.id} {changes} onresolved={() => { version++; checkContacts() }} ondismiss={(id) => (changes = changes.filter((c) => c.customerId !== id))} />
 {/if}
 

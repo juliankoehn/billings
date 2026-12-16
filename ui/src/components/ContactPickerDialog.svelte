@@ -8,16 +8,19 @@
   import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
   import type { ContactSummary } from "../lib/api/generated/ContactSummary"
   import type { Customer } from "../lib/api/generated/Customer"
+  import type { CustomerMatch } from "../lib/api/generated/CustomerMatch"
   import type { CustomerExtras } from "../lib/api/generated/CustomerExtras"
   import type { TaxMode } from "../lib/api/generated/TaxMode"
   import { taxModeLabels } from "../lib/countries"
+  import ContactsLoginExpired from "./ContactsLoginExpired.svelte"
 
   interface Props {
     open: boolean
     source: ContactSourceInfo
     /** Gesetzt: bestehenden Kunden verknüpfen. Sonst: neuen Kunden anlegen. */
     customerId?: string | null
-    ondone: (customer: Customer) => void
+    /** `linkedExisting`: der Kontakt wurde mit einem vorhandenen Kunden verknüpft, ohne dessen Felder zu ändern. */
+    ondone: (customer: Customer, linkedExisting?: boolean) => void
   }
 
   let { open = $bindable(), source, customerId = null, ondone }: Props = $props()
@@ -33,6 +36,8 @@
   let picked = $state<Contact | null>(null)
   let addressIndex = $state(0)
   let emailIndex = $state(0)
+  let duplicates = $state<CustomerMatch[] | null>(null)
+  let duplicateChoice = $state("new")
   let error = $state("")
   let busy = $state(false)
 
@@ -41,6 +46,7 @@
     availability = source.availability
     query = ""
     picked = null
+    duplicates = null
     error = ""
     extras = freshExtras()
   })
@@ -68,10 +74,41 @@
       const work = (labels: string[]) => Math.max(0, labels.indexOf("work"))
       addressIndex = work(c.addresses.map((a) => a.label))
       emailIndex = work(c.emails.map((e) => e.label))
+      if (!customerId) {
+        const found = await api.contactsMatches(s.reference.externalId, { addressIndex, emailIndex })
+        duplicates = found.length ? found : null
+        duplicateChoice = found[0]?.customerId ?? "new"
+      }
       picked = c
     } catch (e) {
       error = toApiError(e).message
     }
+  }
+
+  const reasonLabels = { email: "gleiche E-Mail", nameAndPostalCode: "gleicher Name und PLZ" } as const
+
+  async function continueDuplicates() {
+    if (!picked) return
+    if (duplicateChoice === "new") {
+      duplicates = null
+      return
+    }
+    busy = true
+    error = ""
+    try {
+      const customer = await api.contactsLinkKeeping(duplicateChoice, picked.reference.externalId, { addressIndex, emailIndex })
+      open = false
+      ondone(customer, true)
+    } catch (e) {
+      error = toApiError(e).message
+    } finally {
+      busy = false
+    }
+  }
+
+  function back() {
+    picked = null
+    duplicates = null
   }
 
   async function submit() {
@@ -103,8 +140,23 @@
     {#if availability === "needsPermission"}
       <p>Billings braucht Ihre Erlaubnis, Kontakte zu lesen.</p>
       <Button data-variant="solid" onclick={allow}>Zugriff erlauben</Button>
+    {:else if availability === "denied" && source.id === "carddav"}
+      <ContactsLoginExpired {source} onretry={(a) => (availability = a)} onnavigate={() => (open = false)} />
     {:else if availability === "denied"}
       <p>Zugriff auf Kontakte ist nicht erlaubt. Bitte in den Systemeinstellungen unter „Datenschutz &amp; Sicherheit › Kontakte“ erlauben.</p>
+    {:else if picked && duplicates}
+      <fieldset>
+        <legend>Diesen Kontakt gibt es vielleicht schon:</legend>
+        {#each duplicates as m (m.customerId)}
+          <label><input type="radio" name="duplicate" checked={duplicateChoice === m.customerId} onchange={() => (duplicateChoice = m.customerId)} />{m.customerName} · {m.customerNumber} · {reasonLabels[m.reason]}</label>
+        {/each}
+        <label><input type="radio" name="duplicate" checked={duplicateChoice === "new"} onchange={() => (duplicateChoice = "new")} />Neu anlegen</label>
+      </fieldset>
+      {#if error}<p role="alert">{error}</p>{/if}
+      <div class="dialog-actions">
+        <Button type="button" onclick={back}>Zurück</Button>
+        <Button type="button" data-variant="solid" disabled={busy} onclick={continueDuplicates}>Weiter</Button>
+      </div>
     {:else if picked}
       <p><strong>{picked.organization || `${picked.givenName} ${picked.familyName}`}</strong></p>
       {#if picked.addresses.length > 1}
@@ -140,7 +192,7 @@
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}
       <div class="dialog-actions">
-        <Button type="button" onclick={() => (picked = null)}>Zurück</Button>
+        <Button type="button" onclick={back}>Zurück</Button>
         <Button type="button" data-variant="solid" disabled={busy} onclick={submit}>{customerId ? "Verknüpfen" : "Kunden anlegen"}</Button>
       </div>
     {:else}

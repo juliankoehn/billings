@@ -1,0 +1,10 @@
+BEGIN:VCARD
+VERSION:3.0
+N:Beispiel;Erika;;;
+FN:Erika Beispiel
+item1.ADR;type=HOME:;;Weg 2;Wien;;1010;Österreich
+item1.X-ABADR:at
+item2.ADR;type=OTHER:;;Büroweg 3;Wien;;1020;Austria
+item2.X-ABLabel:Büro
+UID:LBL-1
+END:VCARD

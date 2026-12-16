@@ -1,4 +1,10 @@
 import { getContext, setContext } from "svelte"
+import type { AddressBookInfo } from "./generated/AddressBookInfo"
+import type { ContactAccount } from "./generated/ContactAccount"
+import type { ContactAccountInput } from "./generated/ContactAccountInput"
+import type { ContactsIntegration } from "./generated/ContactsIntegration"
+import type { CustomerMatch } from "./generated/CustomerMatch"
+import type { SwitchReport } from "./generated/SwitchReport"
 import type { Article } from "./generated/Article"
 import type { ArticleInput } from "./generated/ArticleInput"
 import type { Availability } from "./generated/Availability"
@@ -73,6 +79,14 @@ export interface BillingsApi {
   contactsCheck(source: string): Promise<ContactChange[]>
   contactsResolve(customerId: string, source: string, decisions: FieldDecision[]): Promise<Customer>
   contactsOpen(source: string, externalId: string): Promise<void>
+  integrationsContactsGet(): Promise<ContactsIntegration>
+  integrationsCarddavTest(input: ContactAccountInput, password: string | null): Promise<AddressBookInfo[]>
+  integrationsCarddavSave(input: ContactAccountInput, password: string | null): Promise<ContactAccount>
+  integrationsCarddavRemove(): Promise<void>
+  integrationsOpenAppleAccount(): Promise<void>
+  contactsSwitchSource(to: string | null): Promise<SwitchReport>
+  contactsMatches(externalId: string, choice: LinkChoice): Promise<CustomerMatch[]>
+  contactsLinkKeeping(customerId: string, externalId: string, choice: LinkChoice): Promise<Customer>
   invoicesList(status?: InvoiceStatus): Promise<InvoiceSummary[]>
   invoicesGet(id: string): Promise<Invoice>
   invoicesCreateDraft(customerId: string): Promise<Invoice>

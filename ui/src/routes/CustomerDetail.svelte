@@ -115,7 +115,7 @@
     <div class="actions">
       <Button onclick={() => (editOpen = true)}>Bearbeiten</Button>
       {#if link}
-        <Button onclick={openInAddressBook}>Im Adressbuch bearbeiten</Button>
+        {#if source?.canOpen}<Button onclick={openInAddressBook}>Im Adressbuch bearbeiten</Button>{/if}
         <AlertDialog container={document.body} onOpenChange={(open, details) => { if (!open) unlink(details.returnValue) }}>
           <AlertDialogTrigger class="quiet-button">Verknüpfung lösen</AlertDialogTrigger>
           <AlertDialogBackdrop />

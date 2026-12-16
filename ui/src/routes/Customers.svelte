@@ -35,6 +35,12 @@
     } catch {
       // Ein defektes Adressbuch darf die Kundenliste nicht blockieren.
       changes = []
+      // Abgelaufene Anmeldung: die Quelle meldet sich danach als „denied“.
+      try {
+        source = await contactSource(api)
+      } catch {
+        // Der Hinweis ist nur eine Zugabe.
+      }
     }
     if (!changes.length) changesOpen = false
   }
@@ -68,6 +74,10 @@
     <Button data-variant="solid" onclick={() => (dialogOpen = true)}>Neuer Kunde</Button>
   </div>
 </header>
+
+{#if source?.id === "carddav" && source.availability === "denied"}
+  <p class="notice" role="status">iCloud-Anmeldung abgelaufen – <a href="#/settings/integrations">in den Einstellungen erneuern</a></p>
+{/if}
 
 {#if changes.length}
   <p class="notice" role="status">
@@ -103,7 +113,12 @@
 
 <CustomerDialog bind:open={dialogOpen} id={null} onsaved={() => version++} />
 {#if source}
-  <ContactPickerDialog bind:open={pickerOpen} {source} ondone={() => { version++; checkContacts() }} />
+  <ContactPickerDialog bind:open={pickerOpen} {source} ondone={async (c, linkedExisting) => {
+      version++
+      await checkContacts()
+      // Verknüpft ohne Überschreiben: Abweichungen gleich feldweise entscheiden lassen.
+      if (linkedExisting && changes.some((x) => x.customerId === c.id)) changesOpen = true
+    }} />
   <ContactChangesDialog bind:open={changesOpen} source={source.id} {changes} onresolved={() => { version++; checkContacts() }} ondismiss={(id) => (changes = changes.filter((c) => c.customerId !== id))} />
 {/if}
 

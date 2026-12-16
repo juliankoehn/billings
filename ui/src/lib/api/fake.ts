@@ -203,6 +203,7 @@ export function createFakeApi(
     if (!input.street.trim()) issues.push({ field: "street", message: "Straße fehlt" })
     if (!input.postalCode.trim()) issues.push({ field: "postalCode", message: "PLZ fehlt" })
     if (!input.city.trim()) issues.push({ field: "city", message: "Ort fehlt" })
+    if (!input.country.trim()) issues.push({ field: "country", message: "Land fehlt" })
     if (input.taxMode === "euReverseCharge" && !input.vatId.trim())
       issues.push({ field: "vatId", message: "USt-IdNr. ist bei Reverse Charge Pflicht" })
     if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
@@ -741,6 +742,7 @@ export function createFakeApi(
       return [...byEmail, ...byName].slice(0, 5)
     },
     async contactsLinkKeeping(customerId, externalId, choice) {
+      track("contactsLinkKeeping", [customerId, externalId, choice])
       const c = contactStore.get(externalId)
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
       const customer = customers.get(customerId)

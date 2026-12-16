@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
+import { ApiError } from "../lib/api/client"
 import type { Contact } from "../lib/api/generated/Contact"
 
 const contact = (id: string, org: string, city: string, extraAddress = false): Contact => ({
@@ -142,4 +143,76 @@ test("a failing check does not break the customer list", async () => {
   start("#/customers", api)
   expect(await screen.findByRole("table", { name: "Kunden" })).toBeInTheDocument()
   expect(screen.queryByText(/Ich habe neue Kontaktdaten/)).not.toBeInTheDocument()
+})
+
+async function openPicker(api: ReturnType<typeof createFakeApi>, name: RegExp) {
+  start("#/customers", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Aus Adressbuch übernehmen" }))
+  const dialog = await screen.findByRole("dialog", { name: "Kontakt aus Adressbuch" })
+  await user.click(await within(dialog).findByRole("button", { name }))
+  return { user, dialog }
+}
+
+test("picker_offers_existing_customer", async () => {
+  const api = createFakeApi({
+    contacts: [contact("c-1", "Beispiel GmbH", "Hamburg")],
+    customers: [{ companyName: "Beispiel GmbH", customerNumber: "K-0012", email: "BÜRO@example.org", city: "Kiel" }],
+  })
+  const { user, dialog } = await openPicker(api, /Beispiel GmbH/)
+  expect(await within(dialog).findByText("Diesen Kontakt gibt es vielleicht schon:")).toBeInTheDocument()
+  const existing = within(dialog).getByRole("radio", { name: "Beispiel GmbH · K-0012 · gleiche E-Mail" })
+  expect(existing).toBeChecked()
+  expect(within(dialog).getByRole("radio", { name: "Neu anlegen" })).not.toBeChecked()
+  await user.click(within(dialog).getByRole("button", { name: "Weiter" }))
+  await vi.waitFor(() => expect(api.calls.contactsLinkKeeping[0][1]).toBe("c-1"))
+  expect(api.calls.contactsCreateCustomer).toBeUndefined()
+  const notice = await screen.findByText("Ich habe neue Kontaktdaten gefunden (1)")
+  expect(notice).toBeInTheDocument()
+  const changes = await screen.findByRole("dialog", { name: "Neue Kontaktdaten" })
+  expect(within(changes).getByText(/Hamburg/)).toBeInTheDocument()
+})
+
+test("picker_new_choice_goes_to_form", async () => {
+  const api = createFakeApi({
+    contacts: [contact("c-1", "Beispiel GmbH", "Kiel")],
+    customers: [{ companyName: "Beispiel GmbH", customerNumber: "K-0012", email: "büro@example.org" }],
+  })
+  const { user, dialog } = await openPicker(api, /Beispiel GmbH/)
+  await user.click(await within(dialog).findByRole("radio", { name: "Neu anlegen" }))
+  await user.click(within(dialog).getByRole("button", { name: "Weiter" }))
+  await user.click(await within(dialog).findByRole("button", { name: "Kunden anlegen" }))
+  await vi.waitFor(() => expect(api.calls.contactsCreateCustomer[0][0]).toBe("c-1"))
+  expect(api.calls.contactsLinkKeeping).toBeUndefined()
+})
+
+test("picker_without_matches_goes_to_form", async () => {
+  const api = createFakeApi({ contacts: [contact("c-1", "Beispiel GmbH", "Kiel")], customers: [{ companyName: "Andere AG" }] })
+  const { dialog } = await openPicker(api, /Beispiel GmbH/)
+  expect(await within(dialog).findByRole("button", { name: "Kunden anlegen" })).toBeInTheDocument()
+  expect(within(dialog).queryByText("Diesen Kontakt gibt es vielleicht schon:")).not.toBeInTheDocument()
+})
+
+test("picker_shows_validation_for_contact_without_country", async () => {
+  const noCountry = contact("c-1", "Beispiel GmbH", "Kiel")
+  noCountry.addresses[0].country = ""
+  const { user, dialog } = await openPicker(createFakeApi({ contacts: [noCountry] }), /Beispiel GmbH/)
+  await user.click(await within(dialog).findByRole("button", { name: "Kunden anlegen" }))
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Land fehlt")
+  expect(screen.getByRole("dialog", { name: "Kontakt aus Adressbuch" })).toBeInTheDocument()
+})
+
+test("expired_login_hint_links_to_settings", async () => {
+  const api = createFakeApi({ contacts: [contact("c-1", "Beispiel GmbH", "Kiel")] })
+  const available = await api.contactsSources()
+  let denied = false
+  api.contactsSources = async () => available.map((s) => ({ ...s, id: "carddav", availability: denied ? ("denied" as const) : s.availability }))
+  api.contactsCheck = async () => {
+    denied = true
+    throw new ApiError({ code: "contacts", message: "denied:Anmeldung abgelaufen", issues: [] })
+  }
+  start("#/customers", api)
+  const link = await screen.findByRole("link", { name: "in den Einstellungen erneuern" })
+  expect(link).toHaveAttribute("href", "#/settings/integrations")
+  expect(link.closest("p")).toHaveTextContent("iCloud-Anmeldung abgelaufen – in den Einstellungen erneuern")
 })

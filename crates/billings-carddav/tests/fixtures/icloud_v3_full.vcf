@@ -1,0 +1,14 @@
+BEGIN:VCARD
+VERSION:3.0
+PRODID:-//Apple Inc.//iOS 17//EN
+N:Mustermann;Max;;;
+FN:Max Mustermann
+ORG:Max GmbH;Vertrieb
+item1.EMAIL;type=INTERNET;type=HOME:privat@example.org
+EMAIL;type=INTERNET;type=WORK;type=pref:info@max.example
+item2.ADR;type=WORK;type=pref:;;Hauptstr. 1\, Haus B;Köln;;50667;Deutschland
+item2.X-ABADR:de
+NOTE:Ein sehr langer Hinweis, der
+  gefaltet wurde
+UID:ABC-123
+END:VCARD

@@ -1,0 +1,10 @@
+[package]
+name = "billings-carddav"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+billings-core.workspace = true
+calcard = "0.3"
+thiserror.workspace = true

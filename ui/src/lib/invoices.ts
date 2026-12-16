@@ -28,10 +28,6 @@ export function overview(invoices: InvoiceSummary[], today: string) {
       const paid = invoices.filter((i) => i.status === "paid" && i.paidOn?.startsWith(prefix))
       return { count: paid.length, total: sumAmounts(paid.map((i) => i.grossTotal)) }
     },
-    billedIn: (prefix: string) => {
-      const billed = invoices.filter((i) => i.status !== "draft" && i.status !== "cancelled" && isClaim(i.kind) && i.invoiceDate.startsWith(prefix))
-      return { count: billed.length, total: sumAmounts(billed.map((i) => i.grossTotal)) }
-    },
   }
 }
 

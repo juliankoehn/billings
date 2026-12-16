@@ -117,3 +117,14 @@ fn export_writes_each_format() {
         assert!(bytes.starts_with(check), "{format:?}");
     }
 }
+
+#[test]
+#[ignore]
+fn write_report_sample() {
+    let t = issuable_core();
+    seed(&t);
+    let pdf = t.core.reports().pdf(&nov(), &opts(true)).unwrap();
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/report");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("auswertung.pdf"), pdf).unwrap();
+}

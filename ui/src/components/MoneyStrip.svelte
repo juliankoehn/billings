@@ -19,7 +19,7 @@
 
 <section class="strip" aria-label={label} style={`--cols: ${cells.length}`}>
   {#each cells as cell, i (cell.label)}
-    <div class="cell" data-lead={i === 0 ? "" : undefined} data-alert={cell.alert ? "" : undefined}>
+    <div class="cell" role="group" aria-label={cell.label} data-lead={i === 0 ? "" : undefined} data-alert={cell.alert ? "" : undefined}>
       <div class="label-caps">{cell.label}</div>
       <div class="amount">{cell.money === false ? cell.value : formatMoney(cell.value)}</div>
       <div class="hint">{cell.hint}</div>

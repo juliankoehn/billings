@@ -53,11 +53,15 @@ pub(crate) struct Policy {
     /// Nur über das Feature `test-util` erreichbar: `http://` zu 127.0.0.1/localhost
     /// für den Mock-Server. Produktion lehnt jedes `http://` ab.
     pub allow_loopback_http: bool,
+    /// Konfigurierter Anbieter iCloud: Zugangsdaten dürfen auch an `*.icloud.com`.
+    pub icloud: bool,
 }
 
 pub(crate) struct Parsed {
     pub scheme: String,
     pub host: String,
+    /// Ausdrücklicher Port oder der Standard des Schemas (443/80).
+    pub port: u16,
     pub authority: String,
     pub path: String,
 }
@@ -66,11 +70,15 @@ pub(crate) fn parse_url(url: &str) -> Option<Parsed> {
     let uri: Uri = url.parse().ok()?;
     let scheme = uri.scheme_str()?.to_ascii_lowercase();
     let host = uri.host()?.trim_end_matches('.').to_ascii_lowercase();
+    let port = uri
+        .port_u16()
+        .unwrap_or(if scheme == "http" { 80 } else { 443 });
     let authority = uri.authority()?.as_str().to_string();
     let path = uri.path().to_string();
     Some(Parsed {
         scheme,
         host,
+        port,
         authority,
         path,
     })
@@ -79,7 +87,8 @@ pub(crate) fn parse_url(url: &str) -> Option<Parsed> {
 /// Löst eine href oder `Location` gegen die Adresse auf, von der sie kam.
 pub(crate) fn resolve(base: &str, href: &str) -> String {
     let href = href.trim();
-    if href.contains("://") {
+    let lower = href.get(..8).unwrap_or(href).to_ascii_lowercase();
+    if lower.starts_with("http:") || lower.starts_with("https:") {
         return href.to_string();
     }
     let Some(b) = parse_url(base) else {
@@ -109,11 +118,15 @@ fn is_loopback(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "[::1]" | "::1")
 }
 
-/// Zugangsdaten gehen nur an denselben Host, seine Unterdomänen oder – bei
-/// iCloud – an andere `*.icloud.com`-Hosts (`pNN-contacts.icloud.com`).
-pub(crate) fn same_provider(origin: &str, host: &str) -> bool {
-    let icloud = |h: &str| h == "icloud.com" || h.ends_with(".icloud.com");
-    origin == host || host.ends_with(&format!(".{origin}")) || (icloud(origin) && icloud(host))
+pub(crate) fn is_icloud_host(host: &str) -> bool {
+    host == "icloud.com" || host.ends_with(".icloud.com")
+}
+
+/// Zugangsdaten gehen nur an genau denselben Host und Port wie die erste Adresse,
+/// beim konfigurierten Anbieter iCloud außerdem an `icloud.com`/`*.icloud.com`
+/// (`pNN-contacts.icloud.com`). Keine sonstigen Unterdomänen.
+pub(crate) fn same_provider(origin: (&str, u16), target: (&str, u16), icloud: bool) -> bool {
+    origin == target || (icloud && is_icloud_host(target.0))
 }
 
 pub(crate) struct Response {
@@ -148,8 +161,8 @@ pub(crate) struct Client {
     agent: ureq::Agent,
     auth: String,
     policy: Policy,
-    /// Host der ersten Adresse; nur dorthin (bzw. zum selben Anbieter) gehen Zugangsdaten.
-    origin_host: String,
+    /// Host und Port der ersten Adresse; nur dorthin (bzw. zum selben Anbieter) gehen Zugangsdaten.
+    origin: (String, u16),
 }
 
 impl Client {
@@ -172,7 +185,7 @@ impl Client {
                 base64::engine::general_purpose::STANDARD.encode(raw.as_bytes())
             ),
             policy,
-            origin_host: start.host,
+            origin: (start.host, start.port),
         };
         client.check(start_url)?;
         Ok(client)
@@ -185,7 +198,16 @@ impl Client {
         if !secure {
             return Err(CardDavError::InsecureUrl);
         }
-        if !same_provider(&self.origin_host, &p.host) {
+        // Nur Tests: der Mock läuft auf mehreren Loopback-Ports.
+        let test_loopback =
+            self.policy.allow_loopback_http && is_loopback(&self.origin.0) && is_loopback(&p.host);
+        if !test_loopback
+            && !same_provider(
+                (&self.origin.0, self.origin.1),
+                (&p.host, p.port),
+                self.policy.icloud,
+            )
+        {
             return Err(CardDavError::NotCardDav);
         }
         Ok(())
@@ -276,15 +298,69 @@ mod tests {
 
     #[test]
     fn provider_rules() {
+        // Generic: nur exakt derselbe Host und Port.
         assert!(same_provider(
-            "contacts.icloud.com",
-            "p42-contacts.icloud.com"
+            ("dav.example.com", 443),
+            ("dav.example.com", 443),
+            false
         ));
-        assert!(same_provider("fastmail.com", "carddav.fastmail.com"));
-        assert!(same_provider("dav.example.com", "dav.example.com"));
-        assert!(!same_provider("contacts.icloud.com", "evil.example.com"));
-        assert!(!same_provider("dav.example.com", "example.com"));
-        assert!(!same_provider("example.com", "notexample.com"));
+        assert!(!same_provider(
+            ("dav.example.com", 443),
+            ("dav.example.com", 8443),
+            false
+        ));
+        assert!(!same_provider(
+            ("fastmail.com", 443),
+            ("carddav.fastmail.com", 443),
+            false
+        ));
+        assert!(!same_provider(
+            ("dav.example.com", 443),
+            ("example.com", 443),
+            false
+        ));
+        assert!(!same_provider(
+            ("contacts.icloud.com", 443),
+            ("p42-contacts.icloud.com", 443),
+            false
+        ));
+        // iCloud: icloud.com und *.icloud.com.
+        assert!(same_provider(
+            ("contacts.icloud.com", 443),
+            ("p42-contacts.icloud.com", 443),
+            true
+        ));
+        assert!(same_provider(
+            ("contacts.icloud.com", 443),
+            ("icloud.com", 443),
+            true
+        ));
+        assert!(!same_provider(
+            ("contacts.icloud.com", 443),
+            ("evil.example.com", 443),
+            true
+        ));
+        assert!(!same_provider(
+            ("contacts.icloud.com", 443),
+            ("icloud.com.evil.example", 443),
+            true
+        ));
+        assert!(!same_provider(
+            ("contacts.icloud.com", 443),
+            ("evilicloud.com", 443),
+            true
+        ));
+    }
+
+    #[test]
+    fn scheme_only_marks_absolute_hrefs() {
+        let base = "https://dav.example.com/book/";
+        assert_eq!(
+            resolve(base, "/x?r=https://evil"),
+            "https://dav.example.com/x?r=https://evil"
+        );
+        assert_eq!(href_path(base, "/x?r=https://evil"), "/x");
+        assert_eq!(resolve(base, "HTTPS://Other/y"), "HTTPS://Other/y");
     }
 
     #[test]
@@ -299,6 +375,7 @@ mod tests {
         ));
         let test = Policy {
             allow_loopback_http: true,
+            ..Policy::default()
         };
         assert!(Client::new("http://127.0.0.1:1/", &creds, test).is_ok());
         assert!(matches!(
@@ -313,10 +390,24 @@ mod tests {
             username: "u".into(),
             password: "p".into(),
         };
-        let c = Client::new("https://contacts.icloud.com/", &creds, Policy::default()).unwrap();
+        let icloud = Policy {
+            icloud: true,
+            ..Policy::default()
+        };
+        let c = Client::new("https://contacts.icloud.com/", &creds, icloud).unwrap();
         assert!(c.check("https://p42-contacts.icloud.com/x").is_ok());
         assert_eq!(
             c.check("https://evil.example.com/"),
+            Err(CardDavError::NotCardDav)
+        );
+        let g = Client::new("https://dav.example.com/", &creds, Policy::default()).unwrap();
+        assert!(g.check("https://dav.example.com:443/a").is_ok());
+        assert_eq!(
+            g.check("https://cloud.dav.example.com/"),
+            Err(CardDavError::NotCardDav)
+        );
+        assert_eq!(
+            g.check("https://dav.example.com:8443/"),
             Err(CardDavError::NotCardDav)
         );
     }

@@ -6,7 +6,7 @@ use crate::vcard::map_vcard;
 use crate::xml;
 use billings_core::contact::{Availability, Contact, ContactError, ContactSource, ContactSummary};
 use billings_core::services::contact_account::CardDavProvider;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -81,7 +81,10 @@ impl CardDavSource {
             denied: AtomicBool::new(false),
             cache: Mutex::new(None),
             clock: Arc::new(Instant::now),
-            policy: Policy::default(),
+            policy: Policy {
+                icloud: provider == CardDavProvider::ICloud,
+                ..Policy::default()
+            },
         }
     }
 
@@ -190,15 +193,25 @@ impl CardDavSource {
         for batch in to_fetch.chunks(MULTIGET_BATCH) {
             let body = xml::multiget(batch.iter().map(String::as_str));
             let res = client.report(&self.addressbook_url, &body)?;
+            let mut pending: HashSet<&str> = batch.iter().map(String::as_str).collect();
             for r in res.multistatus()? {
-                if r.status.is_some_and(|s| !(200..300).contains(&s)) {
-                    continue;
+                let path = href_path(&res.url, &r.href);
+                pending.remove(path.as_str());
+                // Nur ein ausdrückliches 404 heißt „gelöscht“; alles andere ist „konnte nicht laden“.
+                if let Some(s) = r.status.filter(|s| !(200..300).contains(s)) {
+                    if s == 404 {
+                        continue;
+                    }
+                    return Err(CardDavError::Network(format!("HTTP {s} für eine Karte")));
                 }
                 let Some(data) = r.props.address_data else {
-                    // Zwischen PROPFIND und multiget gelöscht (404): überspringen.
-                    continue;
+                    if r.failed_propstats.contains(&404) {
+                        continue;
+                    }
+                    return Err(CardDavError::Network(
+                        "Karte ohne Inhalt in der Antwort".into(),
+                    ));
                 };
-                let path = href_path(&res.url, &r.href);
                 let etag = r
                     .props
                     .etag
@@ -213,6 +226,12 @@ impl CardDavSource {
                         skipped.insert(path, etag);
                     }
                 }
+            }
+            if !pending.is_empty() {
+                return Err(CardDavError::Network(format!(
+                    "{} Karten fehlen in der Antwort",
+                    pending.len()
+                )));
             }
         }
         Ok(Cache {

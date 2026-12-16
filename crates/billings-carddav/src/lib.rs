@@ -27,6 +27,7 @@ pub mod testing {
             creds,
             Policy {
                 allow_loopback_http: true,
+                ..Policy::default()
             },
         )
     }

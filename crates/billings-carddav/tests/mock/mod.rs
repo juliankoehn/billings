@@ -250,6 +250,12 @@ pub struct BookState {
     pub cards: BTreeMap<String, (String, Option<String>)>,
     pub multiget_hrefs: Vec<Vec<String>>,
     pub unauthorized: bool,
+    /// Status auf Ebene der `response` für einzelne hrefs im multiget (z. B. 404, 503).
+    pub item_status: BTreeMap<String, u16>,
+    /// Status eines `propstat` für `address-data` (z. B. 403).
+    pub propstat_status: BTreeMap<String, u16>,
+    /// hrefs, die das multiget stillschweigend weglässt.
+    pub omit: Vec<String>,
 }
 
 pub type SharedBook = Arc<Mutex<BookState>>;
@@ -277,6 +283,21 @@ pub fn book_handler(state: SharedBook) -> impl FnMut(&Seen) -> Reply + Send + 's
                 st.multiget_hrefs.push(hrefs.clone());
                 let mut rs = Vec::new();
                 for h in hrefs {
+                    if st.omit.contains(&h) {
+                        continue;
+                    }
+                    if let Some(code) = st.item_status.get(&h) {
+                        rs.push(format!(
+                            "<response><href>{h}</href><status>HTTP/1.1 {code} X</status></response>"
+                        ));
+                        continue;
+                    }
+                    if let Some(code) = st.propstat_status.get(&h) {
+                        rs.push(format!(
+                            "<response><href>{h}</href><propstat><prop><C:address-data/></prop><status>HTTP/1.1 {code} X</status></propstat></response>"
+                        ));
+                        continue;
+                    }
                     match st.cards.get(&h) {
                         Some((etag, Some(card))) => rs.push(format!(
                             "<response><href>{h}</href>{}</response>",

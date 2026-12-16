@@ -79,6 +79,8 @@ pub(crate) struct DavResponse {
     pub href: String,
     /// Status auf Ebene der `response` (z. B. 404 im multiget).
     pub status: Option<u16>,
+    /// Status der `propstat`-Blöcke außerhalb 2xx (z. B. 404 auf `address-data`).
+    pub failed_propstats: Vec<u16>,
     pub props: Props,
 }
 
@@ -190,10 +192,12 @@ pub(crate) fn parse_multistatus(xml: &str) -> Result<Vec<DavResponse>, ()> {
                         props.address_data = Some(std::mem::take(&mut text));
                     }
                     (Ns::Dav, "propstat") => {
-                        if is_success(propstat_status)
-                            && let Some(r) = resp.as_mut()
-                        {
-                            r.props.merge(std::mem::take(&mut props));
+                        if let Some(r) = resp.as_mut() {
+                            if is_success(propstat_status) {
+                                r.props.merge(std::mem::take(&mut props));
+                            } else if let Some(code) = propstat_status {
+                                r.failed_propstats.push(code);
+                            }
                         }
                         props = Props::default();
                     }
@@ -258,6 +262,7 @@ END:VCARD]]></card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d
             Some("BEGIN:VCARD\nEND:VCARD")
         );
         assert!(rs[1].props.displayname.is_none());
+        assert_eq!(rs[1].failed_propstats, vec![404]);
         assert_eq!(rs[2].status, Some(404));
     }
 

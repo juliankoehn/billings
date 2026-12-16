@@ -227,6 +227,81 @@ fn multiget_skips_missing_cards() {
 }
 
 #[test]
+fn multiget_skips_response_level_404() {
+    let f = fixture(default_cards());
+    f.book
+        .lock()
+        .unwrap()
+        .item_status
+        .insert(card_href("erika"), 404);
+    let src = source(&f, CardDavProvider::ICloud);
+    assert_eq!(src.get("UID-ERIKA"), Ok(None));
+    assert!(src.get("UID-MAX").unwrap().is_some());
+}
+
+#[test]
+fn multiget_item_error_is_not_missing() {
+    let f = fixture(default_cards());
+    f.book
+        .lock()
+        .unwrap()
+        .item_status
+        .insert(card_href("erika"), 503);
+    let src = source(&f, CardDavProvider::ICloud);
+    assert!(matches!(src.get("UID-ERIKA"), Err(ContactError::Other(_))));
+}
+
+#[test]
+fn multiget_forbidden_propstat_is_not_missing() {
+    let f = fixture(default_cards());
+    f.book
+        .lock()
+        .unwrap()
+        .propstat_status
+        .insert(card_href("erika"), 403);
+    let src = source(&f, CardDavProvider::ICloud);
+    assert!(matches!(src.get("UID-ERIKA"), Err(ContactError::Other(_))));
+}
+
+#[test]
+fn multiget_omitted_href_is_not_missing() {
+    let f = fixture(default_cards());
+    f.book.lock().unwrap().omit.push(card_href("erika"));
+    let src = source(&f, CardDavProvider::ICloud);
+    assert!(matches!(src.get("UID-ERIKA"), Err(ContactError::Other(_))));
+}
+
+#[test]
+fn failed_refresh_keeps_old_cache_and_errs() {
+    let f = fixture(default_cards());
+    let (src, clock) = with_clock(source(&f, CardDavProvider::ICloud));
+    assert!(src.get("UID-ERIKA").unwrap().is_some());
+    {
+        let mut st = f.book.lock().unwrap();
+        st.cards.insert(
+            card_href("erika"),
+            (
+                "erika-2".into(),
+                Some(vcard(
+                    "UID-ERIKA",
+                    "Erika",
+                    "Musterfrau",
+                    "",
+                    "e@x.org",
+                    "Bonn",
+                )),
+            ),
+        );
+        st.item_status.insert(card_href("erika"), 503);
+    }
+    clock.store(61, Ordering::SeqCst);
+    assert!(matches!(src.get("UID-ERIKA"), Err(ContactError::Other(_))));
+    // Server wieder gesund: Karte wird geladen.
+    f.book.lock().unwrap().item_status.clear();
+    assert!(src.get("UID-ERIKA").unwrap().is_some());
+}
+
+#[test]
 fn network_error_is_not_missing() {
     let f = fixture(default_cards());
     let src = source(&f, CardDavProvider::ICloud);

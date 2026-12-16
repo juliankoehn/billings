@@ -1,7 +1,9 @@
 //! Discovery: Startpunkt → `current-user-principal` (Rückfall `/.well-known/carddav`)
 //! → `addressbook-home-set` → Adressbücher mit Anzahl der Karten.
 
-use crate::http::{CardDavError, Client, Credentials, Policy, href_path, parse_url, resolve};
+use crate::http::{
+    CardDavError, Client, Credentials, Policy, href_path, is_icloud_host, parse_url, resolve,
+};
 use crate::xml;
 
 /// Ein gefundenes Adressbuch.
@@ -25,8 +27,10 @@ pub fn discover(
 pub(crate) fn discover_with(
     start_url: &str,
     creds: &Credentials,
-    policy: Policy,
+    mut policy: Policy,
 ) -> Result<Vec<AddressBookInfo>, CardDavError> {
+    // `discover` kennt den Anbieter nicht: der iCloud-Startpunkt bedeutet iCloud.
+    policy.icloud |= parse_url(start_url).is_some_and(|p| is_icloud_host(&p.host));
     let client = Client::new(start_url, creds, policy)?;
     let principal = match find_principal(&client, start_url)? {
         Some(p) => p,

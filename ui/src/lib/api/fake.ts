@@ -28,6 +28,10 @@ import type { Settings } from "./generated/Settings"
 import type { TimeEntry } from "./generated/TimeEntry"
 import type { Offer } from "./generated/Offer"
 import type { OfferState } from "./generated/OfferState"
+import type { Booking } from "./generated/Booking"
+import type { Report } from "./generated/Report"
+import type { ReportFilter } from "./generated/ReportFilter"
+import type { ReportGroup } from "./generated/ReportGroup"
 import type { BillingMode } from "./generated/BillingMode"
 import type { LineInput } from "./generated/LineInput"
 import type { OfferLineBilling } from "./generated/OfferLineBilling"
@@ -509,6 +513,88 @@ export function createFakeApi(
     get(draft.id).offerId = o.id
     offerModes.set(o.id, mode)
     return refresh(get(draft.id))
+  }
+
+  // Testdouble der Auswertung: dieselben Regeln wie billings-core, vereinfacht gerechnet.
+  const months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+  const num = (n: number) => String(Math.round(n * 1000) / 1000)
+  const reportOf = (filter: ReportFilter): Report => {
+    const inRange = (d: string | null) => !!d && d >= filter.from && d <= filter.to
+    const contributions = [...invoices.values()]
+      .filter((i) => i.number && i.status !== "draft")
+      .filter((i) =>
+        filter.basis === "invoiceDate" ? inRange(i.invoiceDate) : i.status === "paid" && i.kind !== "cancellation" && inRange(i.paidOn),
+      )
+      .filter((i) => !filter.customerIds.length || filter.customerIds.includes(i.customerId))
+      .filter((i) => !filter.projectIds.length || (i.projectId !== null && filter.projectIds.includes(i.projectId)))
+      .map((i) => {
+        const date = filter.basis === "invoiceDate" ? i.invoiceDate : i.paidOn!
+        const original = i.cancelsId ? invoices.get(i.cancelsId) : undefined
+        const installment = i.kind === "installment" || original?.kind === "installment"
+        const project = i.projectId ? projects.get(i.projectId) : undefined
+        const base = {
+          date, invoiceId: i.id, invoiceNumber: i.number!, invoiceKind: i.kind, invoiceStatus: i.status, customerId: i.customerId,
+          customerName: i.customerName, customerNumber: customers.get(i.customerId)?.customerNumber ?? "",
+          projectId: i.projectId, projectName: project?.name ?? null, projectNumber: project?.number || null,
+        }
+        const lines: Booking[] = i.lines
+          .filter((l) => !filter.articleIds.length || (l.articleId !== null && filter.articleIds.includes(l.articleId)))
+          .map((l) => {
+            const [serviceKey, service] = installment
+              ? ["installments", "Abschläge (verrechnet)"]
+              : l.articleId
+                ? [l.articleId, articles.get(l.articleId)?.title ?? l.title]
+                : ["none", "Ohne Produkt"]
+            return {
+              ...base, serviceKey, service, title: l.title, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice,
+              net: l.net, taxRate: l.taxRate, taxCategory: "S" as const, kind: "line" as const,
+            }
+          })
+        const deductions: Booking[] = filter.articleIds.length
+          ? []
+          : (i.deductions ?? []).flatMap((d) =>
+              d.groups.map((g) => ({
+                ...base, serviceKey: "installments", service: "Abschläge (verrechnet)", title: `Abschlag ${d.number}`, quantity: "1",
+                unitCode: "C62", unitPrice: num(-Number(g.net)), net: num(-Number(g.net)), taxRate: g.rate, taxCategory: g.category,
+                kind: "deduction" as const,
+              })),
+            )
+        const tax = Number(i.totals.taxTotal) - (i.deductions ?? []).flatMap((d) => d.groups).reduce((s, g) => s + Number(g.tax), 0)
+        return { invoice: i, sign: i.kind === "cancellation" ? -1 : 1, bookings: [...lines, ...deductions], tax }
+      })
+      .filter((c) => c.bookings.length)
+    const bookings = contributions.flatMap((c) => c.bookings).sort((a, b) => a.date.localeCompare(b.date) || a.invoiceNumber.localeCompare(b.invoiceNumber))
+    const net = bookings.reduce((s, b) => s + Number(b.net), 0)
+    const hours = (bs: Booking[]) => bs.filter((b) => b.unitCode === "HUR" && b.kind === "line").reduce((s, b) => s + Number(b.quantity), 0)
+    const groupBy = (key: (b: Booking) => [string, string]) => {
+      const acc = new Map<string, { label: string; net: number; hours: number; invoices: Map<string, number> }>()
+      for (const c of contributions)
+        for (const b of c.bookings) {
+          const [k, label] = key(b)
+          const a = acc.get(k) ?? { label, net: 0, hours: 0, invoices: new Map() }
+          a.net += Number(b.net)
+          a.hours += hours([b])
+          if (b.kind === "line") a.invoices.set(c.invoice.id, c.sign)
+          acc.set(k, a)
+        }
+      return [...acc].map(([k, a]): ReportGroup => ({
+        key: k, label: a.label, net: num(a.net), hours: num(a.hours), share: net ? num(Math.round((a.net / net) * 1000) / 10) : "0",
+        invoices: [...a.invoices.values()].reduce((s, v) => s + v, 0),
+      }))
+    }
+    const byNet = (g: ReportGroup[]) => g.sort((a, b) => Number(b.net) - Number(a.net) || a.label.localeCompare(b.label))
+    const tax = filter.articleIds.length ? null : contributions.reduce((s, c) => s + c.tax, 0)
+    return structuredClone({
+      filter,
+      totals: {
+        net: num(net), tax: tax === null ? null : num(tax), gross: tax === null ? null : num(net + tax), hours: num(hours(bookings)),
+        invoices: contributions.reduce((s, c) => s + c.sign, 0),
+      },
+      byService: byNet(groupBy((b) => [b.serviceKey, b.service])),
+      byCustomer: byNet(groupBy((b) => [b.customerId, b.customerName])),
+      byMonth: groupBy((b) => [b.date.slice(0, 7), `${months[Number(b.date.slice(5, 7)) - 1]} ${b.date.slice(0, 4)}`]).sort((a, b) => a.key.localeCompare(b.key)),
+      bookings,
+    })
   }
 
   const buildProject = (projectId: string, input: ProjectInput, createdAt: string, current?: Project): Project => {
@@ -1541,6 +1627,15 @@ export function createFakeApi(
         .filter((l) => l.kind === "item" && (!l.optional || l.accepted))
         .map((l) => offerInvoiceLine(l, l.quantity))
       return draftFromOffer(o, lines, "full")
+    },
+    async reportsRun(filter) {
+      track("reportsRun", [filter])
+      if (filter.from > filter.to) throw validation("to", "Ende liegt vor dem Anfang")
+      return reportOf(filter)
+    },
+    async reportsSaveAs(filter, format, print) {
+      track("reportsSaveAs", [filter, format, print])
+      return `/tmp/Auswertung.${format}`
     },
     async offersBillPositions(offerId, quantities) {
       track("offersBillPositions", [offerId, quantities])

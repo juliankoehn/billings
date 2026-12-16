@@ -131,6 +131,15 @@ export function createTauriApi(): BillingsApi {
     confirmationsOpenPdf: (id) => call("confirmations_open_pdf", { id }),
     offersCreateInvoice: (id) => call("offers_create_invoice", { id }),
     offersBillPositions: (id, quantities) => call("offers_bill_positions", { id, quantities }),
+    reportsRun: (filter) => call("reports_run", { filter }),
+    reportsSaveAs: async (filter, format, print) => {
+      const defaultPath = await call<string>("reports_file_name", { filter, format })
+      const name = format === "pdf" ? "PDF" : format === "csv" ? "CSV" : "JSON"
+      const target = await save({ defaultPath, filters: [{ name, extensions: [format] }] })
+      if (!target) return null
+      await call("reports_export", { filter, format, print, target })
+      return target
+    },
     offersCreateInstallment: (id, input) => call("offers_create_installment", { id, input }),
     offersCreateFinalInvoice: (id) => call("offers_create_final_invoice", { id }),
     customFields: (model) => call("custom_fields_list", { model }),

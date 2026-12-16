@@ -9,9 +9,11 @@ use billings_core::model::offer::{
     OrderConfirmationInput, PositionQuantity,
 };
 use billings_core::model::project::{Project, ProjectInput, ProjectOverview, ProjectStats};
+use billings_core::model::report::{Report, ReportFilter, ReportFormat, ReportPrintOptions};
 use billings_core::model::settings::{NumberSequence, Settings};
 use billings_core::model::time::{BillHoursInput, RunningTimer, TimeEntry, TimeEntryInput};
 use billings_core::services::issue::IssueCheck;
+use billings_core::services::report::ReportService;
 use chrono::NaiveDate;
 use tauri::State;
 use tauri_plugin_opener::OpenerExt;
@@ -479,4 +481,26 @@ pub async fn offers_create_installment(
 #[tauri::command]
 pub async fn offers_create_final_invoice(core: State<'_, Core>, id: Uuid) -> R<Invoice> {
     core.offers().create_final_invoice(id, today())
+}
+
+#[tauri::command]
+pub async fn reports_run(core: State<'_, Core>, filter: ReportFilter) -> R<Report> {
+    core.reports().run(&filter)
+}
+
+#[tauri::command]
+pub async fn reports_file_name(filter: ReportFilter, format: ReportFormat) -> R<String> {
+    Ok(ReportService::suggested_file_name(&filter, format))
+}
+
+#[tauri::command]
+pub async fn reports_export(
+    core: State<'_, Core>,
+    filter: ReportFilter,
+    format: ReportFormat,
+    print: ReportPrintOptions,
+    target: String,
+) -> R<()> {
+    core.reports()
+        .export(&filter, format, &print, std::path::Path::new(&target))
 }

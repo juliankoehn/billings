@@ -1313,6 +1313,7 @@ export function createFakeApi(
         ...structuredClone(inv),
         id: id(),
         kind: "cancellation",
+        invoiceDate: today,
         status: "issued",
         number: `2026-${String(sequence.nextNumber).padStart(4, "0")}`,
         cancelsId: inv.id,

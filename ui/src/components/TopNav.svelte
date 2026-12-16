@@ -40,6 +40,7 @@
     ],
   }
   const after: Entry[] = [
+    { href: "#/report", label: "Auswertung", match: ["report"] },
     { href: "#/products", label: "Produkte", match: ["products"] },
     { href: "#/settings", label: "Einstellungen", match: ["settings"] },
   ]

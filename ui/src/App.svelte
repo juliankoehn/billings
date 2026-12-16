@@ -21,6 +21,7 @@
   import Invoices from "./routes/Invoices.svelte"
   import OfferEditor from "./routes/OfferEditor.svelte"
   import Offers from "./routes/Offers.svelte"
+  import Report from "./routes/Report.svelte"
   import Products from "./routes/Products.svelte"
   import ProjectDetail from "./routes/ProjectDetail.svelte"
   import Projects from "./routes/Projects.svelte"
@@ -72,6 +73,8 @@
       <Activities />
     {:else if router.route.name === "products"}
       <Products />
+    {:else if router.route.name === "report"}
+      <Report />
     {:else if router.route.name === "offers"}
       <Offers />
     {:else if router.route.name === "offer"}

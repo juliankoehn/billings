@@ -12,6 +12,7 @@
   import type { CustomerExtras } from "../lib/api/generated/CustomerExtras"
   import type { TaxMode } from "../lib/api/generated/TaxMode"
   import { taxModeLabels } from "../lib/countries"
+  import ContactsLoginExpired from "./ContactsLoginExpired.svelte"
 
   interface Props {
     open: boolean
@@ -140,7 +141,7 @@
       <p>Billings braucht Ihre Erlaubnis, Kontakte zu lesen.</p>
       <Button data-variant="solid" onclick={allow}>Zugriff erlauben</Button>
     {:else if availability === "denied" && source.id === "carddav"}
-      <p>iCloud-Anmeldung abgelaufen – <a href="#/settings/integrations" onclick={() => (open = false)}>in den Einstellungen erneuern</a></p>
+      <ContactsLoginExpired {source} onretry={(a) => (availability = a)} onnavigate={() => (open = false)} />
     {:else if availability === "denied"}
       <p>Zugriff auf Kontakte ist nicht erlaubt. Bitte in den Systemeinstellungen unter „Datenschutz &amp; Sicherheit › Kontakte“ erlauben.</p>
     {:else if picked && duplicates}

@@ -256,6 +256,30 @@ pub struct BookState {
     pub propstat_status: BTreeMap<String, u16>,
     /// hrefs, die das multiget stillschweigend weglässt.
     pub omit: Vec<String>,
+    /// hrefs, für die das multiget nur ein 404-`propstat` auf `getetag` liefert (ohne `address-data`).
+    pub etag_only_404: Vec<String>,
+    /// Das multiget antwortet mit prozent-dekodierten hrefs (andere Kodierung als im PROPFIND).
+    pub decode_report_hrefs: bool,
+}
+
+/// Einfache Prozent-Dekodierung für den Mock.
+pub fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap()
 }
 
 pub type SharedBook = Arc<Mutex<BookState>>;
@@ -286,28 +310,39 @@ pub fn book_handler(state: SharedBook) -> impl FnMut(&Seen) -> Reply + Send + 's
                     if st.omit.contains(&h) {
                         continue;
                     }
+                    let shown = if st.decode_report_hrefs {
+                        percent_decode(&h)
+                    } else {
+                        h.clone()
+                    };
+                    if st.etag_only_404.contains(&h) {
+                        rs.push(format!(
+                            "<response><href>{shown}</href><propstat><prop><getetag/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response>"
+                        ));
+                        continue;
+                    }
                     if let Some(code) = st.item_status.get(&h) {
                         rs.push(format!(
-                            "<response><href>{h}</href><status>HTTP/1.1 {code} X</status></response>"
+                            "<response><href>{shown}</href><status>HTTP/1.1 {code} X</status></response>"
                         ));
                         continue;
                     }
                     if let Some(code) = st.propstat_status.get(&h) {
                         rs.push(format!(
-                            "<response><href>{h}</href><propstat><prop><C:address-data/></prop><status>HTTP/1.1 {code} X</status></propstat></response>"
+                            "<response><href>{shown}</href><propstat><prop><C:address-data/></prop><status>HTTP/1.1 {code} X</status></propstat></response>"
                         ));
                         continue;
                     }
                     match st.cards.get(&h) {
                         Some((etag, Some(card))) => rs.push(format!(
-                            "<response><href>{h}</href>{}</response>",
+                            "<response><href>{shown}</href>{}</response>",
                             ok_propstat(&format!(
                                 "<getetag>&quot;{etag}&quot;</getetag><C:address-data>{}</C:address-data>",
                                 xml_escape(card).replace('\r', "&#13;")
                             ))
                         )),
                         _ => rs.push(format!(
-                            "<response><href>{h}</href><propstat><prop><getetag/><C:address-data/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response>"
+                            "<response><href>{shown}</href><propstat><prop><getetag/><C:address-data/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response>"
                         )),
                     }
                 }

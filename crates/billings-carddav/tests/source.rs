@@ -10,25 +10,36 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 struct Pw {
-    value: Option<String>,
+    value: Arc<Mutex<Result<Option<String>, String>>>,
     asked: Arc<AtomicUsize>,
 }
 
 impl PasswordProvider for Pw {
-    fn password(&self) -> Option<String> {
+    fn password(&self) -> Result<Option<String>, String> {
         self.asked.fetch_add(1, Ordering::SeqCst);
-        self.value.clone()
+        self.value.lock().unwrap().clone()
     }
 }
 
 fn pw(value: Option<&str>) -> (Box<dyn PasswordProvider>, Arc<AtomicUsize>) {
+    let (p, asked, _) = pw_result(Ok(value.map(str::to_string)));
+    (p, asked)
+}
+
+type PwValue = Arc<Mutex<Result<Option<String>, String>>>;
+
+fn pw_result(
+    value: Result<Option<String>, String>,
+) -> (Box<dyn PasswordProvider>, Arc<AtomicUsize>, PwValue) {
     let asked = Arc::new(AtomicUsize::new(0));
+    let value = Arc::new(Mutex::new(value));
     (
         Box::new(Pw {
-            value: value.map(str::to_string),
+            value: value.clone(),
             asked: asked.clone(),
         }),
         asked,
+        value,
     )
 }
 
@@ -538,4 +549,69 @@ fn without_addressbook_url_discovers_book_lazily() {
     clock.store(61, Ordering::SeqCst);
     src.get("UID-MAX").unwrap();
     assert_eq!(principal_hits(), before);
+}
+
+#[test]
+fn keychain_error_is_not_denied() {
+    let f = fixture(default_cards());
+    let (p, asked, value) = pw_result(Err("Schlüsselbund gesperrt".into()));
+    let src = CardDavSource::new(
+        CardDavProvider::ICloud,
+        f.mock.url("/"),
+        "max@icloud.com".into(),
+        Some(f.mock.url(BOOK)),
+        p,
+        None,
+    )
+    .allow_loopback_http();
+    // Lesefehler: kein „Anmeldung abgelaufen“, sondern ein gewöhnlicher Fehler.
+    assert!(matches!(src.get("UID-MAX"), Err(ContactError::Other(_))));
+    assert_eq!(src.availability(), Availability::Available);
+    assert!(matches!(src.request_access(), Err(ContactError::Other(_))));
+    assert_eq!(src.availability(), Availability::Available);
+    assert!(f.mock.requests().is_empty());
+
+    // Schlüsselbund wieder lesbar: es wird erneut gefragt.
+    *value.lock().unwrap() = Ok(Some("x".into()));
+    assert!(src.get("UID-MAX").unwrap().is_some());
+    assert_eq!(asked.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn hrefs_compared_percent_decoded() {
+    // Listing kodiert `@` als `%40`, das multiget antwortet dekodiert.
+    let book: SharedBook = Arc::default();
+    let encoded = format!("{BOOK}max%40example.vcf");
+    book.lock().unwrap().cards.insert(
+        encoded.clone(),
+        (
+            "max-1".into(),
+            Some(vcard("UID-MAX", "Max", "M", "Max GmbH", "m@x.de", "Köln")),
+        ),
+    );
+    book.lock().unwrap().decode_report_hrefs = true;
+    let f = Fixture {
+        mock: Mock::start(book_handler(book.clone())),
+        book,
+    };
+    let (src, clock) = with_clock(source(&f, CardDavProvider::ICloud));
+    assert!(src.get("UID-MAX").unwrap().is_some());
+    // Angefragt wird die href so, wie der Server sie gelistet hat.
+    assert_eq!(f.book.lock().unwrap().multiget_hrefs[0], vec![encoded]);
+    // Unveränderte Karte wird beim nächsten Laden aus dem Cache genommen.
+    clock.store(61, Ordering::SeqCst);
+    assert!(src.get("UID-MAX").unwrap().is_some());
+    assert_eq!(f.book.lock().unwrap().multiget_hrefs.len(), 1);
+}
+
+#[test]
+fn propstat_404_without_address_data_is_not_missing() {
+    let f = fixture(default_cards());
+    f.book
+        .lock()
+        .unwrap()
+        .etag_only_404
+        .push(card_href("erika"));
+    let src = source(&f, CardDavProvider::ICloud);
+    assert!(matches!(src.get("UID-ERIKA"), Err(ContactError::Other(_))));
 }

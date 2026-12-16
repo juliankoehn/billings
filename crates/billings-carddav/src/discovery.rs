@@ -2,7 +2,8 @@
 //! → `addressbook-home-set` → Adressbücher mit Anzahl der Karten.
 
 use crate::http::{
-    CardDavError, Client, Credentials, Policy, href_path, is_icloud_host, parse_url, resolve,
+    CardDavError, Client, Credentials, Policy, href_path, href_request_path, is_icloud_host,
+    parse_url, resolve,
 };
 use crate::xml;
 
@@ -92,9 +93,11 @@ fn find_principal(client: &Client, url: &str) -> Result<Option<String>, CardDavE
         .map(|p| resolve(&res.url, &p)))
 }
 
-/// Eine Karte im Adressbuch: Pfad (normalisiert) und ETag.
+/// Eine Karte im Adressbuch: Pfad (dekodiert, zum Vergleichen), Pfad wie vom Server gelistet
+/// (für Anfragen) und ETag.
 pub(crate) struct CardEntry {
     pub path: String,
+    pub href: String,
     pub etag: String,
 }
 
@@ -114,6 +117,7 @@ pub(crate) fn list_cards(client: &Client, book_url: &str) -> Result<Vec<CardEntr
             }
             Some(CardEntry {
                 path,
+                href: href_request_path(&res.url, &r.href),
                 etag: r.props.etag.unwrap_or_default(),
             })
         })

@@ -4,6 +4,7 @@
   import { untrack } from "svelte"
   import ContactChangesDialog from "../components/ContactChangesDialog.svelte"
   import ContactPickerDialog from "../components/ContactPickerDialog.svelte"
+  import ContactsLoginExpired from "../components/ContactsLoginExpired.svelte"
   import CustomerDialog from "../components/CustomerDialog.svelte"
   import { useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
@@ -76,7 +77,14 @@
 </header>
 
 {#if source?.id === "carddav" && source.availability === "denied"}
-  <p class="notice" role="status">iCloud-Anmeldung abgelaufen – <a href="#/settings/integrations">in den Einstellungen erneuern</a></p>
+  <ContactsLoginExpired
+    {source}
+    onretry={(availability) => {
+      if (!source) return
+      source = { ...source, availability }
+      checkContacts()
+    }}
+  />
 {/if}
 
 {#if changes.length}

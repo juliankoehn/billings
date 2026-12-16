@@ -18,8 +18,10 @@ const CACHE_TTL: Duration = Duration::from_secs(60);
 const MULTIGET_BATCH: usize = 100;
 
 /// Liefert das Passwort erst beim ersten echten Zugriff (z. B. aus dem Schlüsselbund).
+/// `Ok(None)`: kein Passwort gespeichert (Anmeldung nötig). `Err`: konnte nicht gelesen
+/// werden (z. B. Schlüsselbund gesperrt) – das ist keine abgelaufene Anmeldung.
 pub trait PasswordProvider: Send + Sync {
-    fn password(&self) -> Option<String>;
+    fn password(&self) -> Result<Option<String>, String>;
 }
 
 /// Öffnet eine Adresse im Browser (von der Desktop-App übergeben).
@@ -111,18 +113,29 @@ impl CardDavSource {
         self
     }
 
-    fn credentials(&self) -> Option<Credentials> {
+    /// Fehlendes Passwort setzt `Denied`; ein Lesefehler ist `Other` und ändert nichts.
+    fn credentials(&self) -> Result<Credentials, ContactError> {
         let mut pw = self.password.lock().unwrap_or_else(|e| e.into_inner());
         if pw.is_none() {
-            *pw = self.password_provider.password();
+            *pw = self.password_provider.password().map_err(|e| {
+                ContactError::Other(format!(
+                    "Passwort konnte nicht aus dem Schlüsselbund gelesen werden ({e})"
+                ))
+            })?;
         }
-        pw.as_ref().map(|p| Credentials {
-            username: self.username.clone(),
-            password: p.clone(),
-        })
+        match pw.as_ref() {
+            Some(p) => Ok(Credentials {
+                username: self.username.clone(),
+                password: p.clone(),
+            }),
+            None => {
+                self.denied.store(true, Ordering::SeqCst);
+                Err(ContactError::PermissionDenied)
+            }
+        }
     }
 
-    /// Übersetzt Fehler; 401/403 und fehlendes Passwort setzen `Denied`.
+    /// Übersetzt Fehler; 401/403 setzen `Denied`.
     fn fail(&self, e: CardDavError) -> ContactError {
         match e {
             CardDavError::Auth => {
@@ -143,8 +156,9 @@ impl CardDavSource {
             .as_ref()
             .is_some_and(|c| now.saturating_duration_since(c.loaded_at) < CACHE_TTL);
         if !fresh {
+            let creds = self.credentials()?;
             let next = self
-                .refresh(cache.as_ref(), now)
+                .refresh(&creds, cache.as_ref(), now)
                 .map_err(|e| self.fail(e))?;
             self.denied.store(false, Ordering::SeqCst);
             *cache = Some(next);
@@ -170,10 +184,14 @@ impl CardDavSource {
         Ok(first.url)
     }
 
-    fn refresh(&self, old: Option<&Cache>, now: Instant) -> Result<Cache, CardDavError> {
-        let creds = self.credentials().ok_or(CardDavError::Auth)?;
-        let book_url = self.book_url(&creds)?;
-        let client = Client::new(&book_url, &creds, self.policy)?;
+    fn refresh(
+        &self,
+        creds: &Credentials,
+        old: Option<&Cache>,
+        now: Instant,
+    ) -> Result<Cache, CardDavError> {
+        let book_url = self.book_url(creds)?;
+        let client = Client::new(&book_url, creds, self.policy)?;
         let listing = list_cards(&client, &book_url)?;
 
         let by_href: HashMap<&str, &str> = old
@@ -207,16 +225,17 @@ impl CardDavSource {
                 });
             if !reused {
                 listed_etags.insert(entry.path.clone(), entry.etag);
-                to_fetch.push(entry.path);
+                to_fetch.push((entry.path, entry.href));
             }
         }
 
         let book_path = href_path(&book_url, &book_url);
         let book_dir = format!("{}/", book_path.trim_end_matches('/'));
         for batch in to_fetch.chunks(MULTIGET_BATCH) {
-            let body = xml::multiget(batch.iter().map(String::as_str));
+            // Angefragt wird mit der Kodierung des Servers, verglichen wird dekodiert.
+            let body = xml::multiget(batch.iter().map(|(_, href)| href.as_str()));
             let res = client.report(&book_url, &body)?;
-            let mut pending: HashSet<&str> = batch.iter().map(String::as_str).collect();
+            let mut pending: HashSet<&str> = batch.iter().map(|(path, _)| path.as_str()).collect();
             for r in res.multistatus()? {
                 let path = href_path(&res.url, &r.href);
                 pending.remove(path.as_str());
@@ -228,7 +247,12 @@ impl CardDavSource {
                     return Err(CardDavError::Network(format!("HTTP {s} für eine Karte")));
                 }
                 let Some(data) = r.props.address_data else {
-                    if r.failed_propstats.contains(&404) {
+                    // Nur ein 404 auf `address-data` selbst heißt „gelöscht“, nicht eines auf
+                    // irgendeine andere Eigenschaft.
+                    if r.failed_propstats
+                        .iter()
+                        .any(|p| p.status == 404 && p.address_data)
+                    {
                         continue;
                     }
                     return Err(CardDavError::Network(
@@ -311,9 +335,10 @@ impl ContactSource for CardDavSource {
     }
 
     fn request_access(&self) -> Result<Availability, ContactError> {
-        let Some(creds) = self.credentials() else {
-            self.denied.store(true, Ordering::SeqCst);
-            return Ok(Availability::Denied);
+        let creds = match self.credentials() {
+            Ok(c) => c,
+            Err(ContactError::PermissionDenied) => return Ok(Availability::Denied),
+            Err(e) => return Err(e),
         };
         match discover_with(&self.server_url, &creds, self.policy) {
             Ok(_) => {

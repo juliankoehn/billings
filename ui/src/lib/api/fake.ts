@@ -555,12 +555,22 @@ export function createFakeApi(
     async customersDelete(customerId) {
       deleted.add(customerId)
     },
+    // Wie das echte Backend: höchstens die aktive Quelle. „Bearbeiten“ kann CardDAV nur bei iCloud.
     async contactsSources() {
-      const out = []
-      if (seed.contacts) out.push({ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available", canOpen: true })
-      if (seed.macContacts) out.push({ id: MAC, name: "Kontakte", availability: "available" as const, canOpen: true })
-      if (account) out.push({ id: CARDDAV, name: "CardDAV", availability: "available" as const, canOpen: false })
-      return out
+      switch (active) {
+        case FAKE_CONTACT_SOURCE:
+          return [{ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available", canOpen: true }]
+        case MAC:
+          return [{ id: MAC, name: "Kontakte", availability: "available" as const, canOpen: true }]
+        case CARDDAV: {
+          if (!account) return []
+          const icloud = account.provider === "iCloud"
+          const host = account.serverUrl.replace(/^https?:\/\//, "").split("/")[0]
+          return [{ id: CARDDAV, name: icloud ? "iCloud-Kontakte" : `CardDAV (${host})`, availability: "available" as const, canOpen: icloud }]
+        }
+        default:
+          return []
+      }
     },
     async contactsRequestAccess() {
       return seed.contactsAvailability ?? "available"

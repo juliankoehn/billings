@@ -122,8 +122,28 @@ describe("fake contacts", () => {
 describe("fake mac source", () => {
   it("lists mac-contacts and can be switched to", async () => {
     const api = createFakeApi({ macContacts: [contact("m-1", "Mac GmbH", "Kiel")], macAvailable: true, contactsActive: null })
-    expect((await api.contactsSources()).map((s) => s.id)).toEqual(["mac-contacts"])
+    // Wie das echte Backend: nur die aktive Quelle.
+    expect(await api.contactsSources()).toEqual([])
     await api.contactsSwitchSource("mac-contacts")
+    expect((await api.contactsSources()).map((s) => s.id)).toEqual(["mac-contacts"])
     expect((await api.contactsSearch("mac-contacts", "mac"))).toHaveLength(1)
+  })
+})
+
+describe("fake sources", () => {
+  it("lists only the active source", async () => {
+    const api = createFakeApi({
+      contacts: [contact("c-1", "Beispiel GmbH", "Kiel")],
+      macContacts: [contact("m-1", "Mac GmbH", "Kiel")],
+      carddavContacts: [],
+    })
+    expect((await api.contactsSources()).map((s) => s.id)).toEqual(["fake-contacts"])
+    await api.integrationsCarddavSave(
+      { provider: "iCloud", serverUrl: "https://contacts.icloud.com/", username: "max@icloud.com", addressbookUrl: null },
+      "richtig",
+    )
+    expect((await api.contactsSources()).map((s) => s.id)).toEqual(["fake-contacts"])
+    await api.contactsSwitchSource("carddav")
+    expect(await api.contactsSources()).toEqual([{ id: "carddav", name: "iCloud-Kontakte", availability: "available", canOpen: true }])
   })
 })

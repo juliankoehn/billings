@@ -1,7 +1,7 @@
 //! Abbildung einer vCard (2.1/3.0/4.0, auch Apples Gruppen-Properties) auf `Contact`.
 
 use billings_core::contact::{Contact, ContactRef, LabeledEmail, PostalAddress, normalize_country};
-use calcard::vcard::{VCard, VCardEntry, VCardParameterName, VCardProperty, VCardValue};
+use calcard::vcard::{VCard, VCardEntry, VCardKind, VCardParameterName, VCardProperty, VCardValue};
 use calcard::{Entry, Parser};
 
 /// Liest eine vCard. `external_id` ist die `UID`, sonst `fallback_id`.
@@ -75,23 +75,38 @@ pub fn map_vcard(source_id: &str, raw: &str, fallback_id: &str) -> Option<Contac
 }
 
 fn is_group(card: &VCard) -> bool {
-    card.entries.iter().any(|e| {
-        let kind = match &e.name {
-            VCardProperty::Kind => true,
-            VCardProperty::Other(n) => n.eq_ignore_ascii_case("X-ADDRESSBOOKSERVER-KIND"),
-            _ => false,
-        };
-        kind && value_text(e, 0).eq_ignore_ascii_case("group")
+    card.entries.iter().any(|e| match &e.name {
+        VCardProperty::Kind => match e.values.first() {
+            Some(VCardValue::Kind(k)) => *k == VCardKind::Group,
+            _ => value_text(e, 0).eq_ignore_ascii_case("group"),
+        },
+        VCardProperty::Other(n) => {
+            n.eq_ignore_ascii_case("X-ADDRESSBOOKSERVER-KIND")
+                && value_text(e, 0).eq_ignore_ascii_case("group")
+        }
+        _ => false,
     })
 }
 
+/// Text einer Komponente; mehrteilige Komponenten (`Max,Moritz`) mit Leerzeichen verbunden.
 fn value_text(entry: &VCardEntry, index: usize) -> String {
+    value_joined(entry, index, " ")
+}
+
+/// Wie [`value_text`], aber mehrteilige Adresszeilen mit „, “ verbunden.
+fn value_lines(entry: &VCardEntry, index: usize) -> String {
+    value_joined(entry, index, ", ")
+}
+
+fn value_joined(entry: &VCardEntry, index: usize, sep: &str) -> String {
     match entry.values.get(index) {
         Some(VCardValue::Text(t)) => t.trim().to_string(),
-        Some(VCardValue::Kind(k)) => format!("{k:?}"),
-        Some(VCardValue::Component(c)) => {
-            c.first().map(|s| s.trim().to_string()).unwrap_or_default()
-        }
+        Some(VCardValue::Component(c)) => c
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(sep),
         _ => String::new(),
     }
 }
@@ -119,15 +134,15 @@ fn first_text(card: &VCard, pick: impl Fn(&VCardProperty) -> bool) -> Option<Str
 fn address(card: &VCard, entry: &VCardEntry) -> PostalAddress {
     // ADR: Postfach; Zusatz; Straße; Ort; Region; PLZ; Land
     let street = [
-        value_text(entry, 0),
-        value_text(entry, 1),
-        value_text(entry, 2),
+        value_lines(entry, 0),
+        value_lines(entry, 1),
+        value_lines(entry, 2),
     ]
     .into_iter()
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join(", ");
-    let country_raw = value_text(entry, 6);
+    let country_raw = value_lines(entry, 6);
     let mut country = normalize_country(&country_raw);
     if country.is_empty() {
         country = country_raw;
@@ -135,8 +150,8 @@ fn address(card: &VCard, entry: &VCardEntry) -> PostalAddress {
     PostalAddress {
         label: label(card, entry),
         street,
-        postal_code: value_text(entry, 5),
-        city: value_text(entry, 3),
+        postal_code: value_lines(entry, 5),
+        city: value_lines(entry, 3),
         country,
     }
 }

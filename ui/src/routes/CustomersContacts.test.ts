@@ -206,7 +206,8 @@ test("expired_login_hint_links_to_settings", async () => {
   const api = createFakeApi({ contacts: [contact("c-1", "Beispiel GmbH", "Kiel")] })
   const available = await api.contactsSources()
   let denied = false
-  api.contactsSources = async () => available.map((s) => ({ ...s, id: "carddav", availability: denied ? ("denied" as const) : s.availability }))
+  api.contactsSources = async () =>
+    available.map((s) => ({ ...s, id: "carddav", name: "iCloud-Kontakte", canOpen: true, availability: denied ? ("denied" as const) : s.availability }))
   api.contactsCheck = async () => {
     denied = true
     throw new ApiError({ code: "contacts", message: "denied:Anmeldung abgelaufen", issues: [] })
@@ -215,4 +216,49 @@ test("expired_login_hint_links_to_settings", async () => {
   const link = await screen.findByRole("link", { name: "in den Einstellungen erneuern" })
   expect(link).toHaveAttribute("href", "#/settings/integrations")
   expect(link.closest("p")).toHaveTextContent("iCloud-Anmeldung abgelaufen – in den Einstellungen erneuern")
+})
+
+/** CardDAV-Quelle mit abgelaufener Anmeldung; `canOpen` nur bei iCloud. */
+function deniedCarddav(icloud: boolean) {
+  const api = createFakeApi({ contacts: [contact("c-1", "Beispiel GmbH", "Kiel")] })
+  let availability: "denied" | "available" = "denied"
+  const name = icloud ? "iCloud-Kontakte" : "CardDAV (dav.example.org)"
+  api.contactsSources = async () => [{ id: "carddav", name, availability, canOpen: icloud }]
+  const asked: string[] = []
+  api.contactsRequestAccess = async (source) => {
+    asked.push(source)
+    availability = "available"
+    return availability
+  }
+  return { api, asked }
+}
+
+test("expired_login_hint_names_generic_server", async () => {
+  start("#/customers", deniedCarddav(false).api)
+  const link = await screen.findByRole("link", { name: "in den Einstellungen erneuern" })
+  expect(link.closest("p")).toHaveTextContent("Anmeldung am CardDAV-Server abgelaufen – in den Einstellungen erneuern")
+  expect(screen.queryByText(/iCloud-Anmeldung/)).not.toBeInTheDocument()
+})
+
+test("expired_login_retry_requests_access_again", async () => {
+  const { api, asked } = deniedCarddav(true)
+  start("#/customers", api)
+  const user = userEvent.setup()
+  await screen.findByText(/iCloud-Anmeldung abgelaufen/)
+  await user.click(screen.getByRole("button", { name: "Erneut versuchen" }))
+  expect(asked).toEqual(["carddav"])
+  await vi.waitFor(() => expect(screen.queryByText(/Anmeldung abgelaufen/)).not.toBeInTheDocument())
+  expect(screen.getByRole("button", { name: "Abgleichen" })).toBeInTheDocument()
+})
+
+test("picker_expired_login_names_server_and_retries", async () => {
+  const { api, asked } = deniedCarddav(false)
+  start("#/customers", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Aus Adressbuch übernehmen" }))
+  const dialog = await screen.findByRole("dialog", { name: "Kontakt aus Adressbuch" })
+  expect(within(dialog).getByText(/Anmeldung am CardDAV-Server abgelaufen/)).toBeInTheDocument()
+  await user.click(within(dialog).getByRole("button", { name: "Erneut versuchen" }))
+  expect(asked).toEqual(["carddav"])
+  expect(await within(dialog).findByRole("searchbox", { name: "Kontakte suchen" })).toBeInTheDocument()
 })

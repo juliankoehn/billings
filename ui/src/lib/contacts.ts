@@ -7,6 +7,11 @@ export async function contactSource(api: BillingsApi): Promise<ContactSourceInfo
   return sources.find((s) => s.availability !== "unsupported") ?? null
 }
 
+/** CardDAV-Quelle bei iCloud? Nur dort kann die Quelle „Im Adressbuch bearbeiten“ (icloud.com/contacts). */
+export function isIcloudSource(source: ContactSourceInfo): boolean {
+  return source.id === "carddav" && source.canOpen
+}
+
 export const fieldLabels = {
   companyName: "Firma",
   contactName: "Ansprechpartner",

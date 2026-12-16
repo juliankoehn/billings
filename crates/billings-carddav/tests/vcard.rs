@@ -144,3 +144,19 @@ fn v4_kind_group_is_skipped() {
     let raw = "BEGIN:VCARD\r\nVERSION:4.0\r\nKIND:group\r\nFN:Team\r\nUID:G\r\nEND:VCARD\r\n";
     assert!(map_vcard("carddav", raw, "f").is_none());
 }
+
+#[test]
+fn multi_part_components_are_joined() {
+    let raw = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Max Moritz Müller\r\nN:Müller,Lüdenscheidt;Max,Moritz;;;\r\nUID:M-1\r\nADR;TYPE=WORK:;;Hauptstr. 1,Hinterhaus;Köln;;50667;Deutschland\r\nEND:VCARD\r\n";
+    let c = map_vcard("carddav", raw, "m.vcf").unwrap();
+    assert_eq!(c.family_name, "Müller Lüdenscheidt");
+    assert_eq!(c.given_name, "Max Moritz");
+    assert_eq!(c.addresses[0].street, "Hauptstr. 1, Hinterhaus");
+    assert_eq!(c.addresses[0].city, "Köln");
+}
+
+#[test]
+fn v4_kind_individual_is_kept() {
+    let raw = "BEGIN:VCARD\r\nVERSION:4.0\r\nKIND:individual\r\nFN:Max\r\nN:Muster;Max;;;\r\nUID:I\r\nEND:VCARD\r\n";
+    assert!(map_vcard("carddav", raw, "i.vcf").is_some());
+}

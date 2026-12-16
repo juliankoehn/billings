@@ -120,8 +120,8 @@ struct StoredPassword {
 }
 
 impl PasswordProvider for StoredPassword {
-    fn password(&self) -> Option<String> {
-        self.store.get(&self.account).ok().flatten()
+    fn password(&self) -> Result<Option<String>, String> {
+        self.store.get(&self.account)
     }
 }
 
@@ -379,6 +379,7 @@ pub async fn contacts_switch_source(app: AppHandle, to: Option<String>) -> R<Swi
 mod tests {
     use super::*;
     use crate::secrets::MemoryStore;
+    use billings_core::contact::ContactError;
     use billings_core::contact::memory::MemoryContacts;
     use billings_core::services::contact_account::{CardDavProvider, ContactAccountInput};
 
@@ -468,6 +469,32 @@ mod tests {
         // Ohne Passwort im Schlüsselbund: Zugriff verweigert, ohne Netz.
         assert_eq!(source.request_access().unwrap(), Availability::Denied);
         assert_eq!(store.accesses(), 1);
+    }
+
+    struct BrokenStore;
+
+    impl SecretStore for BrokenStore {
+        fn get(&self, _account: &str) -> Result<Option<String>, String> {
+            Err("Schlüsselbund gesperrt".into())
+        }
+        fn set(&self, _account: &str, _secret: &str) -> Result<(), String> {
+            Err("Schlüsselbund gesperrt".into())
+        }
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Err("Schlüsselbund gesperrt".into())
+        }
+    }
+
+    #[test]
+    fn keychain_read_error_is_not_denied() {
+        let (_dir, core) = core();
+        save_icloud(&core);
+        let (source, _) = build_source_with(&core, "carddav", Arc::new(BrokenStore), None).unwrap();
+        assert!(matches!(
+            source.request_access(),
+            Err(ContactError::Other(_))
+        ));
+        assert_eq!(source.availability(), Availability::Available);
     }
 
     #[test]

@@ -79,9 +79,17 @@ pub(crate) struct DavResponse {
     pub href: String,
     /// Status auf Ebene der `response` (z. B. 404 im multiget).
     pub status: Option<u16>,
-    /// Status der `propstat`-Blöcke außerhalb 2xx (z. B. 404 auf `address-data`).
-    pub failed_propstats: Vec<u16>,
+    /// `propstat`-Blöcke mit Status außerhalb 2xx (z. B. 404 auf `address-data`).
+    pub failed_propstats: Vec<FailedPropstat>,
     pub props: Props,
+}
+
+/// Ein `propstat` mit Status außerhalb 2xx.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FailedPropstat {
+    pub status: u16,
+    /// Ob `address-data` unter den Eigenschaften dieses `propstat` steht.
+    pub address_data: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -114,6 +122,7 @@ pub(crate) fn parse_multistatus(xml: &str) -> Result<Vec<DavResponse>, ()> {
     let mut resp: Option<DavResponse> = None;
     let mut props = Props::default();
     let mut propstat_status: Option<u16> = None;
+    let mut propstat_address_data = false;
 
     let ns_of = |r: &ResolveResult| match r {
         ResolveResult::Bound(ns) if ns.as_ref() == DAV => Ns::Dav,
@@ -138,10 +147,20 @@ pub(crate) fn parse_multistatus(xml: &str) -> Result<Vec<DavResponse>, ()> {
                 {
                     props = Props::default();
                     propstat_status = None;
+                    propstat_address_data = false;
+                }
+                if stack
+                    .last()
+                    .is_some_and(|(n, l)| *n == Ns::CardDav && l == "address-data")
+                {
+                    propstat_address_data = true;
                 }
             }
             Event::Empty(e) => {
                 let name = (ns_of(&ns), e.local_name().as_ref().to_string());
+                if name.0 == Ns::CardDav && name.1 == "address-data" {
+                    propstat_address_data = true;
+                }
                 resource_type(&stack, &name, &mut props);
             }
             Event::Text(t) => text.push_str(&t.xml10_content()),
@@ -196,7 +215,10 @@ pub(crate) fn parse_multistatus(xml: &str) -> Result<Vec<DavResponse>, ()> {
                             if is_success(propstat_status) {
                                 r.props.merge(std::mem::take(&mut props));
                             } else if let Some(code) = propstat_status {
-                                r.failed_propstats.push(code);
+                                r.failed_propstats.push(FailedPropstat {
+                                    status: code,
+                                    address_data: propstat_address_data,
+                                });
                             }
                         }
                         props = Props::default();
@@ -262,8 +284,34 @@ END:VCARD]]></card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d
             Some("BEGIN:VCARD\nEND:VCARD")
         );
         assert!(rs[1].props.displayname.is_none());
-        assert_eq!(rs[1].failed_propstats, vec![404]);
+        assert_eq!(
+            rs[1].failed_propstats,
+            vec![FailedPropstat {
+                status: 404,
+                address_data: false
+            }]
+        );
         assert_eq!(rs[2].status, Some(404));
+    }
+
+    #[test]
+    fn failed_propstat_records_address_data() {
+        let xml = r#"<multistatus xmlns="DAV:" xmlns:C="urn:ietf:params:xml:ns:carddav"><response><href>/a</href><propstat><prop><getetag/><C:address-data/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response><response><href>/b</href><propstat><prop><getetag/></prop><status>HTTP/1.1 404 Not Found</status></propstat></response></multistatus>"#;
+        let rs = parse_multistatus(xml).unwrap();
+        assert_eq!(
+            rs[0].failed_propstats,
+            vec![FailedPropstat {
+                status: 404,
+                address_data: true
+            }]
+        );
+        assert_eq!(
+            rs[1].failed_propstats,
+            vec![FailedPropstat {
+                status: 404,
+                address_data: false
+            }]
+        );
     }
 
     #[test]

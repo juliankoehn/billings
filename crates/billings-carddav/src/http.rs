@@ -107,11 +107,40 @@ pub(crate) fn resolve(base: &str, href: &str) -> String {
     format!("{}://{}{dir}{href}", b.scheme, b.authority)
 }
 
-/// Pfad einer href (absolut oder relativ), aufgelöst gegen `base`.
-pub(crate) fn href_path(base: &str, href: &str) -> String {
+/// Pfad einer href (absolut oder relativ), aufgelöst gegen `base`, wie gesendet (nicht dekodiert).
+/// Für Anfragen an den Server.
+pub(crate) fn href_request_path(base: &str, href: &str) -> String {
     parse_url(&resolve(base, href))
         .map(|p| p.path)
         .unwrap_or_else(|| href.to_string())
+}
+
+/// Pfad einer href zum Vergleichen: aufgelöst gegen `base` und prozent-dekodiert, damit
+/// `a%40b.vcf` und `a@b.vcf` (unterschiedlich kodiert in PROPFIND und REPORT) gleich sind.
+pub(crate) fn href_path(base: &str, href: &str) -> String {
+    percent_decode(&href_request_path(base, href))
+}
+
+/// Dekodiert `%XX`. Ungültige Folgen und ungültiges UTF-8 bleiben unverändert.
+pub(crate) fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && let Some(v) = s
+                .get(i + 1..i + 3)
+                .filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -277,6 +306,26 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn href_path_is_percent_decoded() {
+        let base = "https://dav.example.org/book/";
+        assert_eq!(href_path(base, "/book/a%40b.vcf"), "/book/a@b.vcf");
+        assert_eq!(href_path(base, "a%40b.vcf"), "/book/a@b.vcf");
+        assert_eq!(href_path(base, "/book/a@b.vcf"), "/book/a@b.vcf");
+        assert_eq!(
+            href_path(base, "/book/M%C3%BCller%20X.vcf"),
+            "/book/Müller X.vcf"
+        );
+        // Ungültige Folgen bleiben stehen.
+        assert_eq!(percent_decode("a%zz%4"), "a%zz%4");
+        assert_eq!(percent_decode("%+1"), "%+1");
+        // Für Anfragen bleibt die Kodierung des Servers erhalten.
+        assert_eq!(
+            href_request_path(base, "/book/a%40b.vcf"),
+            "/book/a%40b.vcf"
+        );
+    }
 
     #[test]
     fn resolves_hrefs() {

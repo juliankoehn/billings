@@ -203,6 +203,9 @@ pub fn run() {
             commands::confirmations_open_pdf,
             commands::offers_create_invoice,
             commands::offers_bill_positions,
+            commands::reports_run,
+            commands::reports_file_name,
+            commands::reports_export,
             commands::offers_create_installment,
             commands::offers_create_final_invoice,
         ])

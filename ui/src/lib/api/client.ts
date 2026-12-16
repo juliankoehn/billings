@@ -39,6 +39,10 @@ import type { Offer } from "./generated/Offer"
 import type { OfferInput } from "./generated/OfferInput"
 import type { OfferState } from "./generated/OfferState"
 import type { OfferSummary } from "./generated/OfferSummary"
+import type { Report } from "./generated/Report"
+import type { ReportFilter } from "./generated/ReportFilter"
+import type { ReportFormat } from "./generated/ReportFormat"
+import type { ReportPrintOptions } from "./generated/ReportPrintOptions"
 import type { PositionQuantity } from "./generated/PositionQuantity"
 import type { InstallmentInput } from "./generated/InstallmentInput"
 import type { OrderConfirmation } from "./generated/OrderConfirmation"
@@ -180,6 +184,9 @@ export interface BillingsApi {
   confirmationsOpenPdf(id: string): Promise<void>
   offersCreateInvoice(id: string): Promise<Invoice>
   offersBillPositions(id: string, quantities: PositionQuantity[]): Promise<Invoice>
+  reportsRun(filter: ReportFilter): Promise<Report>
+  /** Fragt den Speicherort ab und schreibt CSV, JSON oder PDF; null, wenn abgebrochen. */
+  reportsSaveAs(filter: ReportFilter, format: ReportFormat, print: ReportPrintOptions): Promise<string | null>
   offersCreateInstallment(id: string, input: InstallmentInput): Promise<Invoice>
   offersCreateFinalInvoice(id: string): Promise<Invoice>
   customFields(model: CustomModel): Promise<CustomField[]>

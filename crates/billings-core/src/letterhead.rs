@@ -78,7 +78,8 @@ fn convert_pdf(source: &[u8]) -> Result<ConvertedAsset> {
         page,
         &hayro::RenderCache::new(),
         &settings,
-        &hayro::RenderSettings {
+        &hayro::RenderSettings::default(),
+        &hayro::PixmapSettings {
             x_scale: scale,
             y_scale: scale,
             ..Default::default()

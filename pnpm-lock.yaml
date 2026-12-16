@@ -41,11 +41,11 @@ importers:
         specifier: ^2.14.1
         version: 2.14.1
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.24
-        version: 0.1.0-beta.24
+        specifier: 0.1.0-beta.25
+        version: 0.1.0-beta.25
       '@ui-sdk/svelte':
         specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.24)(svelte@5.60.2)
+        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(svelte@5.60.2)
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.3.3
@@ -397,8 +397,8 @@ packages:
   '@types/node@26.6.12':
     resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
 
-  '@ui-sdk/core@0.1.0-beta.24':
-    resolution: {integrity: sha512-TuWtM1As1YzkciHUqEgdNho7KbhPYa23LDHAHZTc+Yo+epnKhEYP9EHJxHJaBc0DNqzkAueF+cnNnWSebCIKTQ==}
+  '@ui-sdk/core@0.1.0-beta.25':
+    resolution: {integrity: sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==}
 
   '@ui-sdk/svelte@0.1.0-beta.25':
     resolution: {integrity: sha512-fqzDbWSZOjIqOz/bEMKee1BI2Ocsa/7/QTmBOdTYgg6EYjtgHvrrqeSBr6abRxOCLTfpk6DLM+X2BE5vGTqBmg==}
@@ -1144,11 +1144,11 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
-  '@ui-sdk/core@0.1.0-beta.24': {}
+  '@ui-sdk/core@0.1.0-beta.25': {}
 
-  '@ui-sdk/svelte@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.24)(svelte@5.60.2)':
+  '@ui-sdk/svelte@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(svelte@5.60.2)':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.24
+      '@ui-sdk/core': 0.1.0-beta.25
       svelte: 5.60.2
 
   '@vitest/mocker@5.1.2(vite@8.4.2(@types/node@26.6.12))':

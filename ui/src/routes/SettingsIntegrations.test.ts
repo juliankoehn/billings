@@ -277,7 +277,7 @@ test("failed_switch_after_save_shows_section_error_not_save_error", async () => 
 
 test("link_count_failure_aborts_switch", async () => {
   const api = createFakeApi({ macAvailable: true, contactsActive: "mac-contacts", macContacts: [] })
-  api.customersList = async () => {
+  api.contactsCountLinks = async () => {
     throw new ApiError({ code: "unknown", message: "kaputt", issues: [] })
   }
   window.location.hash = "#/settings/integrations"

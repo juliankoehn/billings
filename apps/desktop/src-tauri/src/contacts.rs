@@ -316,6 +316,11 @@ pub async fn contacts_link_of(core: State<'_, Core>, customer_id: Uuid) -> R<Opt
 }
 
 #[tauri::command]
+pub async fn contacts_count_links(core: State<'_, Core>, source: String) -> R<u32> {
+    core.contacts().count_links(&source)
+}
+
+#[tauri::command]
 pub async fn contacts_check(app: AppHandle, source: String) -> R<Vec<ContactChange>> {
     blocking(app, move |app| {
         let src = registry(app).get(&source)?;

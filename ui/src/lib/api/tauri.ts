@@ -48,6 +48,7 @@ export function createTauriApi(): BillingsApi {
       call("contacts_link", { customerId, source, externalId, choice }),
     contactsUnlink: (customerId) => call("contacts_unlink", { customerId }),
     contactsLinkOf: (customerId) => call("contacts_link_of", { customerId }),
+    contactsCountLinks: (source) => call("contacts_count_links", { source }),
     contactsCheck: (source) => call("contacts_check", { source }),
     contactsResolve: (customerId, source, decisions) => call("contacts_resolve", { customerId, source, decisions }),
     contactsOpen: (source, externalId) => call("contacts_open", { source, externalId }),

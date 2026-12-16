@@ -486,3 +486,16 @@ fn relink_without_matching_address_uses_default_choice() {
         (d.address_index, d.email_index)
     );
 }
+
+#[test]
+fn count_links_counts_live_links_of_one_source() {
+    let t = common::core();
+    account(&t);
+    assert_eq!(t.core.contacts().count_links("mac-contacts").unwrap(), 0);
+    linked(&t, "U-1", "Eins", "a@x.de");
+    linked(&t, "U-2", "Zwei", "b@x.de");
+    let gone = linked(&t, "U-3", "Drei", "c@x.de");
+    t.core.customers().delete(gone.id).unwrap();
+    assert_eq!(t.core.contacts().count_links("mac-contacts").unwrap(), 2);
+    assert_eq!(t.core.contacts().count_links("carddav").unwrap(), 0);
+}

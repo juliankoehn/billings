@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.1.8](https://github.com/juliankoehn/billings/compare/v0.1.7...v0.1.8) (2026-12-16)
+
+
+### Features
+
+* **contacts:** iCloud and CardDAV contact source ([#29](https://github.com/juliankoehn/billings/issues/29)) ([24c946a](https://github.com/juliankoehn/billings/commit/24c946a93febd2a0c0f101a160fc18de2a95f3e5))
+* **core:** contact source interface and in-memory adapter ([eae907f](https://github.com/juliankoehn/billings/commit/eae907f64c79c1fdf85ca30e158fbf5eac1568fa))
+* **core:** contact_links table and machine id ([0a81adc](https://github.com/juliankoehn/billings/commit/0a81adcbdc76f31947e98fb40e6c07d513b977b9))
+* **core:** create, link, lock customers and reconcile contact changes ([93c7fd4](https://github.com/juliankoehn/billings/commit/93c7fd444aca450c34b84510eff0a6ee043d1cbf))
+* **desktop:** contact commands and registry ([2bee929](https://github.com/juliankoehn/billings/commit/2bee92939c0e12e7324a05e2e39111d773fb397d))
+* **desktop:** macOS contacts adapter ([4ef7016](https://github.com/juliankoehn/billings/commit/4ef70160de7c2145a6e97b84a02333c11fc9ab6b))
+* **ui:** contacts api layer and fake ([a679801](https://github.com/juliankoehn/billings/commit/a6798011fa169af70d9522008e42c017362b1284))
+* **ui:** contacts picker, locked fields and change dialog ([3f67e1f](https://github.com/juliankoehn/billings/commit/3f67e1f91813d8533306fa85812172c49179f9a1))
+
+
+### Bug Fixes
+
+* **contacts:** address review findings ([2d031e8](https://github.com/juliankoehn/billings/commit/2d031e8a2b9507d53cb927efd0867d67841c6ee9))
+* **deps:** adapt to hayro 0.10 and align @ui-sdk/core with svelte beta.25 ([8fa5dc9](https://github.com/juliankoehn/billings/commit/8fa5dc9321aebc18a0335c98437281e736b0d7d8))
+
 ## [0.1.7](https://github.com/juliankoehn/billings/compare/v0.1.6...v0.1.7) (2026-12-03)
 
 

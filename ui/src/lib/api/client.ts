@@ -76,6 +76,8 @@ export interface BillingsApi {
   contactsLink(customerId: string, source: string, externalId: string, choice: LinkChoice): Promise<Customer>
   contactsUnlink(customerId: string): Promise<void>
   contactsLinkOf(customerId: string): Promise<LinkInfo | null>
+  /** Zahl der Kunden, die mit `source` verknüpft sind (gelöschte zählen nicht). */
+  contactsCountLinks(source: string): Promise<number>
   contactsCheck(source: string): Promise<ContactChange[]>
   contactsResolve(customerId: string, source: string, decisions: FieldDecision[]): Promise<Customer>
   contactsOpen(source: string, externalId: string): Promise<void>

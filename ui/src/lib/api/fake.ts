@@ -624,6 +624,10 @@ export function createFakeApi(
         addressIndex: l.choice.addressIndex, emailIndex: l.choice.emailIndex, linkedAt: today, checkedAt: today,
       }
     },
+    async contactsCountLinks(source) {
+      if (source !== (active ?? FAKE_CONTACT_SOURCE)) return 0
+      return [...links.keys()].filter((id) => !deleted.has(id)).length
+    },
     async contactsCheck() {
       const out = []
       for (const [customerId, l] of links) {

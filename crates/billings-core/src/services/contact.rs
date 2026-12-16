@@ -733,6 +733,17 @@ impl ContactService<'_> {
         Ok(out)
     }
 
+    /// Zahl der Kunden dieser Maschine, die mit `source` verknüpft sind; gelöschte zählen nicht.
+    /// Genau diese Verknüpfungen fasst ein Quellenwechsel an.
+    pub fn count_links(&self, source: &str) -> Result<u32> {
+        Ok(self.core.conn().query_row(
+            "SELECT COUNT(*) FROM contact_links l JOIN customers c ON c.id = l.customer_id
+             WHERE l.machine_id = ?1 AND l.source = ?2 AND c.deleted_at IS NULL",
+            params![self.core.machine_id().to_string(), source],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn list_links(&self) -> Result<Vec<LinkInfo>> {
         let ids: Vec<String> = {
             let conn = self.core.conn();

@@ -197,19 +197,13 @@
     else toast("Verbindung gespeichert")
   }
 
-  async function countLinks(): Promise<number> {
-    const customers = await api.customersList()
-    const links = await Promise.all(customers.map((c) => api.contactsLinkOf(c.id)))
-    return links.filter((l) => l !== null).length
-  }
-
   async function requestSwitch(to: string | null, cancel?: () => void) {
     const from = info?.active ?? null
     if (from === to) return
     let n = 0
     sectionError = null
     try {
-      n = from ? await countLinks() : 0
+      n = from ? await api.contactsCountLinks(from) : 0
     } catch (e) {
       sectionError = `Verknüpfungen konnten nicht geprüft werden, die Quelle wurde nicht gewechselt: ${describe(e)}`
       cancel?.()

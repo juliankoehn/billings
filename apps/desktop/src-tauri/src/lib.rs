@@ -69,6 +69,7 @@ pub fn run() {
             contacts::contacts_link,
             contacts::contacts_unlink,
             contacts::contacts_link_of,
+            contacts::contacts_count_links,
             contacts::contacts_check,
             contacts::contacts_resolve,
             contacts::contacts_open,

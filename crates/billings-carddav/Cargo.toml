@@ -5,6 +5,18 @@ version.workspace = true
 license.workspace = true
 
 [dependencies]
+base64 = "0.23"
 billings-core.workspace = true
 calcard = "0.3"
+quick-xml = "0.42"
 thiserror.workspace = true
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[features]
+# Nur für Tests: erlaubt http:// zur Loopback-Adresse und eine injizierbare Uhr.
+test-util = []
+
+[dev-dependencies]
+base64 = "0.23"
+billings-carddav = { path = ".", features = ["test-util"] }
+tiny_http = "0.12"

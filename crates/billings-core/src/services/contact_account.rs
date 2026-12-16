@@ -61,7 +61,10 @@ pub struct ContactAccountInput {
 }
 
 fn is_https(url: &str) -> bool {
-    url.len() > "https://".len() && url[..8].eq_ignore_ascii_case("https://")
+    url.len() > 8
+        && url
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
 }
 
 /// Bereinigt die Eingabe und prüft sie; bei iCloud ist die Server-URL fest.

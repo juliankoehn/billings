@@ -63,24 +63,32 @@ fn save_rejects_changing_identity() {
     let first = svc
         .save("carddav", generic("https://nc.example", "anna"))
         .unwrap();
-    for changed in [
-        generic("https://nc.example", "bert"),
-        generic("https://other.example", "anna"),
-        ContactAccountInput {
-            addressbook_url: Some("https://nc.example/ab/".into()),
-            ..generic("https://nc.example", "anna")
-        },
-        ContactAccountInput {
-            provider: CardDavProvider::ICloud,
-            ..generic("https://nc.example", "anna")
-        },
+    for (changed, field) in [
+        (generic("https://nc.example", "bert"), "username"),
+        (generic("https://other.example", "anna"), "serverUrl"),
+        (
+            ContactAccountInput {
+                addressbook_url: Some("https://nc.example/ab/".into()),
+                ..generic("https://nc.example", "anna")
+            },
+            "addressbookUrl",
+        ),
+        (
+            ContactAccountInput {
+                provider: CardDavProvider::ICloud,
+                ..generic("https://nc.example", "anna")
+            },
+            "provider",
+        ),
     ] {
         match svc.save("carddav", changed).unwrap_err() {
             CoreError::Validation(i) => {
+                assert!(!i.is_empty());
+                assert!(i.iter().any(|i| i.field == field), "{field}: {i:?}");
                 assert!(
                     i.iter()
                         .all(|i| i.message == "Zum Ändern erst die Verbindung trennen")
-                )
+                );
             }
             other => panic!("{other:?}"),
         }
@@ -174,4 +182,13 @@ fn migration_009_applies() {
             .unwrap();
         assert_eq!(n, 1, "{table}");
     }
+}
+
+#[test]
+fn non_ascii_urls_are_validated_without_panic() {
+    let t = common::core();
+    let svc = t.core.contact_accounts();
+    let e = svc.save("carddav", generic("xääääää", "anna")).unwrap_err();
+    assert_eq!(fields_of(e), ["serverUrl"]);
+    assert!(svc.save("carddav", generic("https://ä", "anna")).is_ok());
 }

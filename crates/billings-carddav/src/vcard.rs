@@ -15,45 +15,51 @@ pub fn map_vcard(source_id: &str, raw: &str, fallback_id: &str) -> Option<Contac
     }
 
     let uid = first_text(&card, |p| *p == VCardProperty::Uid).filter(|u| !u.is_empty());
-    let (mut family_name, mut given_name) = card
+    let (mut family_name, given_name) = card
         .entries
         .iter()
         .find(|e| e.name == VCardProperty::N)
-        .map(|e| (component(e, 0), component(e, 1)))
+        .map(|e| (value_text(e, 0), value_text(e, 1)))
         .unwrap_or_default();
     let organization = card
         .entries
         .iter()
         .find(|e| e.name == VCardProperty::Org)
-        .map(|e| component(e, 0))
+        .map(|e| value_text(e, 0))
         .unwrap_or_default();
     if family_name.is_empty() && given_name.is_empty() && organization.is_empty() {
         // Nur Anzeigename vorhanden.
         family_name = first_text(&card, |p| *p == VCardProperty::Fn).unwrap_or_default();
-        given_name.clear();
+    }
+    if family_name.is_empty() && given_name.is_empty() && organization.is_empty() {
+        return None;
     }
 
-    let mut addresses: Vec<PostalAddress> = card
+    // Stabil sortiert: `pref` zuerst, dann `work`, sonst Originalreihenfolge.
+    let rank = |e: &VCardEntry, label: &str| (!is_pref(e), label != "work");
+    let mut addrs: Vec<_> = card
         .entries
         .iter()
         .filter(|e| e.name == VCardProperty::Adr)
-        .map(|e| address(&card, e))
+        .map(|e| {
+            let a = address(&card, e);
+            (rank(e, &a.label), a)
+        })
         .collect();
-    let mut emails: Vec<LabeledEmail> = card
+    addrs.sort_by_key(|(r, _)| *r);
+    let addresses = addrs.into_iter().map(|(_, a)| a).collect();
+    let mut mails: Vec<_> = card
         .entries
         .iter()
         .filter(|e| e.name == VCardProperty::Email)
         .filter_map(|e| {
-            let address = component(e, 0);
-            (!address.is_empty()).then(|| LabeledEmail {
-                label: label(&card, e),
-                address,
-            })
+            let address = value_text(e, 0);
+            let label = label(&card, e);
+            (!address.is_empty()).then(|| (rank(e, &label), LabeledEmail { label, address }))
         })
         .collect();
-    // Stabil: „work“ zuerst, Reihenfolge sonst unverändert.
-    addresses.sort_by_key(|a| a.label != "work");
-    emails.sort_by_key(|e| e.label != "work");
+    mails.sort_by_key(|(r, _)| *r);
+    let emails = mails.into_iter().map(|(_, m)| m).collect();
 
     Some(Contact {
         reference: ContactRef {
@@ -90,8 +96,17 @@ fn value_text(entry: &VCardEntry, index: usize) -> String {
     }
 }
 
-fn component(entry: &VCardEntry, index: usize) -> String {
-    value_text(entry, index)
+fn is_pref(entry: &VCardEntry) -> bool {
+    entry.params.iter().any(|p| match p.name {
+        VCardParameterName::Pref => true,
+        VCardParameterName::Type => p
+            .value
+            .clone()
+            .into_text()
+            .split(',')
+            .any(|t| t.trim().eq_ignore_ascii_case("pref")),
+        _ => false,
+    })
 }
 
 fn first_text(card: &VCard, pick: impl Fn(&VCardProperty) -> bool) -> Option<String> {
@@ -104,15 +119,15 @@ fn first_text(card: &VCard, pick: impl Fn(&VCardProperty) -> bool) -> Option<Str
 fn address(card: &VCard, entry: &VCardEntry) -> PostalAddress {
     // ADR: Postfach; Zusatz; Straße; Ort; Region; PLZ; Land
     let street = [
-        component(entry, 0),
-        component(entry, 1),
-        component(entry, 2),
+        value_text(entry, 0),
+        value_text(entry, 1),
+        value_text(entry, 2),
     ]
     .into_iter()
     .filter(|s| !s.is_empty())
     .collect::<Vec<_>>()
     .join(", ");
-    let country_raw = component(entry, 6);
+    let country_raw = value_text(entry, 6);
     let mut country = normalize_country(&country_raw);
     if country.is_empty() {
         country = country_raw;
@@ -120,8 +135,8 @@ fn address(card: &VCard, entry: &VCardEntry) -> PostalAddress {
     PostalAddress {
         label: label(card, entry),
         street,
-        postal_code: component(entry, 5),
-        city: component(entry, 3),
+        postal_code: value_text(entry, 5),
+        city: value_text(entry, 3),
         country,
     }
 }

@@ -114,3 +114,33 @@ fn fn_only_card_uses_fn_as_family_name_fallback() {
     assert_eq!(c.given_name, "");
     assert_eq!(c.family_name, "Nur Anzeigename");
 }
+
+#[test]
+fn card_without_person_and_company_is_skipped() {
+    let raw = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:E-1\r\nEMAIL:x@example.org\r\nEND:VCARD\r\n";
+    assert!(map_vcard("carddav", raw, "f").is_none());
+}
+
+#[test]
+fn pref_comes_before_work() {
+    let c = card(
+        "EMAIL;TYPE=WORK:work@example.org\r\nEMAIL;TYPE=HOME;TYPE=pref:home@example.org\r\nADR;TYPE=WORK:;;A 1;Ort;;1;DE\r\nADR;TYPE=HOME;TYPE=pref:;;B 2;Ort;;1;DE",
+    );
+    assert_eq!(c.emails[0].address, "home@example.org");
+    assert_eq!(c.emails[1].address, "work@example.org");
+    assert_eq!(c.addresses[0].street, "B 2");
+}
+
+#[test]
+fn v4_pref_param_and_work_fallback() {
+    let raw = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:A B\r\nUID:P\r\nEMAIL;TYPE=home:h@example.org\r\nEMAIL;TYPE=work:w@example.org\r\nEMAIL;PREF=1:p@example.org\r\nEND:VCARD\r\n";
+    let c = map_vcard("carddav", raw, "f").unwrap();
+    let a: Vec<_> = c.emails.iter().map(|e| e.address.as_str()).collect();
+    assert_eq!(a, ["p@example.org", "w@example.org", "h@example.org"]);
+}
+
+#[test]
+fn v4_kind_group_is_skipped() {
+    let raw = "BEGIN:VCARD\r\nVERSION:4.0\r\nKIND:group\r\nFN:Team\r\nUID:G\r\nEND:VCARD\r\n";
+    assert!(map_vcard("carddav", raw, "f").is_none());
+}

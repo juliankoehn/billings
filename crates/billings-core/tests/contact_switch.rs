@@ -373,3 +373,116 @@ fn relinks_via_email_search_only() {
         "N-9"
     );
 }
+
+/// Kontakt mit Privat- und Geschäftsadresse/-E-Mail in der angegebenen Reihenfolge.
+fn two_addresses(source: &str, id: &str, work_first: bool) -> Contact {
+    use billings_core::contact::{LabeledEmail, PostalAddress};
+    let mut c = contact(source, id, "Beispiel GmbH", "buero@x.de");
+    let home = PostalAddress {
+        label: "home".into(),
+        street: "Privatweg 1".into(),
+        postal_code: "11111".into(),
+        city: "Kiel".into(),
+        country: "DE".into(),
+    };
+    let work = PostalAddress {
+        label: "work".into(),
+        street: "Werkstraße 2".into(),
+        postal_code: "24103".into(),
+        city: "Kiel".into(),
+        country: "DE".into(),
+    };
+    let home_mail = LabeledEmail {
+        label: "home".into(),
+        address: "privat@x.de".into(),
+    };
+    let work_mail = LabeledEmail {
+        label: "work".into(),
+        address: "Buero@X.de".into(),
+    };
+    if work_first {
+        c.addresses = vec![work, home];
+        c.emails = vec![work_mail, home_mail];
+    } else {
+        c.addresses = vec![home, work];
+        c.emails = vec![home_mail, work_mail];
+    }
+    c
+}
+
+#[test]
+fn relink_recomputes_indices_for_new_order() {
+    let t = common::core();
+    account(&t);
+    // Alte Quelle: Privat zuerst; gewählt ist jeweils die Geschäftsangabe (Index 1).
+    let old = MemoryContacts::new(
+        "mac-contacts",
+        vec![two_addresses("mac-contacts", "ABC-1:ABPerson", false)],
+    );
+    t.core
+        .contacts()
+        .set_active_source(Some("mac-contacts"))
+        .unwrap();
+    let c = t
+        .core
+        .contacts()
+        .create_customer(
+            &old,
+            "ABC-1:ABPerson",
+            LinkChoice {
+                address_index: 1,
+                email_index: 1,
+            },
+            CustomerExtras::default(),
+        )
+        .unwrap();
+    assert_eq!(c.street, "Werkstraße 2");
+
+    // Neue Quelle: Geschäftsangaben zuerst.
+    let new = carddav(vec![two_addresses("carddav", "ABC-1", true)]);
+    let r = t.core.contacts().switch_source(Some(&new)).unwrap();
+    assert_eq!(r.relinked, 1);
+    let l = t.core.contacts().link_of(c.id).unwrap().unwrap();
+    assert_eq!((l.address_index, l.email_index), (0, 0));
+    // Nichts hat sich geändert: kein Abgleichshinweis.
+    assert!(t.core.contacts().check(&new).unwrap().is_empty());
+}
+
+#[test]
+fn relink_without_matching_address_uses_default_choice() {
+    let t = common::core();
+    account(&t);
+    let old = MemoryContacts::new(
+        "mac-contacts",
+        vec![two_addresses("mac-contacts", "ABC-1:ABPerson", false)],
+    );
+    t.core
+        .contacts()
+        .set_active_source(Some("mac-contacts"))
+        .unwrap();
+    let c = t
+        .core
+        .contacts()
+        .create_customer(
+            &old,
+            "ABC-1:ABPerson",
+            LinkChoice {
+                address_index: 0,
+                email_index: 0,
+            },
+            CustomerExtras::default(),
+        )
+        .unwrap();
+    // Neue Quelle: Privatadresse und Privat-E-Mail gibt es nicht mehr; Geschäft an Index 1.
+    let mut moved = two_addresses("carddav", "ABC-1", false);
+    moved.addresses[0].street = "Neuer Weg 9".into();
+    moved.emails[0].address = "neu@x.de".into();
+    let new = carddav(vec![moved.clone()]);
+    t.core.contacts().switch_source(Some(&new)).unwrap();
+    let l = t.core.contacts().link_of(c.id).unwrap().unwrap();
+    let d = moved.default_choice();
+    assert_eq!(
+        (l.address_index, l.email_index),
+        (d.address_index, d.email_index)
+    );
+}

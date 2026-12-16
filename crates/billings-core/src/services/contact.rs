@@ -223,7 +223,7 @@ fn same_email(a: &str, b: &str) -> bool {
 
 /// Sucht den Kontakt der neuen Quelle zu einer alten Verknüpfung: erst über die Kennung (mit und
 /// ohne Apple-Suffix), dann über die gespeicherte E-Mail-Adresse, wenn sie genau einen Kontakt trifft.
-fn find_counterpart(new: &dyn ContactSource, row: &LinkRow) -> Result<Option<String>> {
+fn find_counterpart(new: &dyn ContactSource, row: &LinkRow) -> Result<Option<(String, Contact)>> {
     let old = row.external_id.as_str();
     let bare = old.strip_suffix(SUFFIX).unwrap_or(old);
     let candidates = vec![old.to_string(), bare.to_string(), format!("{bare}{SUFFIX}")];
@@ -232,8 +232,8 @@ fn find_counterpart(new: &dyn ContactSource, row: &LinkRow) -> Result<Option<Str
         if seen.contains(&id) {
             continue;
         }
-        if new.get(&id)?.is_some() {
-            return Ok(Some(id));
+        if let Some(c) = new.get(&id)? {
+            return Ok(Some((id, c)));
         }
         seen.push(id);
     }
@@ -257,15 +257,38 @@ fn find_counterpart(new: &dyn ContactSource, row: &LinkRow) -> Result<Option<Str
             }
         }
     }
-    let mut found: Vec<String> = Vec::new();
+    let mut found: Vec<(String, Contact)> = Vec::new();
     for id in ids {
         if let Some(c) = new.get(&id)?
             && c.emails.iter().any(|e| same_email(&e.address, email))
         {
-            found.push(id);
+            found.push((id, c));
         }
     }
     Ok(if found.len() == 1 { found.pop() } else { None })
+}
+
+/// Wahl im Kontakt der neuen Quelle, die dem Abgleichsstand entspricht: Adresse mit gleicher
+/// Straße und PLZ, E-Mail mit gleicher Adresse (ohne Groß-/Kleinschreibung); sonst die Vorgabe.
+/// Die Reihenfolge der Adressen unterscheidet sich zwischen Quellen.
+fn choice_for(contact: &Contact, base: &ContactFields) -> LinkChoice {
+    let default = contact.default_choice();
+    let address_index = contact
+        .addresses
+        .iter()
+        .position(|a| {
+            norm(&a.street) == norm(&base.street) && norm(&a.postal_code) == norm(&base.postal_code)
+        })
+        .map_or(default.address_index, |i| i as u32);
+    let email_index = contact
+        .emails
+        .iter()
+        .position(|e| same_email(&e.address, &base.email))
+        .map_or(default.email_index, |i| i as u32);
+    LinkChoice {
+        address_index,
+        email_index,
+    }
 }
 
 fn fetch(source: &dyn ContactSource, external_id: &str) -> Result<Contact> {
@@ -545,20 +568,25 @@ impl ContactService<'_> {
             None => Vec::new(),
         };
         // Zuordnung ohne Datenbanksperre und ohne Änderung berechnen.
-        let mut plan: Vec<(LinkRow, Option<String>)> = Vec::new();
+        let mut plan: Vec<(LinkRow, Option<(String, LinkChoice)>)> = Vec::new();
         let mut taken: Vec<String> = Vec::new();
         for row in rows {
             let target = match to {
                 Some(new) => find_counterpart(new, &row)?,
                 None => None,
             };
-            let target = target.filter(|id| {
-                let free = !taken.contains(id);
-                if free {
-                    taken.push(id.clone());
-                }
-                free
-            });
+            let target = target
+                .filter(|(id, _)| {
+                    let free = !taken.contains(id);
+                    if free {
+                        taken.push(id.clone());
+                    }
+                    free
+                })
+                .map(|(id, c)| {
+                    let choice = choice_for(&c, &row.base);
+                    (id, choice)
+                });
             plan.push((row, target));
         }
         let conn = self.core.conn();
@@ -568,9 +596,9 @@ impl ContactService<'_> {
         let mut released = Vec::new();
         for (row, target) in plan {
             let target = match (&target, to) {
-                (Some(id), Some(new)) => {
+                (Some((id, choice)), Some(new)) => {
                     match self.ensure_free(&tx, new.id(), id, Some(row.customer_id)) {
-                        Ok(()) => Some((new.id(), id.clone())),
+                        Ok(()) => Some((new.id(), id.clone(), *choice)),
                         // Nur „Kontakt bereits verknüpft“ löst den Kunden; alles andere bricht ab.
                         Err(CoreError::Validation(v))
                             if v.iter().any(|i| i.field == "externalId") =>
@@ -583,11 +611,18 @@ impl ContactService<'_> {
                 _ => None,
             };
             match target {
-                Some((source, id)) => {
+                Some((source, id, choice)) => {
                     tx.execute(
-                        "UPDATE contact_links SET source=?1, external_id=?2
-                         WHERE customer_id=?3 AND machine_id=?4",
-                        params![source, id, row.customer_id.to_string(), machine],
+                        "UPDATE contact_links SET source=?1, external_id=?2, address_index=?3,
+                         email_index=?4 WHERE customer_id=?5 AND machine_id=?6",
+                        params![
+                            source,
+                            id,
+                            choice.address_index,
+                            choice.email_index,
+                            row.customer_id.to_string(),
+                            machine
+                        ],
                     )?;
                     relinked += 1;
                 }

@@ -118,3 +118,12 @@ pub struct Report {
     pub by_month: Vec<ReportGroup>,
     pub bookings: Vec<Booking>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReportFormat {
+    Csv,
+    Json,
+    Pdf,
+}

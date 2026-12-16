@@ -94,7 +94,7 @@ fn source(f: &Fixture, provider: CardDavProvider) -> CardDavSource {
         provider,
         f.mock.url("/"),
         "max@icloud.com".into(),
-        f.mock.url(BOOK),
+        Some(f.mock.url(BOOK)),
         p,
         None,
     )
@@ -344,7 +344,7 @@ fn no_password_is_denied() {
         CardDavProvider::ICloud,
         f.mock.url("/"),
         "max@icloud.com".into(),
-        f.mock.url(BOOK),
+        Some(f.mock.url(BOOK)),
         p,
         None,
     )
@@ -365,7 +365,7 @@ fn password_fetched_once() {
             CardDavProvider::ICloud,
             f.mock.url("/"),
             "max@icloud.com".into(),
-            f.mock.url(BOOK),
+            Some(f.mock.url(BOOK)),
             p,
             None,
         )
@@ -385,7 +385,7 @@ fn availability_does_no_io() {
         CardDavProvider::ICloud,
         f.mock.url("/"),
         "max@icloud.com".into(),
-        f.mock.url(BOOK),
+        Some(f.mock.url(BOOK)),
         p,
         None,
     )
@@ -427,7 +427,7 @@ fn open_in_app_icloud_opens_web() {
         CardDavProvider::ICloud,
         f.mock.url("/"),
         "max@icloud.com".into(),
-        f.mock.url(BOOK),
+        Some(f.mock.url(BOOK)),
         p,
         Some(Box::new(move |url: &str| {
             o.lock().unwrap().push(url.to_string())
@@ -465,7 +465,7 @@ fn names_follow_provider() {
         CardDavProvider::ICloud,
         "https://contacts.icloud.com/".into(),
         "max@icloud.com".into(),
-        "https://p42-contacts.icloud.com/1/carddav/card/".into(),
+        Some("https://p42-contacts.icloud.com/1/carddav/card/".into()),
         p1,
         None,
     );
@@ -474,7 +474,7 @@ fn names_follow_provider() {
         CardDavProvider::Generic,
         "https://dav.example.com/remote.php/dav".into(),
         "max".into(),
-        "https://dav.example.com/remote.php/dav/addressbooks/max/contacts/".into(),
+        Some("https://dav.example.com/remote.php/dav/addressbooks/max/contacts/".into()),
         p2,
         None,
     );
@@ -489,10 +489,53 @@ fn production_source_rejects_http() {
         CardDavProvider::Generic,
         f.mock.url("/"),
         "max".into(),
-        f.mock.url(BOOK),
+        Some(f.mock.url(BOOK)),
         p,
         None,
     );
     assert!(matches!(src.get("UID-MAX"), Err(ContactError::Other(_))));
     assert!(f.mock.requests().is_empty());
+}
+
+#[test]
+fn without_addressbook_url_discovers_book_lazily() {
+    let f = fixture(default_cards());
+    let (p, asked) = pw(Some("x"));
+    let src = CardDavSource::new(
+        CardDavProvider::ICloud,
+        f.mock.url("/"),
+        "max@icloud.com".into(),
+        None,
+        p,
+        None,
+    )
+    .allow_loopback_http();
+    // Bauen fragt weder Netz noch Schlüsselbund.
+    assert!(f.mock.requests().is_empty());
+    assert_eq!(asked.load(Ordering::SeqCst), 0);
+
+    assert!(src.get("UID-MAX").unwrap().is_some());
+    assert_eq!(src.search("", 10).unwrap().len(), 3);
+    // Die Wurzel wurde nie als Adressbuch gelesen.
+    assert!(
+        !f.mock
+            .requests()
+            .iter()
+            .any(|r| r.path == "/" && (r.method == "REPORT" || r.depth() == Some("1")))
+    );
+    assert_eq!(f.book.lock().unwrap().multiget_hrefs.len(), 1);
+
+    // Nach Ablauf des Caches keine erneute Discovery.
+    let principal_hits = || {
+        f.mock
+            .requests()
+            .iter()
+            .filter(|r| r.path == PRINCIPAL)
+            .count()
+    };
+    let before = principal_hits();
+    let (src, clock) = with_clock(src);
+    clock.store(61, Ordering::SeqCst);
+    src.get("UID-MAX").unwrap();
+    assert_eq!(principal_hits(), before);
 }

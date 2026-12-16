@@ -19,7 +19,7 @@ const extras = {
   paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd" as const,
 }
 const choice = { addressIndex: 0, emailIndex: 0 }
-const icloud = { provider: "iCloud" as const, serverUrl: "https://contacts.icloud.com/", username: "max@icloud.com", addressbookUrl: null }
+const icloud = { provider: "iCloud" as const, serverUrl: "https://contacts.icloud.com/", username: "max@icloud.com", addressbookUrl: "https://contacts.icloud.com/addressbooks/kontakte/" }
 
 async function open(seed: FakeSeed = {}, hash = "#/settings/integrations") {
   const api = createFakeApi(seed)
@@ -91,6 +91,23 @@ test("save_clears_password_field", async () => {
   expect(await screen.findByText(/gespeichert im Schlüsselbund/)).toBeInTheDocument()
   expect(screen.getByLabelText("App-Passwort")).toHaveValue("")
   expect((await api.integrationsContactsGet()).active).toBe("carddav")
+})
+
+test("save_with_single_book_stores_its_url", async () => {
+  const api = await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("radio", { name: "iCloud" }))
+  await user.type(screen.getByRole("textbox", { name: "Apple-ID" }), "max@icloud.com")
+  await user.type(screen.getByLabelText("App-Passwort"), "richtig")
+  await user.click(screen.getByRole("button", { name: "Verbindung testen" }))
+  await screen.findByText(/^Verbunden/)
+  // Nur ein Adressbuch: keine Auswahl, aber dessen Adresse wird gespeichert.
+  expect(screen.queryByText("Adressbuch", { selector: "label" })).toBeNull()
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  await screen.findByText(/gespeichert im Schlüsselbund/)
+  expect((await api.integrationsContactsGet()).carddav?.addressbookUrl).toBe(
+    "https://contacts.icloud.com/addressbooks/kontakte/",
+  )
 })
 
 test("identity_fields_readonly_when_saved", async () => {

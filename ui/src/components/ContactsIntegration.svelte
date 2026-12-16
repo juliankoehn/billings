@@ -116,7 +116,8 @@
       provider: isIcloud ? "iCloud" : "generic",
       serverUrl: isIcloud ? ICLOUD_URL : serverUrl.trim(),
       username: username.trim(),
-      addressbookUrl: books.length > 1 ? (bookUrl ?? books[0].url) : null,
+      // Immer das gewählte oder einzige Adressbuch – nie die Server-Adresse.
+      addressbookUrl: selectedBook?.url ?? null,
     }
   }
 

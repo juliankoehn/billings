@@ -155,10 +155,8 @@ pub(crate) fn build_source_with(
                 account.provider,
                 server_url.clone(),
                 account.username.clone(),
-                account
-                    .addressbook_url
-                    .clone()
-                    .unwrap_or_else(|| server_url.clone()),
+                // Ohne gespeichertes Adressbuch ermittelt die Quelle es selbst beim ersten Zugriff.
+                account.addressbook_url.clone(),
                 Box::new(StoredPassword {
                     store: secrets,
                     account: keychain_account(

@@ -39,7 +39,10 @@ pub struct CardDavSource {
     provider: CardDavProvider,
     server_url: String,
     username: String,
-    addressbook_url: String,
+    /// Gespeichertes Adressbuch. `None` bei älteren Konten: dann beim ersten echten Zugriff
+    /// per Discovery ermittelt (erstes Adressbuch) und in `resolved_book` gemerkt.
+    addressbook_url: Option<String>,
+    resolved_book: Mutex<Option<String>>,
     password_provider: Box<dyn PasswordProvider>,
     password: Mutex<Option<String>>,
     opener: Option<Opener>,
@@ -66,7 +69,7 @@ impl CardDavSource {
         provider: CardDavProvider,
         server_url: String,
         username: String,
-        addressbook_url: String,
+        addressbook_url: Option<String>,
         password: Box<dyn PasswordProvider>,
         opener: Option<Opener>,
     ) -> Self {
@@ -75,6 +78,7 @@ impl CardDavSource {
             server_url,
             username,
             addressbook_url,
+            resolved_book: Mutex::new(None),
             password_provider: password,
             password: Mutex::new(None),
             opener,
@@ -148,10 +152,29 @@ impl CardDavSource {
         Ok(cache)
     }
 
+    /// Adresse des Adressbuchs; nie die Server-Adresse. Ohne gespeicherte Adresse einmalig
+    /// per Discovery (erstes Adressbuch), danach aus dem Speicher.
+    fn book_url(&self, creds: &Credentials) -> Result<String, CardDavError> {
+        if let Some(url) = &self.addressbook_url {
+            return Ok(url.clone());
+        }
+        let mut resolved = self.resolved_book.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(url) = resolved.as_ref() {
+            return Ok(url.clone());
+        }
+        let first = discover_with(&self.server_url, creds, self.policy)?
+            .into_iter()
+            .next()
+            .ok_or(CardDavError::NoAddressbook)?;
+        *resolved = Some(first.url.clone());
+        Ok(first.url)
+    }
+
     fn refresh(&self, old: Option<&Cache>, now: Instant) -> Result<Cache, CardDavError> {
         let creds = self.credentials().ok_or(CardDavError::Auth)?;
-        let client = Client::new(&self.addressbook_url, &creds, self.policy)?;
-        let listing = list_cards(&client, &self.addressbook_url)?;
+        let book_url = self.book_url(&creds)?;
+        let client = Client::new(&book_url, &creds, self.policy)?;
+        let listing = list_cards(&client, &book_url)?;
 
         let by_href: HashMap<&str, &str> = old
             .map(|c| {
@@ -188,11 +211,11 @@ impl CardDavSource {
             }
         }
 
-        let book_path = href_path(&self.addressbook_url, &self.addressbook_url);
+        let book_path = href_path(&book_url, &book_url);
         let book_dir = format!("{}/", book_path.trim_end_matches('/'));
         for batch in to_fetch.chunks(MULTIGET_BATCH) {
             let body = xml::multiget(batch.iter().map(String::as_str));
-            let res = client.report(&self.addressbook_url, &body)?;
+            let res = client.report(&book_url, &body)?;
             let mut pending: HashSet<&str> = batch.iter().map(String::as_str).collect();
             for r in res.multistatus()? {
                 let path = href_path(&res.url, &r.href);

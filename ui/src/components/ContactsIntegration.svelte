@@ -43,6 +43,7 @@
   let fieldErrors = $state<Record<string, string>>({})
   let busy = $state(false)
   let report = $state<SwitchReport | null>(null)
+  let sectionError = $state<string | null>(null)
 
   let askOpen = $state(false)
   let ask = $state<{ title: string; text: string; confirm: string; run: () => Promise<void>; cancel?: () => void } | null>(null)
@@ -98,6 +99,8 @@
     const previous = choice
     choice = to
     reset()
+    sectionError = null
+    password = ""
     if (to === "mac" || to === "none") {
       void requestSwitch(to === "mac" ? MAC : null, () => (choice = previous))
     } else if (account) {
@@ -168,15 +171,11 @@
   async function save() {
     if (!tested) return
     busy = true
+    sectionError = null
+    let saved = false
     try {
       await api.integrationsCarddavSave(input(), password || null)
-      password = ""
-      await load()
-      if (info?.active !== CARDDAV) {
-        await requestSwitch(CARDDAV)
-      } else {
-        toast("Verbindung gespeichert")
-      }
+      saved = true
     } catch (e) {
       const err = toApiError(e)
       if (err.issues.length) fieldErrors = Object.fromEntries(err.issues.map((i) => [i.field, i.message]))
@@ -185,6 +184,16 @@
     } finally {
       busy = false
     }
+    if (!saved) return
+    password = ""
+    try {
+      await load()
+    } catch (e) {
+      sectionError = describe(e)
+      return
+    }
+    if (info?.active !== CARDDAV) await requestSwitch(CARDDAV)
+    else toast("Verbindung gespeichert")
   }
 
   async function countLinks(): Promise<number> {
@@ -197,10 +206,13 @@
     const from = info?.active ?? null
     if (from === to) return
     let n = 0
+    sectionError = null
     try {
       n = from ? await countLinks() : 0
-    } catch {
-      n = 0
+    } catch (e) {
+      sectionError = `Verknüpfungen konnten nicht geprüft werden, die Quelle wurde nicht gewechselt: ${describe(e)}`
+      cancel?.()
+      return
     }
     const run = () => doSwitch(to)
     if (n === 0) {
@@ -230,8 +242,8 @@
       report = r.relinked + r.released.length > 0 ? r : null
       await load()
     } catch (e) {
-      testError = describe(e)
-      await load()
+      sectionError = `Die Quelle konnte nicht gewechselt werden: ${describe(e)}`
+      await load().catch(() => {})
     } finally {
       busy = false
     }
@@ -300,6 +312,10 @@
     </RadioGroup>
     {#if account}
       <p class="muted hint">Zum Wechseln des Anbieters erst die Verbindung trennen.</p>
+    {/if}
+
+    {#if sectionError}
+      <p class="bad section-error" role="alert">{sectionError}</p>
     {/if}
 
     {#if report}
@@ -450,6 +466,9 @@
   }
   .bad {
     color: var(--alert);
+  }
+  .section-error {
+    margin: 0.75rem 0 0;
   }
   .report {
     margin-top: 1rem;

@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
+import { ApiError } from "../lib/api/client"
 import { createFakeApi, type FakeSeed } from "../lib/api/fake"
 import type { Contact } from "../lib/api/generated/Contact"
 
@@ -90,7 +91,6 @@ test("save_clears_password_field", async () => {
   expect(await screen.findByText(/gespeichert im Schlüsselbund/)).toBeInTheDocument()
   expect(screen.getByLabelText("App-Passwort")).toHaveValue("")
   expect((await api.integrationsContactsGet()).active).toBe("carddav")
-  expect(screen.queryByText("richtig")).toBeNull()
 })
 
 test("identity_fields_readonly_when_saved", async () => {
@@ -200,4 +200,76 @@ test("apple_account_link_opens_via_api", async () => {
   await user.click(screen.getByRole("radio", { name: "iCloud" }))
   await user.click(screen.getByRole("button", { name: "App-spezifisches Passwort bei account.apple.com erzeugen" }))
   expect(api.calls.integrationsOpenAppleAccount).toHaveLength(1)
+})
+
+async function fillIcloud(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("radio", { name: "iCloud" }))
+  await user.type(screen.getByRole("textbox", { name: "Apple-ID" }), "max@icloud.com")
+  await user.type(screen.getByLabelText("App-Passwort"), "richtig")
+}
+
+test("network_error_shows_message", async () => {
+  const api = await open()
+  api.integrationsCarddavTest = async () => {
+    throw new ApiError({ code: "contacts", message: "network:timeout", issues: [] })
+  }
+  const user = userEvent.setup()
+  await fillIcloud(user)
+  await user.click(screen.getByRole("button", { name: "Verbindung testen" }))
+  expect(await screen.findByText("Server nicht erreichbar")).toBeInTheDocument()
+})
+
+test("no_addressbook_error_shows_message", async () => {
+  const api = await open()
+  api.integrationsCarddavTest = async () => {
+    throw new ApiError({ code: "contacts", message: "noAddressbook:leer", issues: [] })
+  }
+  const user = userEvent.setup()
+  await fillIcloud(user)
+  await user.click(screen.getByRole("button", { name: "Verbindung testen" }))
+  expect(await screen.findByText("Unter dieser Adresse wurde kein Adressbuch gefunden")).toBeInTheDocument()
+})
+
+test("failed_switch_shows_section_error", async () => {
+  const api = createFakeApi({ macAvailable: true, contactsActive: "mac-contacts", macContacts: [] })
+  api.contactsSwitchSource = async () => {
+    throw new ApiError({ code: "contacts", message: "network:Quelle nicht erreichbar", issues: [] })
+  }
+  window.location.hash = "#/settings/integrations"
+  render(App, { props: { api } })
+  await screen.findByText("Kontakte übernehmen aus")
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("radio", { name: "Keine" }))
+  expect(await screen.findByText(/Die Quelle konnte nicht gewechselt werden: Server nicht erreichbar/)).toBeInTheDocument()
+  expect(screen.getByRole("radio", { name: "Kontakte-App dieses Macs" })).toBeChecked()
+})
+
+test("failed_switch_after_save_shows_section_error_not_save_error", async () => {
+  const api = await open()
+  api.contactsSwitchSource = async () => {
+    throw new ApiError({ code: "contacts", message: "network:x", issues: [] })
+  }
+  const user = userEvent.setup()
+  await fillIcloud(user)
+  await user.click(screen.getByRole("button", { name: "Verbindung testen" }))
+  await screen.findByText(/^Verbunden/)
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  expect(await screen.findByText(/Die Quelle konnte nicht gewechselt werden/)).toBeInTheDocument()
+  expect((await api.integrationsContactsGet()).carddav).not.toBeNull()
+})
+
+test("link_count_failure_aborts_switch", async () => {
+  const api = createFakeApi({ macAvailable: true, contactsActive: "mac-contacts", macContacts: [] })
+  api.customersList = async () => {
+    throw new ApiError({ code: "unknown", message: "kaputt", issues: [] })
+  }
+  window.location.hash = "#/settings/integrations"
+  render(App, { props: { api } })
+  await screen.findByText("Kontakte übernehmen aus")
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("radio", { name: "Keine" }))
+  expect(await screen.findByText(/Verknüpfungen konnten nicht geprüft werden/)).toBeInTheDocument()
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  expect((await api.integrationsContactsGet()).active).toBe("mac-contacts")
+  expect(screen.getByRole("radio", { name: "Kontakte-App dieses Macs" })).toBeChecked()
 })

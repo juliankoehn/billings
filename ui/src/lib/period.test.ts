@@ -1,4 +1,4 @@
-import { periodLabel, periodRange, shiftPeriod } from "./period"
+import { periodLabel, periodRange, rangeProblem, shiftPeriod } from "./period"
 
 test("ranges per period kind", () => {
   expect(periodRange("month", "2026-02-15")).toEqual({ from: "2026-02-01", to: "2026-02-28" })
@@ -18,4 +18,11 @@ test("labels", () => {
   expect(periodLabel("quarter", "2026-10-01", "2026-12-31")).toBe("Q4 2026")
   expect(periodLabel("year", "2026-01-01", "2026-12-31")).toBe("2026")
   expect(periodLabel("custom", "2026-11-01", "2026-12-15")).toBe("01.11.2026 – 15.12.2026")
+})
+
+test("custom ranges are checked before querying", () => {
+  expect(rangeProblem("2026-11-01", "2026-12-15")).toBeNull()
+  expect(rangeProblem(null, "2026-12-15")).toBe("Zeitraum unvollständig")
+  expect(rangeProblem("2026-11-01", null)).toBe("Zeitraum unvollständig")
+  expect(rangeProblem("2026-12-16", "2026-12-15")).toBe("Ende liegt vor dem Anfang")
 })

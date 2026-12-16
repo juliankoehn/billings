@@ -586,7 +586,7 @@ fn render_payments(s: &InvoiceSnapshot) -> Vec<RenderPayment> {
         .collect()
 }
 
-fn fmt_money_precise(v: Decimal) -> String {
+pub(crate) fn fmt_money_precise(v: Decimal) -> String {
     if v.is_sign_negative() && !v.is_zero() {
         return format!("-{}", fmt_money_precise(-v));
     }

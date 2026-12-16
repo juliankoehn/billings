@@ -1,4 +1,5 @@
 pub(crate) mod document;
+pub mod report;
 
 pub use document::{country_name, fmt_date, fmt_decimal, fmt_iban, fmt_money};
 

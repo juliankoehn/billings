@@ -127,3 +127,20 @@ pub enum ReportFormat {
     Json,
     Pdf,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReportGroupBy {
+    Service,
+    Customer,
+    Month,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReportPrintOptions {
+    pub group_by: ReportGroupBy,
+    pub with_bookings: bool,
+}

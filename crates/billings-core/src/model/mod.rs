@@ -7,6 +7,7 @@ pub mod design;
 pub mod invoice;
 pub mod offer;
 pub mod project;
+pub mod report;
 pub mod settings;
 pub mod time;
 pub mod timeline;

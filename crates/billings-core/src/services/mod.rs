@@ -15,6 +15,7 @@ pub mod issue;
 pub mod offer;
 pub mod offer_pdf;
 pub mod project;
+pub mod report;
 pub mod settings;
 pub mod system_fields;
 pub mod time;
@@ -147,6 +148,10 @@ impl Core {
 
     pub fn offers(&self) -> offer::OfferService<'_> {
         offer::OfferService { core: self }
+    }
+
+    pub fn reports(&self) -> report::ReportService<'_> {
+        report::ReportService { core: self }
     }
 }
 

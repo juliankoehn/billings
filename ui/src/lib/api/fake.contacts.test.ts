@@ -51,4 +51,70 @@ describe("fake contacts", () => {
   it("has no sources without a seed", async () => {
     expect(await createFakeApi().contactsSources()).toEqual([])
   })
+
+  describe("carddav integration", () => {
+    const input = { provider: "iCloud" as const, serverUrl: "https://contacts.icloud.com", username: "max@icloud.com", addressbookUrl: null }
+    const card = (id: string, email: string): Contact => ({ ...contact(id, "Beispiel GmbH", "Kiel"), reference: { source: "carddav", externalId: id }, emails: [{ label: "work", address: email }] })
+
+    it("test returns the address book and rejects a wrong password with the auth prefix", async () => {
+      const api = createFakeApi()
+      const books = await api.integrationsCarddavTest(input, "richtig")
+      expect(books[0].name).toBe("Kontakte")
+      await expect(api.integrationsCarddavTest(input, "falsch")).rejects.toMatchObject({
+        code: "contacts",
+        message: expect.stringMatching(/^auth:/),
+      })
+    })
+
+    it("save without password keeps the old one, identity cannot change, remove clears active", async () => {
+      const api = createFakeApi({ macAvailable: true })
+      expect((await api.integrationsContactsGet()).macAvailable).toBe(true)
+      await api.integrationsCarddavSave(input, "richtig")
+      expect((await api.integrationsContactsGet()).hasPassword).toBe(true)
+      await api.integrationsCarddavSave(input, null)
+      expect((await api.integrationsContactsGet()).hasPassword).toBe(true)
+      await expect(api.integrationsCarddavTest(input, null)).resolves.toHaveLength(1)
+      await expect(api.integrationsCarddavSave({ ...input, username: "x@icloud.com" }, null)).rejects.toMatchObject({
+        issues: [{ field: "username", message: "Zum Ändern erst die Verbindung trennen" }],
+      })
+      await api.contactsSwitchSource("carddav")
+      expect((await api.integrationsContactsGet()).active).toBe("carddav")
+      await api.integrationsCarddavRemove()
+      const s = await api.integrationsContactsGet()
+      expect(s.active).toBeNull()
+      expect(s.carddav).toBeNull()
+      expect(s.hasPassword).toBe(false)
+    })
+
+    it("matches find an unlinked customer by email, link keeping leaves the customer untouched", async () => {
+      const api = createFakeApi({ contacts: [], carddavContacts: [card("u-1:ABPerson", "Büro@example.org")], customers: [{ companyName: "Alt", email: "büro@example.org", city: "Bonn" }] })
+      await api.integrationsCarddavSave(input, "richtig")
+      await api.contactsSwitchSource("carddav")
+      const m = await api.contactsMatches("u-1:ABPerson", { addressIndex: 0, emailIndex: 0 })
+      expect(m).toHaveLength(1)
+      expect(m[0]).toMatchObject({ customerName: "Alt", reason: "email" })
+      const c = await api.contactsLinkKeeping(m[0].customerId, "u-1:ABPerson", { addressIndex: 0, emailIndex: 0 })
+      expect(c.city).toBe("Bonn")
+      expect(await api.contactsMatches("u-1:ABPerson", { addressIndex: 0, emailIndex: 0 })).toEqual([])
+      expect((await api.contactsCheck("carddav"))[0].fields.map((f) => f.field)).toContain("city")
+    })
+
+    it("switch relinks by uid prefix and by email, releases the rest", async () => {
+      const api = createFakeApi({
+        contacts: [contact("a-1", "A", "Kiel"), contact("b-1", "B", "Kiel"), { ...contact("c-1", "C", "Kiel"), emails: [{ label: "work", address: "c@example.org" }] }],
+        carddavContacts: [card("a-1:ABPerson", "x@example.org"), card("new-b", "büro@example.org"), card("new-c", "c@example.org")],
+      })
+      const ch = { addressIndex: 0, emailIndex: 0 }
+      const a = await api.contactsCreateCustomer("fake-contacts", "a-1", ch, extras)
+      await api.contactsCreateCustomer("fake-contacts", "c-1", ch, extras)
+      await api.integrationsCarddavSave(input, "richtig")
+      const rep = await api.contactsSwitchSource("carddav")
+      expect(rep.relinked).toBe(2)
+      expect(rep.released).toEqual([])
+      expect((await api.contactsLinkOf(a.id))?.externalId).toBe("a-1:ABPerson")
+      const none = await api.contactsSwitchSource(null)
+      expect(none.released).toHaveLength(2)
+      expect((await api.integrationsContactsGet()).active).toBeNull()
+    })
+  })
 })

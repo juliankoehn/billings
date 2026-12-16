@@ -1,4 +1,8 @@
 import { ApiError, type BillingsApi } from "./client"
+import type { AddressBookInfo } from "./generated/AddressBookInfo"
+import type { ContactAccount } from "./generated/ContactAccount"
+import type { CustomerMatch } from "./generated/CustomerMatch"
+import type { SwitchReport } from "./generated/SwitchReport"
 import type { Availability } from "./generated/Availability"
 import type { Contact } from "./generated/Contact"
 import type { ContactField } from "./generated/ContactField"
@@ -119,6 +123,11 @@ export interface FakeSeed {
   customers?: Partial<CustomerInput>[]
   contacts?: Contact[]
   contactsAvailability?: Availability
+  /** Kontakte der CardDAV-Quelle (Quelle `carddav`). */
+  carddavContacts?: Contact[]
+  macAvailable?: boolean
+  /** Vorbelegte aktive Quelle; Standard: `fake-contacts`, wenn `contacts` gesetzt ist. */
+  contactsActive?: string | null
   nextNumber?: number
   today?: string
   version?: string
@@ -126,6 +135,9 @@ export interface FakeSeed {
 
 const CONTACT_FIELDS: ContactField[] = ["companyName", "contactName", "street", "postalCode", "city", "country", "email"]
 export const FAKE_CONTACT_SOURCE = "fake-contacts"
+const CARDDAV = "carddav"
+const APPLE_SUFFIX = ":ABPerson"
+const normText = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase()
 
 function contactFields(c: Contact, choice: LinkChoice): ContactFields {
   const work = (labels: string[]) => Math.max(0, labels.indexOf("work"))
@@ -165,7 +177,16 @@ export function createFakeApi(
   const confirmations = new Map<string, OrderConfirmation>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
-  const contactStore = new Map<string, Contact>((seed.contacts ?? []).map((c) => [c.reference.externalId, c]))
+  const toMap = (list: Contact[]) => new Map<string, Contact>(list.map((c) => [c.reference.externalId, c]))
+  const stores: Record<string, Map<string, Contact>> = {
+    [FAKE_CONTACT_SOURCE]: toMap(seed.contacts ?? []),
+    [CARDDAV]: toMap(seed.carddavContacts ?? []),
+  }
+  let active: string | null = seed.contactsActive !== undefined ? seed.contactsActive : seed.contacts ? FAKE_CONTACT_SOURCE : null
+  // Kontakte der aktiven Quelle; ohne aktive Quelle leer.
+  let contactStore: Map<string, Contact> = active ? stores[active] : new Map()
+  let account: ContactAccount | null = null
+  let password: string | null = null
   const links = new Map<string, FakeLink>()
   let idCounter = 0
   const id = () => `00000000-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`
@@ -530,8 +551,10 @@ export function createFakeApi(
       deleted.add(customerId)
     },
     async contactsSources() {
-      if (!seed.contacts) return []
-      return [{ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available", canOpen: true }]
+      const out = []
+      if (seed.contacts) out.push({ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available", canOpen: true })
+      if (account) out.push({ id: CARDDAV, name: "CardDAV", availability: "available" as const, canOpen: false })
+      return out
     },
     async contactsRequestAccess() {
       return seed.contactsAvailability ?? "available"
@@ -581,7 +604,7 @@ export function createFakeApi(
       const l = links.get(customerId)
       if (!l) return null
       return {
-        customerId, source: FAKE_CONTACT_SOURCE, externalId: l.externalId,
+        customerId, source: active ?? FAKE_CONTACT_SOURCE, externalId: l.externalId,
         addressIndex: l.choice.addressIndex, emailIndex: l.choice.emailIndex, linkedAt: today, checkedAt: today,
       }
     },
@@ -614,6 +637,114 @@ export function createFakeApi(
       customers.set(customerId, updated)
       l.base = now
       return structuredClone(updated)
+    },
+    async integrationsContactsGet() {
+      return { active, macAvailable: seed.macAvailable ?? false, carddav: account && { ...account }, hasPassword: password !== null }
+    },
+    async integrationsCarddavTest(input, given): Promise<AddressBookInfo[]> {
+      const pw = given || password
+      if (!pw) throw validation("password", "Passwort fehlt")
+      if (input.serverUrl.trim().toLowerCase().startsWith("http://"))
+        throw new ApiError({ code: "contacts", message: "insecure:Nur verschlüsselte Verbindungen (https) sind erlaubt", issues: [] })
+      if (pw !== "richtig") throw new ApiError({ code: "contacts", message: "auth:Anmeldung fehlgeschlagen", issues: [] })
+      return [{ url: `${input.serverUrl.replace(/\/+$/, "")}/addressbooks/kontakte/`, name: "Kontakte", count: stores[CARDDAV].size }]
+    },
+    async integrationsCarddavSave(input, given) {
+      const next = {
+        provider: input.provider,
+        serverUrl: input.serverUrl.trim(),
+        username: input.username.trim(),
+        addressbookUrl: input.addressbookUrl?.trim() || null,
+      }
+      if (account) {
+        const issues = (["provider", "serverUrl", "username", "addressbookUrl"] as const)
+          .filter((f) => account![f] !== next[f])
+          .map((f) => ({ field: f, message: "Zum Ändern erst die Verbindung trennen" }))
+        if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
+        account = { ...account, updatedAt: today }
+      } else {
+        account = { source: CARDDAV, ...next, createdAt: today, updatedAt: today }
+      }
+      if (given) password = given
+      return { ...account }
+    },
+    async integrationsCarddavRemove() {
+      account = null
+      password = null
+      if (active === CARDDAV) {
+        active = null
+        contactStore = new Map()
+        links.clear()
+      }
+    },
+    async integrationsOpenAppleAccount() {
+      track("integrationsOpenAppleAccount", [])
+    },
+    async contactsSwitchSource(to): Promise<SwitchReport> {
+      if (to !== null && !(to in stores)) throw new ApiError({ code: "contacts", message: `Unbekanntes Adressbuch: ${to}`, issues: [] })
+      if (to === CARDDAV && !account) throw validation("source", "Zuerst ein CardDAV-Konto verbinden")
+      if (to === active) return { relinked: 0, released: [] }
+      const target = to ? stores[to] : null
+      const taken = new Set<string>()
+      let relinked = 0
+      const released: SwitchReport["released"] = []
+      for (const [customerId, l] of [...links]) {
+        const customer = customers.get(customerId)!
+        if (deleted.has(customerId)) {
+          links.delete(customerId)
+          continue
+        }
+        let found: string | undefined
+        if (target) {
+          const bare = l.externalId.endsWith(APPLE_SUFFIX) ? l.externalId.slice(0, -APPLE_SUFFIX.length) : l.externalId
+          found = [l.externalId, bare, bare + APPLE_SUFFIX].find((id) => target.has(id))
+          const email = normText(l.base.email)
+          if (!found && email) {
+            const hits = [...target.values()].filter((c) => c.emails.some((e) => normText(e.address) === email))
+            if (hits.length === 1) found = hits[0].reference.externalId
+          }
+        }
+        if (found && !taken.has(found)) {
+          taken.add(found)
+          l.externalId = found
+          relinked++
+        } else {
+          links.delete(customerId)
+          released.push({ customerId, customerName: customer.companyName || customer.contactName })
+        }
+      }
+      active = to
+      contactStore = target ?? new Map()
+      return { relinked, released }
+    },
+    async contactsMatches(externalId, choice): Promise<CustomerMatch[]> {
+      const c = contactStore.get(externalId)
+      if (!c) throw validation("externalId", "Kontakt nicht gefunden")
+      const f = contactFields(c, choice)
+      const emails = c.emails.map((e) => normText(e.address)).filter(Boolean)
+      const name = normText(f.companyName || f.contactName)
+      const plz = normText(f.postalCode)
+      const byEmail: CustomerMatch[] = []
+      const byName: CustomerMatch[] = []
+      for (const cu of customers.values()) {
+        if (deleted.has(cu.id) || links.has(cu.id)) continue
+        const m = { customerId: cu.id, customerName: cu.companyName || cu.contactName, customerNumber: cu.customerNumber }
+        if (normText(cu.email) && emails.includes(normText(cu.email))) byEmail.push({ ...m, reason: "email" })
+        else if (name && plz && normText(cu.companyName || cu.contactName) === name && normText(cu.postalCode) === plz)
+          byName.push({ ...m, reason: "nameAndPostalCode" })
+      }
+      return [...byEmail, ...byName].slice(0, 5)
+    },
+    async contactsLinkKeeping(customerId, externalId, choice) {
+      const c = contactStore.get(externalId)
+      if (!c) throw validation("externalId", "Kontakt nicht gefunden")
+      const customer = customers.get(customerId)
+      if (!customer || deleted.has(customerId)) throw notFound()
+      if ([...links].some(([id, l]) => id !== customerId && l.externalId === externalId && !deleted.has(id)))
+        throw validation("externalId", "Kontakt ist bereits mit einem Kunden verknüpft")
+      const base = Object.fromEntries(CONTACT_FIELDS.map((f) => [f, customer[f]])) as unknown as ContactFields
+      links.set(customerId, { externalId, choice, base })
+      return structuredClone(customer)
     },
     async contactsOpen(_source, externalId) {
       track("contactsOpen", [externalId])

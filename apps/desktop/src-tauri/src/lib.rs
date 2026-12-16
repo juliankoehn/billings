@@ -4,13 +4,15 @@ mod contacts;
 #[cfg(target_os = "macos")]
 mod contacts_mac;
 mod environment;
+mod integrations;
+mod secrets;
 
 use billings_core::Core;
+use std::sync::Arc;
 use tauri::Manager;
 
 pub fn run() {
     tauri::Builder::default()
-        .manage(contacts::ContactRegistry::new(contacts::default_sources()))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -21,6 +23,17 @@ pub fn run() {
             if let Err(e) = backup::daily(&core, chrono::Local::now().date_naive(), 14) {
                 eprintln!("Backup fehlgeschlagen: {e}");
             }
+            // Aktive Kontaktquelle ohne Netz- und ohne Schlüsselbund-Zugriff bauen.
+            let secrets: Arc<dyn secrets::SecretStore> = Arc::new(secrets::KeyringStore);
+            let registry = contacts::ContactRegistry::new();
+            if let Some(id) = contacts::init_active_source(&core, contacts::DEFAULT_SOURCE)?
+                && let Some((source, can_open)) =
+                    contacts::build_source(&core, &id, secrets.clone(), app.handle())
+            {
+                registry.set_active(Some(source), can_open);
+            }
+            app.manage(registry);
+            app.manage(contacts::Secrets(secrets));
             app.manage(core);
             Ok(())
         })
@@ -54,6 +67,14 @@ pub fn run() {
             contacts::contacts_check,
             contacts::contacts_resolve,
             contacts::contacts_open,
+            contacts::contacts_matches,
+            contacts::contacts_link_keeping,
+            contacts::contacts_switch_source,
+            integrations::integrations_contacts_get,
+            integrations::integrations_carddav_test,
+            integrations::integrations_carddav_save,
+            integrations::integrations_carddav_remove,
+            integrations::integrations_open_apple_account,
             commands::invoices_list,
             commands::invoices_get,
             commands::invoices_create_draft,

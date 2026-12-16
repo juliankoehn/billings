@@ -91,6 +91,30 @@ fn normalized(mut input: CustomerInput) -> CustomerInput {
     input
 }
 
+/// Setzt die Kontaktfelder direkt (Adressbuch-Abgleich); umgeht die Sperre bewusst.
+pub(crate) fn apply_contact_fields(
+    conn: &Connection,
+    id: Uuid,
+    f: &crate::contact::ContactFields,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE customers SET company_name=?2, contact_name=?3, street=?4, postal_code=?5, city=?6,
+         country=?7, email=?8, updated_at=?9 WHERE id=?1",
+        params![
+            id.to_string(),
+            f.company_name,
+            f.contact_name,
+            f.street,
+            f.postal_code,
+            f.city,
+            f.country.trim().to_ascii_uppercase(),
+            f.email,
+            ts(now())
+        ],
+    )?;
+    Ok(())
+}
+
 impl CustomerService<'_> {
     pub fn list(&self, query: Option<String>) -> Result<Vec<Customer>> {
         let conn = self.core.conn();
@@ -124,13 +148,18 @@ impl CustomerService<'_> {
     }
 
     pub fn create(&self, input: CustomerInput) -> Result<Customer> {
+        let conn = self.core.conn();
+        self.create_on(&conn, input)
+    }
+
+    /// Wie `create`, aber auf einer bereits gehaltenen Verbindung (für atomare Abläufe).
+    pub(crate) fn create_on(&self, conn: &Connection, input: CustomerInput) -> Result<Customer> {
         let mut input = normalized(input);
         input.validate()?;
         let id = Uuid::now_v7();
         let t = ts(now());
-        let conn = self.core.conn();
         if input.customer_number.is_empty() {
-            let mut settings = load_settings(&conn)?;
+            let mut settings = load_settings(conn)?;
             let today = chrono::Local::now().date_naive();
             let mut n = settings.next_customer_number.max(1);
             loop {
@@ -147,7 +176,7 @@ impl CustomerService<'_> {
                 }
             }
             settings.next_customer_number = n;
-            save_settings(&conn, settings)?;
+            save_settings(conn, settings)?;
         }
         conn.execute(
             &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17)"),
@@ -171,14 +200,17 @@ impl CustomerService<'_> {
                 input.e_invoice_format.as_str()
             ],
         )?;
-        load_customer(&conn, id)
+        load_customer(conn, id)
     }
 
     pub fn update(&self, id: Uuid, input: CustomerInput) -> Result<Customer> {
         let input = normalized(input);
         input.validate()?;
         let conn = self.core.conn();
-        load_customer(&conn, id)?;
+        let current = load_customer(&conn, id)?;
+        if super::contact::is_linked(&conn, id, self.core.machine_id())? {
+            super::contact::ensure_contact_fields_unchanged(&current, &input)?;
+        }
         conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
              city=?7, country=?8, email=?9, vat_id=?10, leitweg_id=?11, note=?12, tax_mode=?13, payment_days=?14,

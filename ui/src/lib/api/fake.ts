@@ -1,4 +1,9 @@
 import { ApiError, type BillingsApi } from "./client"
+import type { Availability } from "./generated/Availability"
+import type { Contact } from "./generated/Contact"
+import type { ContactField } from "./generated/ContactField"
+import type { ContactFields } from "./generated/ContactFields"
+import type { LinkChoice } from "./generated/LinkChoice"
 import type { Article } from "./generated/Article"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
@@ -112,12 +117,41 @@ function addDays(iso: string, days: number) {
 export interface FakeSeed {
   settings?: Partial<Settings>
   customers?: Partial<CustomerInput>[]
+  contacts?: Contact[]
+  contactsAvailability?: Availability
   nextNumber?: number
   today?: string
   version?: string
 }
 
-export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Record<string, unknown[][]> } {
+const CONTACT_FIELDS: ContactField[] = ["companyName", "contactName", "street", "postalCode", "city", "country", "email"]
+export const FAKE_CONTACT_SOURCE = "fake-contacts"
+
+function contactFields(c: Contact, choice: LinkChoice): ContactFields {
+  const work = (labels: string[]) => Math.max(0, labels.indexOf("work"))
+  const ai = choice.addressIndex < c.addresses.length ? choice.addressIndex : work(c.addresses.map((a) => a.label))
+  const ei = choice.emailIndex < c.emails.length ? choice.emailIndex : work(c.emails.map((e) => e.label))
+  const a = c.addresses[ai]
+  return {
+    companyName: c.organization.trim(),
+    contactName: `${c.givenName.trim()} ${c.familyName.trim()}`.trim(),
+    street: a?.street.trim() ?? "",
+    postalCode: a?.postalCode.trim() ?? "",
+    city: a?.city.trim() ?? "",
+    country: a?.country.trim().toUpperCase() ?? "",
+    email: c.emails[ei]?.address.trim() ?? "",
+  }
+}
+
+interface FakeLink {
+  externalId: string
+  choice: LinkChoice
+  base: ContactFields
+}
+
+export function createFakeApi(
+  seed: FakeSeed = {},
+): BillingsApi & { calls: Record<string, unknown[][]>; setContact(c: Contact): void; removeContact(id: string): void } {
   const today = seed.today ?? "2026-12-01"
   let settings: Settings = { ...defaultSettings(), ...seed.settings }
   let sequence: NumberSequence = { nextNumber: seed.nextNumber ?? 1, year: null }
@@ -131,6 +165,8 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
   const confirmations = new Map<string, OrderConfirmation>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
+  const contactStore = new Map<string, Contact>((seed.contacts ?? []).map((c) => [c.reference.externalId, c]))
+  const links = new Map<string, FakeLink>()
   let idCounter = 0
   const id = () => `00000000-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`
   const track = (name: string, args: unknown[]) => (calls[name] ??= []).push(args)
@@ -477,12 +513,110 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
     },
     async customersUpdate(customerId, input) {
       validateCustomer(input)
+      const link = links.get(customerId)
+      if (link) {
+        const current = customers.get(customerId)!
+        const issues = CONTACT_FIELDS.filter((f) => current[f] !== input[f]).map((f) => ({
+          field: f,
+          message: "Wird vom Adressbuch geführt",
+        }))
+        if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
+      }
       const c = { ...customers.get(customerId)!, ...input }
       customers.set(customerId, c)
       return structuredClone(c)
     },
     async customersDelete(customerId) {
       deleted.add(customerId)
+    },
+    async contactsSources() {
+      if (!seed.contacts) return []
+      return [{ id: FAKE_CONTACT_SOURCE, name: "Kontakte (Test)", availability: seed.contactsAvailability ?? "available" }]
+    },
+    async contactsRequestAccess() {
+      return seed.contactsAvailability ?? "available"
+    },
+    async contactsSearch(_source, query) {
+      const q = query.trim().toLowerCase()
+      return [...contactStore.values()]
+        .filter((c) => !q || `${c.givenName} ${c.familyName} ${c.organization}`.toLowerCase().includes(q))
+        .slice(0, 25)
+        .map((c) => ({
+          reference: c.reference,
+          label: c.organization.trim() || `${c.givenName} ${c.familyName}`.trim(),
+          subtitle: c.addresses[0]?.city ?? "",
+        }))
+    },
+    async contactsGet(_source, externalId) {
+      const c = contactStore.get(externalId)
+      if (!c) throw validation("externalId", "Kontakt nicht gefunden")
+      return structuredClone(c)
+    },
+    async contactsCreateCustomer(_source, externalId, choice, extra) {
+      track("contactsCreateCustomer", [externalId, choice, extra])
+      const c = contactStore.get(externalId)
+      if (!c) throw validation("externalId", "Kontakt nicht gefunden")
+      if ([...links.values()].some((l) => l.externalId === externalId))
+        throw validation("externalId", "Kontakt ist bereits mit einem Kunden verknüpft")
+      const fields = contactFields(c, choice)
+      const customer = createCustomer({
+        customerNumber: "", ...extra, ...fields,
+      })
+      links.set(customer.id, { externalId, choice, base: fields })
+      return structuredClone(customer)
+    },
+    async contactsLink(customerId, _source, externalId, choice) {
+      const c = contactStore.get(externalId)
+      if (!c) throw validation("externalId", "Kontakt nicht gefunden")
+      const fields = contactFields(c, choice)
+      const updated = { ...customers.get(customerId)!, ...fields }
+      customers.set(customerId, updated)
+      links.set(customerId, { externalId, choice, base: fields })
+      return structuredClone(updated)
+    },
+    async contactsUnlink(customerId) {
+      links.delete(customerId)
+    },
+    async contactsLinkOf(customerId) {
+      const l = links.get(customerId)
+      if (!l) return null
+      return {
+        customerId, source: FAKE_CONTACT_SOURCE, externalId: l.externalId,
+        addressIndex: l.choice.addressIndex, emailIndex: l.choice.emailIndex, linkedAt: today, checkedAt: today,
+      }
+    },
+    async contactsCheck() {
+      const out = []
+      for (const [customerId, l] of links) {
+        const customer = customers.get(customerId)!
+        if (deleted.has(customerId)) continue
+        const contact = contactStore.get(l.externalId)
+        const name = customer.companyName || customer.contactName
+        if (!contact) {
+          out.push({ customerId, customerName: name, status: "contactMissing" as const, fields: [] })
+          continue
+        }
+        const now = contactFields(contact, l.choice)
+        const fields = CONTACT_FIELDS.filter((f) => now[f] !== l.base[f] && now[f] !== customer[f]).map((f) => ({
+          field: f, billings: customer[f], contact: now[f],
+        }))
+        if (fields.length) out.push({ customerId, customerName: name, status: "changed" as const, fields })
+      }
+      return out
+    },
+    async contactsResolve(customerId, _source, decisions) {
+      const l = links.get(customerId)
+      const contact = l && contactStore.get(l.externalId)
+      if (!l || !contact) throw notFound()
+      const now = contactFields(contact, l.choice)
+      const updated = { ...customers.get(customerId)! }
+      for (const d of decisions) if (d.take) updated[d.field] = now[d.field]
+      customers.set(customerId, updated)
+      l.base = now
+      return structuredClone(updated)
+    },
+    async contactsOpen(_source, externalId) {
+      track("contactsOpen", [externalId])
     },
     async invoicesList(status) {
       return [...invoices.values()]
@@ -1004,5 +1138,9 @@ export function createFakeApi(seed: FakeSeed = {}): BillingsApi & { calls: Recor
       return refresh(inv)
     },
   }
-  return Object.assign(api, { calls })
+  return Object.assign(api, {
+    calls,
+    setContact: (c: Contact) => void contactStore.set(c.reference.externalId, c),
+    removeContact: (externalId: string) => void contactStore.delete(externalId),
+  })
 }

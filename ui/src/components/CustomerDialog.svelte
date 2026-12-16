@@ -46,17 +46,20 @@
   let methods = $state<PaymentMethod[]>([])
   onMount(async () => (methods = (await api.settingsGet()).paymentMethods))
   let saving = $state(false)
+  let linked = $state(false)
 
   $effect(() => {
     if (!open) return
     errors.clear()
     const current = id
     loaded = false
+    linked = false
     if (!current) {
       input = empty()
       loaded = true
       return
     }
+    api.contactsLinkOf(current).then((l) => (linked = l !== null))
     api.customersGet(current).then(({ id: _, createdAt, updatedAt, ...rest }) => {
       input = rest
       loaded = true
@@ -98,14 +101,15 @@
     <DialogDescription>Anschrift und Steuerangaben erscheinen so auf der Rechnung.</DialogDescription>
 {#if loaded}
   <form onsubmit={save} class="dialog-form">
-    <TextField label="Firmenname" bind:value={input.companyName} error={errors.for("companyName")} />
-    <TextField label="Ansprechpartner" bind:value={input.contactName} />
-    <TextField label="Straße und Hausnummer" bind:value={input.street} error={errors.for("street")} class="wide" />
-    <TextField label="PLZ" bind:value={input.postalCode} error={errors.for("postalCode")} />
-    <TextField label="Ort" bind:value={input.city} error={errors.for("city")} />
+    {#if linked}<p class="wide muted">Name, Anschrift und E-Mail kommen aus dem Adressbuch. Änderungen bitte dort vornehmen („Im Adressbuch bearbeiten“).</p>{/if}
+    <TextField label="Firmenname" disabled={linked} bind:value={input.companyName} error={errors.for("companyName")} />
+    <TextField label="Ansprechpartner" disabled={linked} bind:value={input.contactName} />
+    <TextField label="Straße und Hausnummer" disabled={linked} bind:value={input.street} error={errors.for("street")} class="wide" />
+    <TextField label="PLZ" disabled={linked} bind:value={input.postalCode} error={errors.for("postalCode")} />
+    <TextField label="Ort" disabled={linked} bind:value={input.city} error={errors.for("city")} />
     <Field>
       <FieldLabel>Land</FieldLabel>
-      <Select bind:value={input.country} items={countries}>
+      <Select bind:value={input.country} items={countries} disabled={linked}>
         <SelectTrigger><SelectValue /></SelectTrigger>
         <SelectContent>
           {#each countries as c (c.value)}
@@ -114,7 +118,7 @@
         </SelectContent>
       </Select>
     </Field>
-    <TextField label="E-Mail" bind:value={input.email} inputmode="email" />
+    <TextField label="E-Mail" disabled={linked} bind:value={input.email} inputmode="email" />
     <Field class="wide">
       <FieldLabel>Umsatzsteuer</FieldLabel>
       <RadioGroup value={input.taxMode} onValueChange={(v) => { if (v) input.taxMode = v as TaxMode }} class="radio-row">

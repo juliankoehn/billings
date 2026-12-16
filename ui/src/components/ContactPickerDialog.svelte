@@ -1,0 +1,179 @@
+<script lang="ts">
+  import { Button } from "@ui-sdk/svelte/button"
+  import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
+  import { Input } from "@ui-sdk/svelte/input"
+  import { toApiError, useApi } from "../lib/api/client"
+  import type { Availability } from "../lib/api/generated/Availability"
+  import type { Contact } from "../lib/api/generated/Contact"
+  import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
+  import type { ContactSummary } from "../lib/api/generated/ContactSummary"
+  import type { Customer } from "../lib/api/generated/Customer"
+  import type { CustomerExtras } from "../lib/api/generated/CustomerExtras"
+  import type { TaxMode } from "../lib/api/generated/TaxMode"
+  import { taxModeLabels } from "../lib/countries"
+
+  interface Props {
+    open: boolean
+    source: ContactSourceInfo
+    /** Gesetzt: bestehenden Kunden verknüpfen. Sonst: neuen Kunden anlegen. */
+    customerId?: string | null
+    ondone: (customer: Customer) => void
+  }
+
+  let { open = $bindable(), source, customerId = null, ondone }: Props = $props()
+  const api = useApi()
+  let extras = $state<CustomerExtras>(freshExtras())
+  function freshExtras(): CustomerExtras {
+    return { vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd" }
+  }
+
+  let availability = $state<Availability>("available")
+  let query = $state("")
+  let results = $state<ContactSummary[]>([])
+  let picked = $state<Contact | null>(null)
+  let addressIndex = $state(0)
+  let emailIndex = $state(0)
+  let error = $state("")
+  let busy = $state(false)
+
+  $effect(() => {
+    if (!open) return
+    availability = source.availability
+    query = ""
+    picked = null
+    error = ""
+    extras = freshExtras()
+  })
+
+  $effect(() => {
+    if (!open || availability !== "available" || picked) return
+    const q = query
+    api.contactsSearch(source.id, q).then((list) => {
+      if (q === query) results = list
+    }).catch((e) => (error = toApiError(e).message))
+  })
+
+  async function allow() {
+    try {
+      availability = await api.contactsRequestAccess(source.id)
+    } catch (e) {
+      error = toApiError(e).message
+    }
+  }
+
+  async function pick(s: ContactSummary) {
+    error = ""
+    try {
+      const c = await api.contactsGet(source.id, s.reference.externalId)
+      const work = (labels: string[]) => Math.max(0, labels.indexOf("work"))
+      addressIndex = work(c.addresses.map((a) => a.label))
+      emailIndex = work(c.emails.map((e) => e.label))
+      picked = c
+    } catch (e) {
+      error = toApiError(e).message
+    }
+  }
+
+  async function submit() {
+    if (!picked) return
+    busy = true
+    error = ""
+    try {
+      const choice = { addressIndex, emailIndex }
+      const id = picked.reference.externalId
+      const customer = customerId
+        ? await api.contactsLink(customerId, source.id, id, choice)
+        : await api.contactsCreateCustomer(source.id, id, choice, $state.snapshot(extras))
+      open = false
+      ondone(customer)
+    } catch (e) {
+      const err = toApiError(e)
+      error = err.issues.length ? err.issues.map((i) => i.message).join(" · ") : err.message
+    } finally {
+      busy = false
+    }
+  }
+</script>
+
+<Dialog bind:open>
+  <DialogBackdrop />
+  <DialogContent class="form-dialog">
+    <DialogTitle>Kontakt aus Adressbuch</DialogTitle>
+    <DialogDescription>{source.name}: Name, Anschrift und E-Mail werden übernommen und bleiben mit dem Kontakt verknüpft.</DialogDescription>
+    {#if availability === "needsPermission"}
+      <p>Billings braucht Ihre Erlaubnis, Kontakte zu lesen.</p>
+      <Button data-variant="solid" onclick={allow}>Zugriff erlauben</Button>
+    {:else if availability === "denied"}
+      <p>Zugriff auf Kontakte ist nicht erlaubt. Bitte in den Systemeinstellungen unter „Datenschutz &amp; Sicherheit › Kontakte“ erlauben.</p>
+    {:else if picked}
+      <p><strong>{picked.organization || `${picked.givenName} ${picked.familyName}`}</strong></p>
+      {#if picked.addresses.length > 1}
+        <fieldset>
+          <legend>Adresse</legend>
+          {#each picked.addresses as a, i (i)}
+            <label><input type="radio" name="address" checked={addressIndex === i} onchange={() => (addressIndex = i)} />{a.street}, {a.postalCode} {a.city}{a.label ? ` (${a.label})` : ""}</label>
+          {/each}
+        </fieldset>
+      {/if}
+      {#if picked.emails.length > 1}
+        <fieldset>
+          <legend>E-Mail</legend>
+          {#each picked.emails as m, i (i)}
+            <label><input type="radio" name="email" checked={emailIndex === i} onchange={() => (emailIndex = i)} />{m.address}{m.label ? ` (${m.label})` : ""}</label>
+          {/each}
+        </fieldset>
+      {/if}
+      {#if !customerId}
+        <fieldset>
+          <legend>Umsatzsteuer</legend>
+          {#each Object.entries(taxModeLabels) as [value, label] (value)}
+            <label><input type="radio" name="taxMode" checked={extras.taxMode === value} onchange={() => (extras.taxMode = value as TaxMode)} />{label}</label>
+          {/each}
+        </fieldset>
+        <label class="extra">USt-IdNr.<Input aria-label="USt-IdNr." bind:value={extras.vatId} /></label>
+        <label class="extra">Leitweg-ID<Input aria-label="Leitweg-ID" bind:value={extras.leitwegId} /></label>
+        <fieldset>
+          <legend>E-Rechnung</legend>
+          <label><input type="radio" name="eInvoice" checked={extras.eInvoiceFormat === "zugferd"} onchange={() => (extras.eInvoiceFormat = "zugferd")} />ZUGFeRD im PDF (Standard)</label>
+          <label><input type="radio" name="eInvoice" checked={extras.eInvoiceFormat === "xrechnung"} onchange={() => (extras.eInvoiceFormat = "xrechnung")} />XRechnung (Behörden, Leitweg-ID nötig)</label>
+        </fieldset>
+      {/if}
+      {#if error}<p role="alert">{error}</p>{/if}
+      <div class="dialog-actions">
+        <Button type="button" onclick={() => (picked = null)}>Zurück</Button>
+        <Button type="button" data-variant="solid" disabled={busy} onclick={submit}>{customerId ? "Verknüpfen" : "Kunden anlegen"}</Button>
+      </div>
+    {:else}
+      <Input type="search" aria-label="Kontakte suchen" placeholder="Name oder Firma" bind:value={query} />
+      <ul class="contact-results">
+        {#each results as r (r.reference.externalId)}
+          <li><button type="button" class="quiet-button" onclick={() => pick(r)}>{r.label}{r.subtitle ? ` · ${r.subtitle}` : ""}</button></li>
+        {:else}
+          <li class="muted">Keine Kontakte gefunden.</li>
+        {/each}
+      </ul>
+      {#if error}<p role="alert">{error}</p>{/if}
+    {/if}
+    <div class="dialog-actions">
+      <DialogClose type="button">Schließen</DialogClose>
+    </div>
+  </DialogContent>
+</Dialog>
+
+<style>
+  .contact-results {
+    list-style: none;
+    margin: 0.75rem 0;
+    padding: 0;
+    max-height: 18rem;
+    overflow: auto;
+  }
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0.75rem 0;
+  }
+  fieldset label {
+    display: block;
+  }
+</style>

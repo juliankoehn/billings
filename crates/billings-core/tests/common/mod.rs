@@ -110,3 +110,28 @@ pub fn draft_with(
 }
 
 pub mod offer_setup;
+
+use billings_core::contact::{Contact, ContactRef, LabeledEmail, PostalAddress};
+
+pub fn contact_sample(id: &str, org: &str, city: &str) -> Contact {
+    Contact {
+        reference: ContactRef {
+            source: "memory".into(),
+            external_id: id.into(),
+        },
+        given_name: "Erika".into(),
+        family_name: "Beispiel".into(),
+        organization: org.into(),
+        addresses: vec![PostalAddress {
+            label: "work".into(),
+            street: "Werkstraße 2".into(),
+            postal_code: "24103".into(),
+            city: city.into(),
+            country: "DE".into(),
+        }],
+        emails: vec![LabeledEmail {
+            label: "work".into(),
+            address: "büro@example.org".into(),
+        }],
+    }
+}

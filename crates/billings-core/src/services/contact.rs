@@ -530,11 +530,19 @@ impl ContactService<'_> {
             ));
         }
         let old = self.active_source(None)?;
+        if let (Some(old), Some(new)) = (&old, to)
+            && new.id() == old
+        {
+            // Dieselbe Quelle: nichts neu zuordnen, nichts lösen.
+            self.set_active_source(Some(old))?;
+            return Ok(SwitchReport {
+                relinked: 0,
+                released: Vec::new(),
+            });
+        }
         let rows = match &old {
-            Some(old) if to.is_none_or(|n| n.id() != old) => {
-                self.rows(&self.core.conn(), old, None)?
-            }
-            _ => Vec::new(),
+            Some(old) => self.rows(&self.core.conn(), old, None)?,
+            None => Vec::new(),
         };
         // Zuordnung ohne Datenbanksperre und ohne Änderung berechnen.
         let mut plan: Vec<(LinkRow, Option<String>)> = Vec::new();
@@ -560,10 +568,18 @@ impl ContactService<'_> {
         let mut released = Vec::new();
         for (row, target) in plan {
             let target = match (&target, to) {
-                (Some(id), Some(new)) => self
-                    .ensure_free(&tx, new.id(), id, Some(row.customer_id))
-                    .ok()
-                    .map(|()| (new.id(), id.clone())),
+                (Some(id), Some(new)) => {
+                    match self.ensure_free(&tx, new.id(), id, Some(row.customer_id)) {
+                        Ok(()) => Some((new.id(), id.clone())),
+                        // Nur „Kontakt bereits verknüpft“ löst den Kunden; alles andere bricht ab.
+                        Err(CoreError::Validation(v))
+                            if v.iter().any(|i| i.field == "externalId") =>
+                        {
+                            None
+                        }
+                        Err(e) => return Err(e),
+                    }
+                }
                 _ => None,
             };
             match target {

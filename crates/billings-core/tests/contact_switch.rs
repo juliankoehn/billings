@@ -68,7 +68,7 @@ fn relinks_by_uid_prefix() {
 }
 
 #[test]
-fn relinks_with_suffix_added_and_same_id() {
+fn relinks_when_suffix_is_added_or_unchanged() {
     let t = common::core();
     account(&t);
     let a = linked(&t, "U-1", "Eins", "a@x.de");
@@ -279,5 +279,97 @@ fn switch_sets_active_source() {
     assert_eq!(
         t.core.contacts().active_source(None).unwrap().as_deref(),
         Some("carddav")
+    );
+}
+
+#[test]
+fn switching_to_active_source_keeps_links() {
+    let t = common::core();
+    account(&t);
+    let new = carddav(vec![contact("carddav", "N-1", "Eins", "a@x.de")]);
+    t.core
+        .contacts()
+        .set_active_source(Some("carddav"))
+        .unwrap();
+    let c = t
+        .core
+        .contacts()
+        .create_customer(
+            &new,
+            "N-1",
+            LinkChoice::default(),
+            CustomerExtras::default(),
+        )
+        .unwrap();
+    let r = t.core.contacts().switch_source(Some(&new)).unwrap();
+    assert_eq!(r.relinked, 0);
+    assert!(r.released.is_empty());
+    assert_eq!(
+        t.core
+            .contacts()
+            .link_of(c.id)
+            .unwrap()
+            .unwrap()
+            .external_id,
+        "N-1"
+    );
+}
+
+/// Quelle, deren Suche nur über E-Mail-Adressen trifft.
+struct EmailSearch(MemoryContacts);
+impl ContactSource for EmailSearch {
+    fn id(&self) -> &'static str {
+        "carddav"
+    }
+    fn name(&self) -> String {
+        "x".into()
+    }
+    fn availability(&self) -> Availability {
+        Availability::Available
+    }
+    fn request_access(&self) -> Result<Availability, ContactError> {
+        Ok(Availability::Available)
+    }
+    fn search(&self, q: &str, l: usize) -> Result<Vec<ContactSummary>, ContactError> {
+        let all = self.0.search("", 100)?;
+        let mut out = Vec::new();
+        for s in all {
+            let c = self.0.get(&s.reference.external_id)?.unwrap();
+            if c.emails.iter().any(|e| e.address.eq_ignore_ascii_case(q)) {
+                out.push(s);
+            }
+        }
+        out.truncate(l);
+        Ok(out)
+    }
+    fn get(&self, id: &str) -> Result<Option<Contact>, ContactError> {
+        self.0.get(id)
+    }
+    fn open_in_app(&self, _: &str) -> Result<(), ContactError> {
+        Ok(())
+    }
+}
+
+#[test]
+fn relinks_via_email_search_only() {
+    let t = common::core();
+    account(&t);
+    let c = linked(&t, "OLD-1", "Alter Name", "a@x.de");
+    let new = EmailSearch(carddav(vec![contact(
+        "carddav",
+        "N-9",
+        "Ganz Anders",
+        "A@x.de",
+    )]));
+    let r = t.core.contacts().switch_source(Some(&new)).unwrap();
+    assert_eq!(r.relinked, 1);
+    assert_eq!(
+        t.core
+            .contacts()
+            .link_of(c.id)
+            .unwrap()
+            .unwrap()
+            .external_id,
+        "N-9"
     );
 }

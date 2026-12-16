@@ -404,10 +404,11 @@ impl ContactService<'_> {
             .filter(|e| !e.is_empty())
             .collect();
         let plz = norm(&fields.postal_code);
-        let (name, name_of): (String, fn(&Customer) -> &str) = if fields.company_name.is_empty() {
-            (norm(&fields.contact_name), |c| &c.contact_name)
+        // Anzeigename beider Seiten: Firma, sonst Ansprechpartner.
+        let name = if fields.company_name.is_empty() {
+            norm(&fields.contact_name)
         } else {
-            (norm(&fields.company_name), |c| &c.company_name)
+            norm(&fields.company_name)
         };
         let customers = self.core.customers().list(None)?;
         let conn = self.core.conn();
@@ -422,7 +423,7 @@ impl ContactService<'_> {
                 MatchReason::Email
             } else if !name.is_empty()
                 && !plz.is_empty()
-                && norm(name_of(&c)) == name
+                && norm(&c.display_name()) == name
                 && norm(&c.postal_code) == plz
             {
                 MatchReason::NameAndPostalCode

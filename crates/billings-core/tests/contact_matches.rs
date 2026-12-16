@@ -187,3 +187,58 @@ fn link_keeping_respects_unique_contact() {
         e => panic!("unexpected: {e:?}"),
     }
 }
+
+#[test]
+fn name_match_uses_display_name_on_both_sides() {
+    let t = common::core();
+    let svc = t.core.contacts();
+    // Kontakt-Firma gegen Kunde ohne Firma, dessen Ansprechpartner so heißt.
+    let person = mk(&t, |i| {
+        i.company_name = String::new();
+        i.contact_name = "X".into();
+        i.postal_code = "50667".into();
+    });
+    let m = svc
+        .matches(&contact("X", "50667", &[]), LinkChoice::default())
+        .unwrap();
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].customer_id, person.id);
+
+    // Reiner Personenkontakt gegen Kunde mit Firma: kein Treffer über den Ansprechpartner.
+    let t = common::core();
+    mk(&t, |i| {
+        i.company_name = "Foo GmbH".into();
+        i.contact_name = "Erika Beispiel".into();
+        i.postal_code = "24103".into();
+    });
+    assert!(
+        t.core
+            .contacts()
+            .matches(&contact("", "24103", &[]), LinkChoice::default())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn no_name_match_without_postal_code_or_name() {
+    let t = common::core();
+    mk(&t, |i| {
+        i.company_name = "Max GmbH".into();
+        i.postal_code = "50667".into();
+    });
+    let svc = t.core.contacts();
+    assert!(
+        svc.matches(&contact("Max GmbH", "", &[]), LinkChoice::default())
+            .unwrap()
+            .is_empty()
+    );
+    let mut nameless = contact("", "50667", &[]);
+    nameless.given_name.clear();
+    nameless.family_name.clear();
+    assert!(
+        svc.matches(&nameless, LinkChoice::default())
+            .unwrap()
+            .is_empty()
+    );
+}

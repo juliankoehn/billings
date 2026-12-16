@@ -197,6 +197,77 @@ fn apply_fields(mut input: CustomerInput, f: &ContactFields) -> CustomerInput {
     input
 }
 
+/// Kunde, dessen Verknüpfung beim Quellenwechsel nicht übertragen werden konnte.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReleasedCustomer {
+    pub customer_id: Uuid,
+    pub customer_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SwitchReport {
+    pub relinked: u32,
+    pub released: Vec<ReleasedCustomer>,
+}
+
+const SUFFIX: &str = ":ABPerson";
+const SWITCH_SEARCH_LIMIT: usize = 25;
+
+fn same_email(a: &str, b: &str) -> bool {
+    !a.trim().is_empty() && a.trim().to_lowercase() == b.trim().to_lowercase()
+}
+
+/// Sucht den Kontakt der neuen Quelle zu einer alten Verknüpfung: erst über die Kennung (mit und
+/// ohne Apple-Suffix), dann über die gespeicherte E-Mail-Adresse, wenn sie genau einen Kontakt trifft.
+fn find_counterpart(new: &dyn ContactSource, row: &LinkRow) -> Result<Option<String>> {
+    let old = row.external_id.as_str();
+    let bare = old.strip_suffix(SUFFIX).unwrap_or(old);
+    let candidates = vec![old.to_string(), bare.to_string(), format!("{bare}{SUFFIX}")];
+    let mut seen = Vec::new();
+    for id in candidates {
+        if seen.contains(&id) {
+            continue;
+        }
+        if new.get(&id)?.is_some() {
+            return Ok(Some(id));
+        }
+        seen.push(id);
+    }
+    let email = row.base.email.trim();
+    if email.is_empty() {
+        return Ok(None);
+    }
+    let name = if row.base.company_name.trim().is_empty() {
+        row.base.contact_name.trim()
+    } else {
+        row.base.company_name.trim()
+    };
+    let mut ids: Vec<String> = Vec::new();
+    for query in [email, name] {
+        if query.is_empty() {
+            continue;
+        }
+        for hit in new.search(query, SWITCH_SEARCH_LIMIT)? {
+            if !ids.contains(&hit.reference.external_id) {
+                ids.push(hit.reference.external_id);
+            }
+        }
+    }
+    let mut found: Vec<String> = Vec::new();
+    for id in ids {
+        if let Some(c) = new.get(&id)?
+            && c.emails.iter().any(|e| same_email(&e.address, email))
+        {
+            found.push(id);
+        }
+    }
+    Ok(if found.len() == 1 { found.pop() } else { None })
+}
+
 fn fetch(source: &dyn ContactSource, external_id: &str) -> Result<Contact> {
     source
         .get(external_id)?
@@ -444,6 +515,92 @@ impl ContactService<'_> {
         by_email.extend(by_name);
         by_email.truncate(MAX_MATCHES);
         Ok(by_email)
+    }
+
+    /// Wechselt die aktive Quelle dieser Maschine. Verknüpfungen der bisherigen aktiven Quelle
+    /// werden – mit altem Abgleichsstand – auf die neue Quelle übertragen; nicht eindeutig
+    /// zuordenbare werden gelöst. `None` wählt „Keine“ und löst alle. Die alte Quelle wird nicht
+    /// befragt; ein Fehler der neuen bricht den Wechsel ab, ohne etwas zu ändern.
+    pub fn switch_source(&self, to: Option<&dyn ContactSource>) -> Result<SwitchReport> {
+        if let Some(new) = to
+            && new.availability() != crate::contact::Availability::Available
+        {
+            return Err(CoreError::Contacts(
+                "Die neue Kontaktquelle ist nicht verfügbar".into(),
+            ));
+        }
+        let old = self.active_source(None)?;
+        let rows = match &old {
+            Some(old) if to.is_none_or(|n| n.id() != old) => {
+                self.rows(&self.core.conn(), old, None)?
+            }
+            _ => Vec::new(),
+        };
+        // Zuordnung ohne Datenbanksperre und ohne Änderung berechnen.
+        let mut plan: Vec<(LinkRow, Option<String>)> = Vec::new();
+        let mut taken: Vec<String> = Vec::new();
+        for row in rows {
+            let target = match to {
+                Some(new) => find_counterpart(new, &row)?,
+                None => None,
+            };
+            let target = target.filter(|id| {
+                let free = !taken.contains(id);
+                if free {
+                    taken.push(id.clone());
+                }
+                free
+            });
+            plan.push((row, target));
+        }
+        let conn = self.core.conn();
+        let tx = conn.unchecked_transaction()?;
+        let machine = self.core.machine_id().to_string();
+        let mut relinked = 0;
+        let mut released = Vec::new();
+        for (row, target) in plan {
+            let target = match (&target, to) {
+                (Some(id), Some(new)) => self
+                    .ensure_free(&tx, new.id(), id, Some(row.customer_id))
+                    .ok()
+                    .map(|()| (new.id(), id.clone())),
+                _ => None,
+            };
+            match target {
+                Some((source, id)) => {
+                    tx.execute(
+                        "UPDATE contact_links SET source=?1, external_id=?2
+                         WHERE customer_id=?3 AND machine_id=?4",
+                        params![source, id, row.customer_id.to_string(), machine],
+                    )?;
+                    relinked += 1;
+                }
+                None => {
+                    released.push(ReleasedCustomer {
+                        customer_id: row.customer_id,
+                        customer_name: load_customer(&tx, row.customer_id)?.display_name(),
+                    });
+                    tx.execute(
+                        "DELETE FROM contact_links WHERE customer_id=?1 AND machine_id=?2",
+                        params![row.customer_id.to_string(), machine],
+                    )?;
+                }
+            }
+        }
+        if let Some(old) = &old {
+            // Reste der alten Quelle (z. B. von gelöschten Kunden) freigeben.
+            tx.execute(
+                "DELETE FROM contact_links WHERE source=?1 AND machine_id=?2",
+                params![old, machine],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO contact_settings (machine_id, active_source) VALUES (?1, ?2)
+             ON CONFLICT(machine_id) DO UPDATE SET active_source = excluded.active_source",
+            params![machine, to.map(|n| n.id())],
+        )?;
+        tx.commit()?;
+        Ok(SwitchReport { relinked, released })
     }
 
     pub fn unlink(&self, customer_id: Uuid) -> Result<()> {

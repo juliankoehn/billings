@@ -123,6 +123,7 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 - [x] Teilabrechnung von Angeboten nach Positionen und Mengen
 - [x] Abschlags- und Schlussrechnungen aus Angeboten
 - [x] Adressbuch-Anbindung (macOS Kontakte), weitere Adapter dokumentiert: [docs/contacts.md](docs/contacts.md)
+- [x] iCloud-/CardDAV-Adressbuch als Kontaktquelle (Einstellungen › Integrationen): [docs/contacts.md](docs/contacts.md#carddav-icloud-und-andere)
 - [ ] Mahnwesen und Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe
 - [ ] Sync zwischen Rechnern über S3-kompatiblen Speicher

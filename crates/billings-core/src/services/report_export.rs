@@ -3,7 +3,11 @@ use crate::error::Result;
 use crate::model::invoice::{InvoiceKind, InvoiceStatus};
 use crate::model::report::*;
 use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money};
+use crate::pdf::report::{RenderReport, render};
+use crate::services::settings::load_settings;
+use chrono::Datelike;
 use serde_json::json;
+use std::path::Path;
 
 const CSV_HEADER: [&str; 17] = [
     "Datum",
@@ -121,5 +125,129 @@ impl ReportService<'_> {
             fmt_date(filter.from),
             fmt_date(filter.to)
         )
+    }
+
+    /// Druck-PDF mit Summen, der gewählten Gruppierung und auf Wunsch den Buchungen.
+    pub fn pdf(&self, filter: &ReportFilter, options: &ReportPrintOptions) -> Result<Vec<u8>> {
+        let r = self.run(filter)?;
+        let (settings, filters) = {
+            let conn = self.core.conn();
+            let settings = load_settings(&conn)?;
+            let names = |sql: &str, ids: &[uuid::Uuid]| -> Result<Vec<String>> {
+                ids.iter()
+                    .map(|id| {
+                        Ok(conn
+                            .query_row(sql, [id.to_string()], |row| row.get::<_, String>(0))
+                            .unwrap_or_else(|_| id.to_string()))
+                    })
+                    .collect()
+            };
+            let mut filters = Vec::new();
+            for (label, sql, ids) in [
+                (
+                    "Leistung",
+                    "SELECT title FROM articles WHERE id = ?1",
+                    &filter.article_ids,
+                ),
+                (
+                    "Kunde",
+                    "SELECT CASE WHEN company_name != '' THEN company_name ELSE contact_name END FROM customers WHERE id = ?1",
+                    &filter.customer_ids,
+                ),
+                (
+                    "Projekt",
+                    "SELECT name FROM projects WHERE id = ?1",
+                    &filter.project_ids,
+                ),
+            ] {
+                if !ids.is_empty() {
+                    filters.push(format!("{label}: {}", names(sql, ids)?.join(", ")));
+                }
+            }
+            (settings, filters)
+        };
+        let euro = |v: rust_decimal::Decimal| format!("{} €", fmt_money(v));
+        let mut totals = vec![["Netto".to_string(), euro(r.totals.net)]];
+        if let (Some(tax), Some(gross)) = (r.totals.tax, r.totals.gross) {
+            totals.push(["USt".into(), euro(tax)]);
+            totals.push(["Brutto".into(), euro(gross)]);
+        }
+        totals.push(["Stunden".into(), fmt_decimal(r.totals.hours)]);
+        totals.push(["Rechnungen".into(), r.totals.invoices.to_string()]);
+        let (group_title, groups) = match options.group_by {
+            ReportGroupBy::Service => ("nach Leistung", &r.by_service),
+            ReportGroupBy::Customer => ("nach Kunde", &r.by_customer),
+            ReportGroupBy::Month => ("nach Monat", &r.by_month),
+        };
+        let today = chrono::Local::now().date_naive();
+        let data = RenderReport {
+            company: settings.company.name.clone(),
+            title: format!(
+                "Auswertung {} – {}",
+                fmt_date(filter.from),
+                fmt_date(filter.to)
+            ),
+            basis: match filter.basis {
+                ReportBasis::InvoiceDate => "nach Rechnungsdatum".into(),
+                ReportBasis::PaymentDate => "nach Zahlungseingang".into(),
+            },
+            filters,
+            created: format!("Erstellt am {}", fmt_date(today)),
+            date: [today.year(), today.month() as i32, today.day() as i32],
+            totals,
+            note: r
+                .totals
+                .tax
+                .is_none()
+                .then(|| "USt und Brutto nur ohne Leistungsfilter".to_string()),
+            empty: r.bookings.is_empty(),
+            group_title: group_title.into(),
+            groups: groups
+                .iter()
+                .map(|g| {
+                    [
+                        g.label.clone(),
+                        euro(g.net),
+                        fmt_decimal(g.hours),
+                        format!("{} %", fmt_decimal(g.share)),
+                        g.invoices.to_string(),
+                    ]
+                })
+                .collect(),
+            bookings: options.with_bookings.then(|| {
+                r.bookings
+                    .iter()
+                    .map(|b| {
+                        [
+                            fmt_date(b.date),
+                            b.invoice_number.clone(),
+                            b.customer_name.clone(),
+                            b.service.clone(),
+                            b.title.clone(),
+                            euro(b.net),
+                        ]
+                    })
+                    .collect()
+            }),
+        };
+        let design = settings.design.clone();
+        render(&data, design.font.family(), &design.accent)
+    }
+
+    /// Schreibt CSV, JSON oder PDF an den gewählten Ort.
+    pub fn export(
+        &self,
+        filter: &ReportFilter,
+        format: ReportFormat,
+        print: &ReportPrintOptions,
+        target: &Path,
+    ) -> Result<()> {
+        let bytes = match format {
+            ReportFormat::Csv => self.csv(filter)?.into_bytes(),
+            ReportFormat::Json => self.json(filter)?.into_bytes(),
+            ReportFormat::Pdf => self.pdf(filter, print)?,
+        };
+        std::fs::write(target, bytes)?;
+        Ok(())
     }
 }

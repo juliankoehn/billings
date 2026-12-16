@@ -33,6 +33,7 @@ Weil die alte Rechnungssoftware plötzlich Abo und Cloud wollte. Billings ist de
 | 📁 **Projekte mit Budget** | Rechnungen und Zeit je Auftrag bündeln, auch nachträglich zuordnen. Budget in Euro und Stunden, Laufzeit, Leistungen mit eigenem Stundensatz aus dem Produktkatalog. |
 | ⏱️ **Zeit erfassen und abrechnen** | Einträge oder Timer in der Kopfzeile, abrechenbar oder nicht. „Stunden abrechnen“ macht daraus Positionen im gewählten Takt – auf Wunsch mit Stundennachweis als eigener Seite. Keine Stunde wird doppelt abgerechnet. |
 | 📝 **Angebote und Auftragsbestätigungen** | Angebote mit eigenem Nummernkreis, Gültigkeit, Überschriften und optionalen Positionen – im selben Design wie die Rechnung. Nach der Zusage eine Auftragsbestätigung mit eigener Nummer, dann mit einem Klick die Rechnung – oder in Teilen nach Positionen und Mengen, mit Abrechnungsstand und markierten Mehrmengen. Alternativ Abschläge nach Zahlungsplan und eine Schlussrechnung, die bezahlte Abschläge samt Umsatzsteuer abzieht (§ 14 Abs. 5 UStG), als gültige E-Rechnung. |
+| 📊 **Auswertung** | Umsatz je Zeitraum nach Rechnungsdatum oder Zahlungseingang, gefiltert nach Leistung, Kunde und Projekt. Gruppiert nach Leistung, Kunde oder Monat, mit allen Buchungen – Stornos und Abschläge sauber verrechnet. Export als CSV oder JSON, Druck als PDF. |
 | 🔁 **Monatsrechnung in 3 Klicks** | Duplizieren schiebt den Leistungszeitraum automatisch einen Monat weiter. |
 | 🧾 **Steuer korrekt** | Steuersatz je Position, Rundung je Satz nach EN 16931. Regelbesteuerung, §19-Kleinunternehmer, Reverse Charge und Drittland mit passenden Hinweisen. |
 | 📨 **E-Rechnung inklusive** | Jedes PDF trägt ZUGFeRD (EN 16931) in sich, für Behörden gibt es XRechnung 3.0 – geprüft mit dem offiziellen KoSIT-Validator. |
@@ -123,6 +124,7 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 - [x] Angebote und Auftragsbestätigungen
 - [x] Teilabrechnung von Angeboten nach Positionen und Mengen
 - [x] Abschlags- und Schlussrechnungen aus Angeboten
+- [x] Auswertung mit Filtern, CSV/JSON-Export und Druck
 - [x] Adressbuch-Anbindung (macOS Kontakte), weitere Adapter dokumentiert: [docs/contacts.md](docs/contacts.md)
 - [x] iCloud-/CardDAV-Adressbuch als Kontaktquelle (Einstellungen › Integrationen): [docs/contacts.md](docs/contacts.md#carddav-icloud-und-andere)
 - [x] Firmen und Kontakte mit Ansprechpartnern auf Rechnungen und Angeboten: [docs/contacts.md](docs/contacts.md)

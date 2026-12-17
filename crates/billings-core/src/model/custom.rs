@@ -303,6 +303,20 @@ pub struct ConversionFailure {
     pub value: String,
 }
 
+/// Eigenes Feld, wie es beim Stellen eines Dokuments eingefroren wurde.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotField {
+    pub model: CustomModel,
+    pub key: String,
+    pub label: String,
+    pub field_type: FieldType,
+    /// Formatiert, genau wie gedruckt.
+    pub value: String,
+    pub show_on_documents: bool,
+}
+
 /// Leitet aus einer Beschriftung einen Schlüssel `^[a-z][a-z0-9_]{0,39}$` ab.
 pub fn derive_key(label: &str) -> String {
     let mut s = String::new();

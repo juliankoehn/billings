@@ -1,8 +1,11 @@
 use super::Core;
+use super::custom_fields::{copy_values, snapshot_fields, write_values};
 use super::customer::load_customer;
 use super::settings::load_settings;
 use crate::calc::{LineCalcInput, compute_totals};
+use crate::custom_text::{PlaceholderValues, placeholder_values, resolve};
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomModel;
 use crate::model::invoice::*;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::money::validate_scale;
@@ -307,6 +310,86 @@ pub(crate) fn attach_offer(
         snap.offer_date = Some(self::date(&date)?);
     }
     Ok(())
+}
+
+/// Datensätze, deren eigene Felder auf der Rechnung erscheinen: Kontakt, Projekt (falls
+/// zugeordnet) und die Rechnung selbst, in dieser Reihenfolge.
+pub(crate) fn custom_records(inv: &Invoice) -> [(CustomModel, Option<Uuid>); 3] {
+    [
+        (CustomModel::Customer, Some(inv.customer_id)),
+        (CustomModel::Project, inv.project_id),
+        (CustomModel::Invoice, Some(inv.id)),
+    ]
+}
+
+/// Löst die Platzhalter in Einleitungs- und Schlusstext auf. Ein Text mit unbekanntem
+/// Platzhalter bleibt unverändert; zurück kommt je Text (`introText`, `closingText`) die Liste
+/// der unbekannten Platzhalter.
+pub(crate) fn resolve_texts(
+    values: &PlaceholderValues,
+    intro: &mut String,
+    closing: &mut String,
+) -> Vec<(&'static str, Vec<String>)> {
+    let mut unknown = Vec::new();
+    for (field, text) in [("introText", intro), ("closingText", closing)] {
+        match resolve(text, values) {
+            Ok(r) => *text = r,
+            Err(u) => unknown.push((field, u)),
+        }
+    }
+    unknown
+}
+
+/// Hinweis „Unbekanntes Feld: {kunde.x}“ je Text mit unbekannten Platzhaltern.
+pub(crate) fn unknown_placeholder_issues(
+    unknown: &[(&'static str, Vec<String>)],
+) -> Vec<ValidationIssue> {
+    unknown
+        .iter()
+        .map(|(field, names)| {
+            let list = names
+                .iter()
+                .map(|n| format!("{{{n}}}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let label = if names.len() == 1 {
+                "Unbekanntes Feld"
+            } else {
+                "Unbekannte Felder"
+            };
+            ValidationIssue::new(*field, format!("{label}: {list}"))
+        })
+        .collect()
+}
+
+/// Friert die eigenen Felder von Kontakt, Projekt und Rechnung ein und löst die Platzhalter
+/// in Einleitungs- und Schlusstext auf. Gibt die unbekannten Platzhalter zurück; `strict`
+/// (Stellen) macht sie zum Fehler, sonst (Vorschau) bleibt der betroffene Text unaufgelöst.
+/// Eine Stornorechnung übernimmt die eingefrorenen Felder der stornierten Rechnung; ihre Texte
+/// stammen schon aus deren Snapshot und werden nicht erneut aufgelöst.
+pub(crate) fn attach_custom(
+    conn: &Connection,
+    inv: &Invoice,
+    snap: &mut InvoiceSnapshot,
+    strict: bool,
+) -> Result<Vec<String>> {
+    if inv.kind == InvoiceKind::Cancellation
+        && let Some(orig) = inv.cancels_id
+    {
+        snap.custom_fields = load_invoice(conn, orig)?
+            .snapshot
+            .map(|s| s.custom_fields)
+            .unwrap_or_default();
+        return Ok(Vec::new());
+    }
+    let records = custom_records(inv);
+    snap.custom_fields = snapshot_fields(conn, &records, &snap.currency)?;
+    let values = placeholder_values(conn, &records, &snap.currency)?;
+    let unknown = resolve_texts(&values, &mut snap.intro_text, &mut snap.closing_text);
+    if strict && !unknown.is_empty() {
+        return Err(CoreError::Validation(unknown_placeholder_issues(&unknown)));
+    }
+    Ok(unknown.into_iter().flat_map(|(_, u)| u).collect())
 }
 
 /// Prüft eine Projektzuordnung. `current` ist die bisherige Zuordnung: sie bleibt gültig,
@@ -617,6 +700,7 @@ impl InvoiceService<'_> {
             attach_project(&conn, &inv, &mut snap)?;
             attach_time_report(&conn, &inv, &mut snap)?;
             attach_offer(&conn, &inv, &mut snap)?;
+            attach_custom(&conn, &inv, &mut snap, false)?;
         }
         attach_design(self.core, &settings, &mut snap, false)?;
         let logo = load_logo(self.core, &settings);
@@ -674,6 +758,7 @@ impl InvoiceService<'_> {
                     attach_project(&conn, &inv, &mut snap)?;
                     attach_time_report(&conn, &inv, &mut snap)?;
                     attach_offer(&conn, &inv, &mut snap)?;
+                    attach_custom(&conn, &inv, &mut snap, false)?;
                     attach_design(self.core, &settings, &mut snap, false)?;
                     (snap, true, settings)
                 }
@@ -764,6 +849,7 @@ impl InvoiceService<'_> {
             project_id: None,
             time_report: false,
             expected_updated_at: None,
+            custom: None,
         };
         let id = Uuid::now_v7();
         insert_invoice(
@@ -834,14 +920,24 @@ impl InvoiceService<'_> {
         )?;
         insert_lines(&tx, id, &input.lines)?;
         bind_time_entries(&tx, id, &input.lines)?;
+        // Pflichtfelder der Rechnung blockieren erst das Stellen, nicht das Speichern.
+        if let Some(values) = &input.custom {
+            write_values(&tx, CustomModel::Invoice, id, values, false)?;
+        }
         tx.commit()?;
         load_invoice(&conn, id)
     }
 
     pub fn delete_draft(&self, id: Uuid) -> Result<()> {
-        let conn = self.core.conn();
+        let mut conn = self.core.conn();
         require_draft(&load_invoice(&conn, id)?)?;
-        conn.execute("DELETE FROM invoices WHERE id = ?1", [id.to_string()])?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM invoices_x WHERE invoice_id = ?1",
+            [id.to_string()],
+        )?;
+        tx.execute("DELETE FROM invoices WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -893,6 +989,7 @@ impl InvoiceService<'_> {
             }),
             time_report: false,
             expected_updated_at: None,
+            custom: None,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(
@@ -905,6 +1002,8 @@ impl InvoiceService<'_> {
                 input: &input,
             },
         )?;
+        // Eigene Werte: aktueller Stand der Quelle, wie bei den Kundendaten.
+        copy_values(&conn, CustomModel::Invoice, id, new_id)?;
         // Kopien von Teilrechnungen (und Neuauflagen stornierter Rechnungen) gehören weiter
         // zum Angebot, sonst stünde dort dauerhaft zu viel offen.
         if !link_duplicate_to_offer(&conn, new_id, src.offer_id)? {

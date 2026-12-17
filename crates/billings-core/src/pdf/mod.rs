@@ -175,7 +175,13 @@ pub fn build_snapshot(
         offer_date: None,
         deductions: inv.deductions.clone(),
         payment_plan: Vec::new(),
+        custom_fields: Vec::new(),
     }
+}
+
+/// Zeilen des Infoblocks (Beschriftung, Wert), wie sie gedruckt werden.
+pub fn info_rows(snap: &InvoiceSnapshot, draft: bool) -> Vec<[String; 2]> {
+    document::render_data(snap, draft).info
 }
 
 /// Nur für Regressionstests: rendert mit einer anderen Vorlage (z. B. der vor dem Design-Feature).

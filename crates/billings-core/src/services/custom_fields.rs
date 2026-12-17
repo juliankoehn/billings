@@ -3,8 +3,8 @@ use super::custom_lifecycle::{guard_option_removal, rewrite_placeholders, undo_b
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::{
     CustomField, CustomModel, CustomValue, CustomValues, FieldFilter, FieldInput, FieldOption,
-    FieldPatch, FieldStatus, FieldType, FilterOp, ListView, Revision, RevisionKind, derive_key,
-    is_valid_key, parse_decimal_input,
+    FieldPatch, FieldStatus, FieldType, FilterOp, ListView, Revision, RevisionKind, SnapshotField,
+    derive_key, is_valid_key, parse_decimal_input,
 };
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money};
@@ -692,6 +692,7 @@ pub(crate) fn write_values(
     values: &CustomValues,
     enforce_required: bool,
 ) -> Result<()> {
+    ensure_writable(conn, model, record_id)?;
     let fields = load_fields(conn, model)?;
     let mut issues = Vec::new();
     for key in values.keys() {
@@ -761,6 +762,94 @@ pub(crate) fn write_values(
     let args = std::iter::once(Value::Text(record_id.to_string())).chain(stored);
     conn.execute(&sql, params_from_iter(args))?;
     Ok(())
+}
+
+/// Gestellte Rechnungen sind eingefroren (GoBD): ihre eigenen Werte ändern sich nie mehr.
+fn ensure_writable(conn: &Connection, model: CustomModel, record_id: Uuid) -> Result<()> {
+    if model != CustomModel::Invoice {
+        return Ok(());
+    }
+    let status: Option<String> = conn
+        .query_row(
+            "SELECT status FROM invoices WHERE id = ?1",
+            [record_id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match status {
+        Some(s) if s != "draft" => Err(CoreError::NotDraft),
+        _ => Ok(()),
+    }
+}
+
+/// Kopiert die Werte aktiver Felder von einem Datensatz auf einen anderen, ohne sie erneut
+/// zu prüfen (ein Verknüpfungsziel darf inzwischen gelöscht sein).
+pub(crate) fn copy_values(
+    conn: &Connection,
+    model: CustomModel,
+    from: Uuid,
+    to: Uuid,
+) -> Result<()> {
+    ensure_writable(conn, model, to)?;
+    let columns: Vec<String> = load_fields(conn, model)?
+        .into_iter()
+        .filter(|f| f.status == FieldStatus::Active)
+        .map(|f| format!("\"{}\"", f.column))
+        .collect();
+    if columns.is_empty() {
+        return Ok(());
+    }
+    let (table, id_col) = (model.ext_table(), model.id_column());
+    let names = columns.join(", ");
+    // Spaltennamen stammen ausschließlich aus `custom_fields.column`.
+    conn.execute(
+        &format!(
+            "INSERT INTO \"{table}\" (\"{id_col}\", {names}) \
+             SELECT ?2, {names} FROM \"{table}\" WHERE \"{id_col}\" = ?1"
+        ),
+        params![from.to_string(), to.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Nicht leere Werte aktiver Felder, formatiert wie gedruckt, je Modell in der Reihenfolge
+/// der Felder. Modelle ohne Datensatz (`None`) entfallen.
+pub(crate) fn snapshot_fields(
+    conn: &Connection,
+    records: &[(CustomModel, Option<Uuid>)],
+    currency: &str,
+) -> Result<Vec<SnapshotField>> {
+    let mut out = Vec::new();
+    for (model, record) in records {
+        let Some(id) = record else { continue };
+        let values = read_values(conn, *model, Some(*id))?
+            .remove(id)
+            .unwrap_or_default();
+        if values.is_empty() {
+            continue;
+        }
+        for f in load_fields(conn, *model)?
+            .into_iter()
+            .filter(|f| f.status == FieldStatus::Active)
+        {
+            let Some(v) = values.get(&f.id.to_string()) else {
+                continue;
+            };
+            let value = format_value(conn, &f, v, currency);
+            if value.trim().is_empty() {
+                continue;
+            }
+            out.push(SnapshotField {
+                model: *model,
+                key: f.key,
+                label: f.label,
+                field_type: f.field_type,
+                value,
+                show_on_documents: f.show_on_documents,
+            });
+        }
+    }
+    Ok(out)
 }
 
 pub(super) fn from_stored(field: &CustomField, v: Value) -> Option<CustomValue> {
@@ -1101,5 +1190,55 @@ fn check_list(list: &str) -> Result<()> {
         Ok(())
     } else {
         Err(CoreError::invalid("list", "Unbekannte Liste"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::customer::CustomerInput;
+
+    #[test]
+    fn write_values_refuses_issued_invoice() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = Core::open(dir.path()).unwrap();
+        let customer = core
+            .customers()
+            .create(CustomerInput {
+                company_name: "ACME GmbH".into(),
+                street: "Hauptstraße 1".into(),
+                postal_code: "10115".into(),
+                city: "Berlin".into(),
+                country: "DE".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        let inv = core.invoices().create_draft(customer.id, date).unwrap();
+        let conn = core.conn();
+        write_values(
+            &conn,
+            CustomModel::Invoice,
+            inv.id,
+            &CustomValues::new(),
+            false,
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE invoices SET status = 'issued' WHERE id = ?1",
+            [inv.id.to_string()],
+        )
+        .unwrap();
+        let err = write_values(
+            &conn,
+            CustomModel::Invoice,
+            inv.id,
+            &CustomValues::new(),
+            false,
+        )
+        .unwrap_err();
+        assert!(matches!(err, CoreError::NotDraft), "{err:?}");
+        let err = copy_values(&conn, CustomModel::Invoice, inv.id, inv.id).unwrap_err();
+        assert!(matches!(err, CoreError::NotDraft), "{err:?}");
     }
 }

@@ -1,4 +1,5 @@
 use crate::calc::{TaxGroup, Totals};
+use crate::model::custom::{CustomValues, SnapshotField};
 use crate::model::customer::Customer;
 use crate::model::settings::{BankAccount, Company};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -130,6 +131,10 @@ pub struct DraftInput {
     #[serde(default)]
     #[ts(optional)]
     pub expected_updated_at: Option<DateTime<Utc>>,
+    /// Eigene Werte der Rechnung; `None` lässt sie unverändert, `Some` ersetzt sie.
+    #[serde(default)]
+    #[ts(optional)]
+    pub custom: Option<CustomValues>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -231,6 +236,10 @@ pub struct InvoiceSnapshot {
     /// Zahlungsplan im Angebot bzw. in der Auftragsbestätigung.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub payment_plan: Vec<crate::model::offer::PaymentPlanItem>,
+    /// Beim Stellen eingefrorene eigene Felder (Kontakt, Projekt, Dokument); fehlt bei alten
+    /// Snapshots.
+    #[serde(default)]
+    pub custom_fields: Vec<SnapshotField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

@@ -879,6 +879,7 @@ impl OfferService<'_> {
                 project_id: current.project_id,
                 time_report: false,
                 expected_updated_at: None,
+                custom: None,
             };
             adjust(&mut input);
             invoices.update_draft(draft.id, input)

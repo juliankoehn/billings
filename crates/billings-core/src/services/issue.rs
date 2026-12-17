@@ -1,11 +1,15 @@
+use super::custom_fields::{load_fields, read_values};
 use super::customer::load_customer;
 use super::invoice::{
-    InvoiceService, NewInvoice, calc_inputs, insert_invoice, load_invoice, load_logo, require_draft,
+    InvoiceService, NewInvoice, calc_inputs, custom_records, insert_invoice, load_invoice,
+    load_logo, require_draft, resolve_texts, unknown_placeholder_issues,
 };
 use super::settings::{load_sequence, load_settings};
 use crate::calc::compute_totals;
+use crate::custom_text::placeholder_values;
 use crate::einvoice::{Profile, cii_xml};
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::{CustomModel, FieldStatus};
 use crate::model::customer::EInvoiceFormat;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::invoice::*;
@@ -176,12 +180,38 @@ fn last_issued_date(conn: &Connection) -> Result<Option<NaiveDate>> {
     Ok(d.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()))
 }
 
+/// Fehlende Pflichtfelder der Rechnung und unbekannte Platzhalter in ihren Texten.
+fn custom_issues(conn: &Connection, inv: &Invoice) -> Result<Vec<ValidationIssue>> {
+    let values = read_values(conn, CustomModel::Invoice, Some(inv.id))?
+        .remove(&inv.id)
+        .unwrap_or_default();
+    let mut issues: Vec<ValidationIssue> = load_fields(conn, CustomModel::Invoice)?
+        .into_iter()
+        .filter(|f| f.status == FieldStatus::Active && f.required)
+        .filter(|f| !values.contains_key(&f.id.to_string()))
+        .map(|f| {
+            ValidationIssue::new(
+                format!("custom.{}", f.id),
+                format!("Pflichtfeld „{}“ fehlt", f.label),
+            )
+        })
+        .collect();
+    // Nur die Schlüssel zählen; die Währung beeinflusst lediglich die Formatierung.
+    let placeholders = placeholder_values(conn, &custom_records(inv), "EUR")?;
+    let (mut intro, mut closing) = (inv.intro_text.clone(), inv.closing_text.clone());
+    let unknown = resolve_texts(&placeholders, &mut intro, &mut closing);
+    issues.extend(unknown_placeholder_issues(&unknown));
+    Ok(issues)
+}
+
 fn check(conn: &Connection, inv: &Invoice, today: NaiveDate) -> Result<IssueCheck> {
     let customer = load_customer(conn, inv.customer_id)?;
     let settings = load_settings(conn)?;
     let last = last_issued_date(conn)?;
+    let mut issues = mandatory_issues(inv, &customer, &settings);
+    issues.extend(custom_issues(conn, inv)?);
     Ok(IssueCheck {
-        issues: mandatory_issues(inv, &customer, &settings),
+        issues,
         invoice_date_in_past: inv.invoice_date < today,
         earlier_than_last_issued: last.filter(|l| *l > inv.invoice_date),
     })
@@ -294,6 +324,7 @@ impl InvoiceService<'_> {
         super::invoice::attach_project(conn, inv, &mut snap)?;
         super::invoice::attach_time_report(conn, inv, &mut snap)?;
         super::invoice::attach_offer(conn, inv, &mut snap)?;
+        super::invoice::attach_custom(conn, inv, &mut snap, true)?;
         super::invoice::attach_design(self.core, settings, &mut snap, true)?;
         let logo = load_logo(self.core, settings);
         snap.logo = logo
@@ -411,6 +442,7 @@ impl InvoiceService<'_> {
             project_id: orig.project_id,
             time_report: false,
             expected_updated_at: None,
+            custom: None,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

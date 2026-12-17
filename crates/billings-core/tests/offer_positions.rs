@@ -88,6 +88,7 @@ fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
         project_id: inv.project_id,
         time_report: false,
         expected_updated_at: None,
+        custom: None,
     }
 }
 

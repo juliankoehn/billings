@@ -682,3 +682,47 @@ fn archived_values_are_hidden_but_kept() {
         CustomValue::Text("x".into())
     );
 }
+
+#[test]
+fn unchanged_link_to_deleted_target_still_saves() {
+    let t = common::core();
+    let f = field_with(
+        &t,
+        CustomModel::Customer,
+        "Partner",
+        FieldType::Link,
+        true,
+        Vec::new(),
+        Some(CustomModel::Customer),
+    );
+    let b = t
+        .core
+        .customers()
+        .create(common::customer_input("B"))
+        .unwrap();
+    let full = vals(vec![(&f, CustomValue::Link(b.id))]);
+    let a = t
+        .core
+        .customers()
+        .create(with_custom("A", Some(full.clone())))
+        .unwrap();
+    t.core.customers().delete(b.id).unwrap();
+    t.core
+        .customers()
+        .update(a.id, with_custom("A neu", Some(full.clone())))
+        .unwrap();
+    assert_eq!(
+        t.core
+            .custom_fields()
+            .values(CustomModel::Customer, a.id)
+            .unwrap(),
+        full
+    );
+    let changed = vals(vec![(&f, CustomValue::Link(Uuid::now_v7()))]);
+    let e = t
+        .core
+        .customers()
+        .update(a.id, with_custom("A neu", Some(changed)))
+        .unwrap_err();
+    assert_eq!(issue_field(e), format!("custom.{}", f.id));
+}

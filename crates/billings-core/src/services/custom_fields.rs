@@ -521,7 +521,15 @@ fn link_target_exists(conn: &Connection, model: CustomModel, id: Uuid) -> Result
 }
 
 /// Prüft einen Wert gegen das Feld und gibt die Speicherform zurück; `None` = leer.
-fn to_stored(conn: &Connection, field: &CustomField, value: &CustomValue) -> Result<Option<Value>> {
+///
+/// `unchanged`: der Wert entspricht dem bereits gespeicherten; ein unverändertes Link-Ziel
+/// wird nicht erneut auf Existenz geprüft (es darf inzwischen gelöscht sein).
+fn to_stored(
+    conn: &Connection,
+    field: &CustomField,
+    value: &CustomValue,
+    unchanged: bool,
+) -> Result<Option<Value>> {
     let bad = |m: &str| Err(CoreError::Validation(vec![field_issue(field, m)]));
     let known = |id: &str| field.options.iter().any(|o| o.id == id);
     Ok(match (field.field_type, value) {
@@ -578,7 +586,7 @@ fn to_stored(conn: &Connection, field: &CustomField, value: &CustomValue) -> Res
             let target = field.link_model.ok_or_else(|| {
                 CoreError::Validation(vec![field_issue(field, "Verknüpfungsziel fehlt")])
             })?;
-            if !link_target_exists(conn, target, *id)? {
+            if !unchanged && !link_target_exists(conn, target, *id)? {
                 return bad("Verknüpfter Datensatz existiert nicht");
             }
             Some(Value::Text(id.to_string()))
@@ -616,11 +624,14 @@ pub(crate) fn write_values(
             )),
         }
     }
+    let current = read_values(conn, model, Some(record_id))?
+        .remove(&record_id)
+        .unwrap_or_default();
     let mut columns = Vec::new();
     let mut stored = Vec::new();
     for f in fields.iter().filter(|f| f.status == FieldStatus::Active) {
         let value = match values.get(&f.id.to_string()) {
-            Some(v) => match to_stored(conn, f, v) {
+            Some(v) => match to_stored(conn, f, v, current.get(&f.id.to_string()) == Some(v)) {
                 Ok(v) => v,
                 Err(CoreError::Validation(i)) => {
                     issues.extend(i);

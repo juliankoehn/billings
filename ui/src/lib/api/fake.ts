@@ -210,6 +210,11 @@ export function createFakeApi(
       }
       return ids[model]()
     },
+    onKeyChange: (model, from, to) => {
+      const prefix = { customer: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung" }[model]
+      for (const k of ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const)
+        settings[k] = settings[k].replaceAll(`{${prefix}.${from}}`, `{${prefix}.${to}}`)
+    },
   })
 
   const validateCustomer = (input: CustomerInput) => {

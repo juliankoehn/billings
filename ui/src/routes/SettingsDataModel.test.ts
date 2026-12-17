@@ -195,3 +195,28 @@ test("damaged_field_is_read_only_with_badge", async () => {
   expect(within(row).queryByRole("button", { name: "Kaputt bearbeiten" })).toBeNull()
   expect(within(row).queryByRole("button", { name: "Kaputt archivieren" })).toBeNull()
 })
+
+test("key_change_survives_saving_other_settings_tab", async () => {
+  const api = await open(async (api) => {
+    await api.customFieldCreate("customer", textField("Branche"))
+    const s = await api.settingsGet()
+    await api.settingsSave({ ...s, introText: "Branche {kunde.branche}", offerIntroText: "Für {kunde.branche}" })
+  })
+  const user = userEvent.setup()
+  await user.click(await within(ownFields()).findByRole("button", { name: "Branche bearbeiten" }))
+  const dialog = await screen.findByRole("dialog", { name: "Feld bearbeiten" })
+  const key = within(dialog).getByRole("textbox", { name: "Schlüssel" })
+  await user.clear(key)
+  await user.type(key, "sektor")
+  await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
+  await vi.waitFor(async () => expect((await api.settingsGet()).introText).toBe("Branche {kunde.sektor}"))
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Feld bearbeiten" })).toBeNull())
+
+  await user.click(within(screen.getByRole("tablist", { name: "Bereiche der Einstellungen" })).getByRole("tab", { name: "Rechnung" }))
+  expect(await screen.findByRole("textbox", { name: "Einleitungstext" })).toHaveValue("Branche {kunde.sektor}")
+  await user.click(screen.getByRole("button", { name: "Speichern" }))
+  await vi.waitFor(() => expect(api.calls.settingsSave?.length).toBe(2))
+  const saved = await api.settingsGet()
+  expect(saved.introText).toBe("Branche {kunde.sektor}")
+  expect(saved.offerIntroText).toBe("Für {kunde.sektor}")
+})

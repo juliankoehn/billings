@@ -42,11 +42,30 @@
     const r = router.route
     if (r.name === "settings" && r.tab) tab = r.tab
   })
+  // Vorgabetexte, die der Core bei einer Schlüsseländerung eines eigenen Felds umschreibt.
+  const TEMPLATE_TEXTS = ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const
+  type TemplateText = (typeof TEMPLATE_TEXTS)[number]
+  // Server-Stand der Vorgabetexte beim letzten Laden/Speichern; Abweichung = lokal bearbeitet.
+  let loadedTexts: Record<TemplateText, string> | null = null
+  const remember = (s: Settings) => (loadedTexts = Object.fromEntries(TEMPLATE_TEXTS.map((k) => [k, s[k]])) as Record<TemplateText, string>)
+
+  /** Übernimmt vom Server geänderte Vorgabetexte, sofern sie hier nicht bearbeitet wurden. */
+  function takeServerTexts(current: Settings) {
+    if (!settings || !loadedTexts) return
+    for (const k of TEMPLATE_TEXTS) if (settings[k] === loadedTexts[k]) settings[k] = current[k]
+    remember(current)
+  }
+
+  async function modelChanged() {
+    takeServerTexts(await api.settingsGet())
+  }
+
   let version = $state<string | null>(null)
   let autoUpdate = $state(false)
 
   onMount(async () => {
     settings = await api.settingsGet()
+    remember(settings)
     nextNumber = savedNext = (await api.sequenceGet()).nextNumber
     version = await api.appVersion().catch(() => null)
     autoUpdate = await api.appUpdateAllowed().catch(() => false)
@@ -65,7 +84,9 @@
       settings.paymentMethods = current.paymentMethods
       settings.design = current.design
       settings.logoFile = current.logoFile
+      takeServerTexts(current)
       settings = await api.settingsSave($state.snapshot(settings))
+      remember(settings)
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
       toast("Einstellungen gespeichert")
     } catch (e) {
@@ -319,7 +340,7 @@
       </TabsPanel>
 
       <TabsPanel value="datamodel">
-        <DataModelSettings />
+        <DataModelSettings onchange={() => void modelChanged().catch(() => {})} />
       </TabsPanel>
 
       <TabsPanel value="integrations">

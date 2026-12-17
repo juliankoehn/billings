@@ -68,9 +68,11 @@ export interface CustomStoreDeps {
   now: () => string
   /** IDs der vorhandenen (nicht gelöschten) Datensätze eines Modells. */
   recordIds: (model: CustomModel) => string[]
+  /** Schlüssel geändert: Platzhalter in Vorgabetexten umschreiben (wie der Core). */
+  onKeyChange?: (model: CustomModel, from: string, to: string) => void
 }
 
-export function createCustomStore({ id, now, recordIds }: CustomStoreDeps) {
+export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomStoreDeps) {
   const fields = new Map<string, CustomField>()
   const values = new Map<CustomModel, Map<string, CustomValues>>()
   const revisions: Revision[] = []
@@ -286,6 +288,7 @@ export function createCustomStore({ id, now, recordIds }: CustomStoreDeps) {
         if (n > 0) throw invalid("options", `Option „${removed.label}“ wird von ${n} Datensätzen verwendet – blende sie stattdessen aus`)
       }
       Object.assign(f, { label, key: patch.key, required: patch.required, options, showOnDocuments: patch.showOnDocuments })
+      if (before.key !== patch.key) onKeyChange?.(f.model, before.key, patch.key)
       touch(f)
       const kind: Revision["kind"] =
         JSON.stringify(before.options) !== JSON.stringify(options) ? "optionsChanged"

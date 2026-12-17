@@ -53,6 +53,12 @@
     },
   } as const
 
+  interface Props {
+    /** Nach jeder Änderung am Datenmodell: der Core kann dabei Vorgabetexte umgeschrieben haben. */
+    onchange?: () => void
+  }
+
+  const { onchange }: Props = $props()
   const api = useApi()
   let model = $state<string | null>("customer")
   const current = $derived((model ?? "customer") as CustomModel)
@@ -96,6 +102,7 @@
     } finally {
       busy = false
       await load().catch(() => {})
+      onchange?.()
     }
   }
 
@@ -296,7 +303,7 @@
   </Collapsible>
 </section>
 
-<FieldDialog bind:open={dialogOpen} model={current} field={editing} onsaved={() => void load()} />
+<FieldDialog bind:open={dialogOpen} model={current} field={editing} onsaved={() => { void load(); onchange?.() }} />
 
 <AlertDialog bind:open={askOpen} container={document.body} onOpenChange={onAskChange}>
   <AlertDialogBackdrop />

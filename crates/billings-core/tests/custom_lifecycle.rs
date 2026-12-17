@@ -622,3 +622,31 @@ fn usage_lists_templates_drafts_and_records() {
     assert!(none.drafts.is_empty());
     assert_eq!(none.list_views, 0);
 }
+
+#[test]
+fn unknown_revision_rows_are_skipped_and_block_older_undo() {
+    let t = common::core();
+    let cf = t.core.custom_fields();
+    field(&t, "A", FieldType::Text);
+    let created = latest(&t);
+    assert!(created.undoable);
+    // Revision einer neueren Billings-Version mit unbekannter Art bzw. unbekanntem Modell.
+    let conn = raw_conn(&t);
+    for (kind, model) in [("fieldTeleported", "customer"), ("fieldCreated", "vertrag")] {
+        conn.execute(
+            "INSERT INTO custom_schema_revisions (at, kind, model, field_id) \
+             VALUES ('2026-12-17T10:00:00Z', ?1, ?2, ?3)",
+            rusqlite::params![kind, model, Uuid::nil().to_string()],
+        )
+        .unwrap();
+    }
+    drop(conn);
+    let revs = cf.revisions().unwrap();
+    assert_eq!(
+        revs.iter().map(|r| r.nr).collect::<Vec<_>>(),
+        vec![created.nr]
+    );
+    // Was eine neuere Version danach geändert hat, ist unbekannt: nicht mehr zurücknehmbar.
+    assert!(!revs[0].undoable);
+    assert!(cf.undo(created.nr).is_err());
+}

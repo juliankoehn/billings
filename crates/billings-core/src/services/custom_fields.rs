@@ -58,10 +58,15 @@ fn row_to_field(r: &rusqlite::Row) -> rusqlite::Result<CustomField> {
     } else {
         FieldStatus::Active
     };
+    // Der Spaltenname wird in SQL eingesetzt: nur das selbst erzeugte Format `f_<hex>` zulassen.
+    let column: String = r.get(2)?;
+    if !is_sql_column(&column) {
+        return Err(corrupt("ungültiger Spaltenname"));
+    }
     Ok(CustomField {
         id: parse_uuid(&r.get::<_, String>(0)?)?,
         model,
-        column: r.get(2)?,
+        column,
         key: r.get(3)?,
         label: r.get(4)?,
         field_type,
@@ -85,7 +90,8 @@ pub(super) fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet
 }
 
 /// Gleicht `custom_fields.damaged` mit den tatsächlichen Spalten der Begleittabellen ab: 1,
-/// wenn die Spalte fehlt, sonst 0. Löscht nichts. Beim Öffnen aufgerufen.
+/// wenn die Spalte fehlt, sonst 0. Löscht nichts. Beim Öffnen aufgerufen; scheitert das
+/// Schreiben, bleibt es beim alten Kennzeichen.
 pub(crate) fn verify_schema(conn: &Connection) -> Result<()> {
     let rows = {
         let mut stmt = conn.prepare("SELECT id, model, column_name, damaged FROM custom_fields")?;
@@ -109,10 +115,12 @@ pub(crate) fn verify_schema(conn: &Connection) -> Result<()> {
         }
         let missing = !present[&model].contains(&column);
         if missing != damaged {
-            conn.execute(
+            // Schreibgeschützte oder gesperrte Datenbank: das Kennzeichen bleibt veraltet, das
+            // Öffnen gelingt trotzdem; `load_fields` bestimmt den Status ohnehin zur Laufzeit.
+            let _ = conn.execute(
                 "UPDATE custom_fields SET damaged = ?2 WHERE id = ?1",
                 params![id, missing],
-            )?;
+            );
         }
     }
     Ok(())
@@ -362,25 +370,29 @@ pub(super) fn reorder_in(tx: &Transaction, model: CustomModel, ids: &[Uuid]) -> 
     Ok(())
 }
 
-/// Alle Revisionen, neueste zuerst, mit berechnetem `undoable`.
+/// Alle Revisionen, neueste zuerst, mit berechnetem `undoable`. Zeilen mit unbekannter Art
+/// oder unbekanntem Modell (aus einer neueren Version) werden übersprungen; ältere Revisionen
+/// sind dann nicht mehr zurücknehmbar, weil die unbekannte Änderung sie überlagern kann.
 pub(super) fn load_revisions(conn: &Connection) -> Result<Vec<Revision>> {
     let mut stmt = conn.prepare(
         "SELECT nr, at, kind, model, field_id, before, after, backup \
          FROM custom_schema_revisions ORDER BY nr DESC",
     )?;
-    let mut rows = stmt
+    let parsed = stmt
         .query_map([], |r| {
-            let kind = RevisionKind::from_db(&r.get::<_, String>(2)?)
-                .ok_or_else(|| corrupt("unbekannte Revisionsart"))?;
-            let model = CustomModel::from_db(&r.get::<_, String>(3)?)
-                .ok_or_else(|| corrupt("unbekanntes Modell"))?;
+            let nr: u32 = r.get(0)?;
+            let kind = RevisionKind::from_db(&r.get::<_, String>(2)?);
+            let model = CustomModel::from_db(&r.get::<_, String>(3)?);
+            let (Some(kind), Some(model)) = (kind, model) else {
+                return Ok(Err(nr));
+            };
             let json = |i: usize| -> rusqlite::Result<Option<serde_json::Value>> {
                 r.get::<_, Option<String>>(i)?
                     .map(|s| serde_json::from_str(&s).map_err(|e| corrupt(e.to_string())))
                     .transpose()
             };
-            Ok(Revision {
-                nr: r.get(0)?,
+            Ok(Ok(Revision {
+                nr,
                 at: parse_ts(&r.get::<_, String>(1)?)?,
                 kind,
                 model,
@@ -389,12 +401,18 @@ pub(super) fn load_revisions(conn: &Connection) -> Result<Vec<Revision>> {
                 after: json(6)?,
                 backup: r.get(7)?,
                 undoable: false,
-            })
+            }))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let newest_unknown = parsed
+        .iter()
+        .filter_map(|p| p.as_ref().err())
+        .max()
+        .copied();
+    let mut rows: Vec<Revision> = parsed.into_iter().filter_map(|p| p.ok()).collect();
     let blocked = undo_blockers(conn, &rows)?;
     for (rev, reason) in rows.iter_mut().zip(blocked) {
-        rev.undoable = reason.is_none();
+        rev.undoable = reason.is_none() && newest_unknown.is_none_or(|u| rev.nr > u);
     }
     Ok(rows)
 }

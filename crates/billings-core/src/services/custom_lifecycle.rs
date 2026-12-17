@@ -20,6 +20,8 @@ use rusqlite::{Connection, Transaction, params};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
+const NEWER_VERSION: &str =
+    "Eine neuere Billings-Version hat das Datenmodell seither geändert; nicht zurücknehmbar";
 const NOT_LATEST: &str = "Nur die jüngste Änderung eines Felds lässt sich zurücknehmen";
 const NOT_UNDOABLE: &str = "Endgültiges Löschen und Typänderungen lassen sich nicht zurücknehmen; \
      dafür gibt es die Sicherung, die vorher angelegt wurde";
@@ -775,6 +777,9 @@ impl CustomFieldService<'_> {
             .ok_or(CoreError::NotFound)?;
         if let Some(reason) = undo_blockers(&tx, &revs)?[idx] {
             return Err(CoreError::invalid("nr", reason));
+        }
+        if !revs[idx].undoable {
+            return Err(CoreError::invalid("nr", NEWER_VERSION));
         }
         let rev = &revs[idx];
         match rev.kind {

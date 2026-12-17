@@ -9,7 +9,7 @@ use super::offer::{OfferService, load_offer};
 use super::settings::load_settings;
 use crate::custom_text::{PlaceholderValues, placeholder_values};
 use crate::error::{CoreError, Result};
-use crate::model::custom::{CustomModel, SnapshotField};
+use crate::model::custom::CustomModel;
 use crate::model::customer::Customer;
 use crate::model::invoice::{
     DocumentType, Invoice, InvoiceKind, InvoiceSnapshot, InvoiceStatus, Line, ServiceTime,

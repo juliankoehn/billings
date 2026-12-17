@@ -602,3 +602,52 @@ fn contains_folds_unicode_case_and_sharp_s() {
     assert_eq!(c("größe"), vec![b]);
     assert_eq!(c("GROESSE"), Vec::<Uuid>::new());
 }
+
+#[test]
+fn field_row_with_invalid_column_name_is_rejected() {
+    let t = common::core();
+    let f = field(&t, "Branche", FieldType::Text);
+    raw_conn(&t)
+        .execute(
+            "UPDATE custom_fields SET column_name = 'x\" OR 1=1 --' WHERE id = ?1",
+            [f.id.to_string()],
+        )
+        .unwrap();
+    // Ein ungültiger Spaltenname landet nie in SQL: das Laden schlägt fehl.
+    assert!(
+        t.core
+            .custom_fields()
+            .fields(CustomModel::Customer)
+            .is_err()
+    );
+}
+
+#[test]
+fn open_succeeds_when_damaged_flag_cannot_be_written() {
+    let t = common::core();
+    let f = field(&t, "Branche", FieldType::Text);
+    let conn = raw_conn(&t);
+    conn.execute_batch(&format!(
+        "ALTER TABLE customers_x DROP COLUMN \"{}\"",
+        f.column
+    ))
+    .unwrap();
+    // Simuliert eine schreibgeschützte bzw. gesperrte Tabelle.
+    conn.execute_batch(
+        "CREATE TRIGGER no_update BEFORE UPDATE ON custom_fields \
+         BEGIN SELECT RAISE(ABORT, 'gesperrt'); END;",
+    )
+    .unwrap();
+    drop(conn);
+    let t = reopen(t);
+    let flag: bool = raw_conn(&t)
+        .query_row(
+            "SELECT damaged FROM custom_fields WHERE id = ?1",
+            [f.id.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(!flag);
+    // Der Status wird zur Laufzeit aus den vorhandenen Spalten bestimmt.
+    assert_eq!(status_of(&t, &f), FieldStatus::Damaged);
+}

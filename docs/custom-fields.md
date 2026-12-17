@@ -9,7 +9,7 @@ Verwaltet werden die Felder unter **Einstellungen › Datenmodell**. Links wähl
 1. Modell wählen, **Feld hinzufügen**.
 2. **Beschriftung** eingeben. Der **Schlüssel** wird daraus abgeleitet (aus „Größe (cm)“ wird `groesse_cm`) und lässt sich anpassen. Er wird in Platzhaltern wie `{kunde.groesse_cm}` verwendet.
 3. **Typ** wählen. Bei Auswahl und Mehrfachauswahl legst du mit **Option hinzufügen** die Optionen an, bei Verknüpfung wählst du unter **Verknüpft mit** das Modell.
-4. Mit **Pflichtfeld** erzwingst du eine Eingabe, mit **Auf Dokumenten zeigen** erscheint das Feld auf Angeboten, Auftragsbestätigungen und Rechnungen.
+4. Mit **Pflichtfeld** erzwingst du eine Eingabe (bei Ja/Nein gilt auch „Nein“ als Eingabe), mit **Auf Dokumenten zeigen** erscheint das Feld auf Angeboten, Auftragsbestätigungen und Rechnungen.
 5. **Feld anlegen**.
 
 Pro Modell sind höchstens 100 eigene Felder möglich; archivierte zählen mit. Die Reihenfolge änderst du per Ziehen am Griff oder mit den Pfeilen „nach oben“ und „nach unten“.
@@ -25,7 +25,9 @@ Pro Modell sind höchstens 100 eigene Felder möglich; archivierte zählen mit. 
 | Ja/Nein | Auf Dokumenten „Ja“ oder „Nein“ |
 | Auswahl | Eine Option, auf Dokumenten ihre Beschriftung |
 | Mehrfachauswahl | Mehrere Optionen, auf Dokumenten mit „, “ getrennt |
-| E-Mail, Telefon, Link | Text mit Prüfung bzw. Verlinkung |
+| E-Mail | Wird auf das Format einer E-Mail-Adresse geprüft |
+| Telefon | Freitext ohne Prüfung |
+| Link | Nur Adressen mit `http://` oder `https://`; in der App anklickbar |
 | Verknüpfung | Verweist auf einen Datensatz eines Modells, auf Dokumenten steht dessen Anzeigename; ein gelöschtes Ziel erscheint als „(gelöscht)“ |
 
 Einzelne Optionen kannst du mit **Ausgeblendet** aus der Auswahl nehmen, ohne bestehende Werte zu verlieren.
@@ -44,12 +46,14 @@ In Einleitungs- und Schlusstexten fügst du Werte mit **Feld einfügen** ein. Da
 `{Nummer}` und `{Datum}` funktionieren wie bisher. `{artikel.…}` gibt es nicht: Artikelfelder bleiben in dieser Stufe intern (siehe Grenzen).
 
 - Ist der Wert eines Platzhalters leer, entfällt die ganze Zeile.
-- Ein unbekannter Platzhalter wird im Editor als „Unbekanntes Feld: …“ bzw. „Unbekannte Felder: …“ markiert und verhindert das Stellen der Rechnung bzw. das Abschließen des Dokuments.
+- Ein unbekannter Platzhalter wird im Editor als „Unbekanntes Feld: …“ bzw. „Unbekannte Felder: …“ markiert und verhindert das Stellen der Rechnung bzw. das Abschließen und die Annahme des Angebots.
+- Ändert sich der Schlüssel eines Felds, schreibt Billings den Platzhalter in den Vorgabetexten der Einstellungen, in Rechnungsentwürfen und in Angeboten (Entwurf oder offen) um. Gestellte Rechnungen und angenommene Angebote bleiben unverändert.
 
 ## Werte erfassen und einfrieren
 
-- **Angebote:** Werte lassen sich ändern, solange das Angebot Entwurf oder offen ist. Mit der Annahme werden sie eingefroren.
+- **Angebote:** Werte lassen sich ändern, solange das Angebot Entwurf oder offen ist. Mit der Annahme werden sie eingefroren, ebenso Einleitungs- und Schlusstext mit aufgelösten Platzhaltern.
 - **Rechnungen:** Werte lassen sich nur im Entwurf ändern. Mit dem Stellen werden sie eingefroren.
+- **Pflichtfelder:** Speichern geht auch mit leerem Pflichtfeld. Ein fehlendes Pflichtfeld verhindert aber das Stellen der Rechnung sowie das Abschließen und die Annahme des Angebots; das Feld wird dann im Formular markiert.
 - Ein **Storno** übernimmt die eingefrorenen Werte der Rechnung. **Duplizieren** übernimmt die aktuellen Werte. Aus einem Angebot abgeleitete Entwürfe (z. B. Rechnung aus Auftragsbestätigung) starten leer.
 - Gestellte Rechnungen, angenommene Angebote und Auftragsbestätigungen ändern sich nie. Ihre Vorschau liest nur den Snapshot: Umbenennen, Archivieren oder Löschen eines Felds ändert sie nicht. Ältere Dokumente ohne eigene Felder bleiben unverändert lesbar.
 
@@ -64,10 +68,11 @@ Mit **Filter** begrenzt du die Liste. Je nach Feldtyp gibt es „enthält“, ei
 - **Archivieren:** Das Feld verschwindet aus Formularen, Listen und Filtern. Die Werte bleiben erhalten. Vor dem Archivieren nennt Billings, wo das Feld verwendet wird (Datensätze, Vorlagen, Entwürfe, Listenansichten). Unter „Archivierte Felder“ geht es mit **Wiederherstellen** zurück.
 - **Endgültig löschen…:** Nur für archivierte Felder. Die Werte werden gelöscht. Vorher legt Billings eine Sicherung unter `backups/vor-feldaenderung-<Datum>-<Uhrzeit>.sqlite3` im Datenordner an; der Name steht im Verlauf. Das Löschen lässt sich nicht zurücknehmen.
 - **Typ ändern…:** Im Dialog „Feld bearbeiten“. Billings zeigt vorab, wie viele Werte sich nicht umwandeln lassen; diese werden geleert. Vor der Änderung wird eine Sicherung angelegt, die Typänderung lässt sich nicht zurücknehmen.
+- Die Sicherungen `vor-feldaenderung-*` bleiben dauerhaft liegen; Billings löscht oder rotiert sie nicht. Nicht mehr benötigte Sicherungen entfernst du selbst aus dem Ordner `backups`.
 
 ## Verlauf
 
-Jede Änderung am Datenmodell steht unter **Verlauf** mit Zeitpunkt, Modell und Beschreibung, bei Sicherungen auch mit deren Dateinamen. **Zurücknehmen** gibt es nur für die jeweils neueste Änderung eines Felds und nicht für Typänderungen und endgültiges Löschen.
+Jede Änderung am Datenmodell steht unter **Verlauf** mit Zeitpunkt, Modell und Beschreibung, bei Sicherungen auch mit deren Dateinamen. **Zurücknehmen** gibt es nur für die jeweils neueste Änderung eines Felds und nicht für Typänderungen und endgültiges Löschen. Einträge einer neueren Billings-Version, die diese Version nicht kennt, werden ausgeblendet; ältere Änderungen lassen sich dann nicht mehr zurücknehmen.
 
 ## Beschädigte Felder
 

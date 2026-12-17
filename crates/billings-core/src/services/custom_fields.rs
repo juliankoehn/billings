@@ -764,12 +764,13 @@ pub(crate) fn write_values(
     Ok(())
 }
 
-/// Gestellte Rechnungen und abgeschlossene Angebote sind eingefroren (GoBD): ihre eigenen
-/// Werte ändern sich nie mehr. Schreibbar sind nur Entwürfe.
+/// Gestellte Rechnungen und angenommene oder abgelehnte Angebote sind eingefroren (GoBD):
+/// ihre eigenen Werte ändern sich nie mehr. Schreibbar sind Rechnungsentwürfe sowie
+/// Angebote im Entwurf oder offen, wie bei `OfferService::update_draft`.
 fn ensure_writable(conn: &Connection, model: CustomModel, record_id: Uuid) -> Result<()> {
-    let table = match model {
-        CustomModel::Invoice => "invoices",
-        CustomModel::Offer => "offers",
+    let (table, writable): (_, &[&str]) = match model {
+        CustomModel::Invoice => ("invoices", &["draft"]),
+        CustomModel::Offer => ("offers", &["draft", "open"]),
         _ => return Ok(()),
     };
     let status: Option<String> = conn
@@ -780,7 +781,7 @@ fn ensure_writable(conn: &Connection, model: CustomModel, record_id: Uuid) -> Re
         )
         .optional()?;
     match status {
-        Some(s) if s != "draft" => Err(CoreError::NotDraft),
+        Some(s) if !writable.contains(&s.as_str()) => Err(CoreError::NotDraft),
         _ => Ok(()),
     }
 }

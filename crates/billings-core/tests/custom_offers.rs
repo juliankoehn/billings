@@ -186,24 +186,43 @@ fn unknown_placeholder_blocks_finalize() {
 }
 
 #[test]
-fn open_offer_values_are_read_only() {
+fn open_offer_values_editable_until_accepted() {
     let s = setup();
     let o = draft(&s, "");
     let o = s.t.core.offers().finalize(o.id, d(2026, 12, 2)).unwrap();
+    let cf = s.t.core.custom_fields();
+    let values = vals(vec![(&s.woche, "KW 13")]);
+    s.t.core
+        .offers()
+        .update_draft(o.id, input(&s, &o, "", Some(values.clone())))
+        .unwrap();
+    assert_eq!(cf.values(CustomModel::Offer, o.id).unwrap(), values);
+    // Der im offenen Zustand gesetzte Wert landet im Snapshot der Annahme.
+    let o =
+        s.t.core
+            .offers()
+            .accept(o.id, vec![], d(2026, 12, 3))
+            .unwrap();
+    let frozen_woche = frozen(&s.t, o.id)
+        .custom_fields
+        .into_iter()
+        .find(|f| f.key == "lieferwoche")
+        .unwrap();
+    assert_eq!(frozen_woche.value, "KW 13");
+    // Angenommene Angebote sind eingefroren.
     let err =
         s.t.core
             .offers()
             .update_draft(
                 o.id,
-                input(&s, &o, "", Some(vals(vec![(&s.woche, "KW 13")]))),
+                input(&s, &o, "", Some(vals(vec![(&s.woche, "KW 14")]))),
             )
             .unwrap_err();
-    assert!(matches!(err, CoreError::NotDraft), "{err:?}");
-    // Ohne eigene Werte bleibt ein offenes Angebot weiter bearbeitbar.
-    s.t.core
-        .offers()
-        .update_draft(o.id, input(&s, &o, "", None))
-        .unwrap();
+    assert!(
+        matches!(err, CoreError::NotDraft | CoreError::Validation(_)),
+        "{err:?}"
+    );
+    assert_eq!(cf.values(CustomModel::Offer, o.id).unwrap(), values);
 }
 
 fn frozen(t: &TestCore, id: Uuid) -> OfferSnapshot {

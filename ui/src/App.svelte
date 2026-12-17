@@ -14,6 +14,8 @@
   import ContactDetail from "./routes/ContactDetail.svelte"
   import Contacts from "./routes/Contacts.svelte"
   import CustomerRedirect from "./routes/CustomerRedirect.svelte"
+  import NoteDetail from "./routes/NoteDetail.svelte"
+  import Notes from "./routes/Notes.svelte"
   import InvoiceEditor from "./routes/InvoiceEditor.svelte"
   import Invoices from "./routes/Invoices.svelte"
   import OfferEditor from "./routes/OfferEditor.svelte"
@@ -61,6 +63,12 @@
       {#key router.route.id}<ContactDetail id={router.route.id} />{/key}
     {:else if router.route.name === "customer"}
       {#key router.route.id}<CustomerRedirect id={router.route.id} />{/key}
+    {:else if router.route.name === "notes"}
+      <Notes />
+    {:else if router.route.name === "noteNew"}
+      <NoteDetail id={null} />
+    {:else if router.route.name === "note"}
+      {#key router.route.id}<NoteDetail id={router.route.id} />{/key}
     {:else if router.route.name === "products"}
       <Products />
     {:else if router.route.name === "offers"}

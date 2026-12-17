@@ -34,6 +34,7 @@
     entries: [
       { href: "#/companies", label: "Firmen", match: ["companies", "company", "companyNew"] },
       { href: "#/contacts", label: "Kontakte", match: ["contacts", "contact", "contactNew"] },
+      { href: "#/notes", label: "Notizen", match: ["notes", "note", "noteNew"] },
     ],
   }
   const after: Entry[] = [

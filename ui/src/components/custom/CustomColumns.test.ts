@@ -87,7 +87,7 @@ test("filter_chip_filters_and_clears", async () => {
     const c = byName(name)
     await api.customersUpdate(c.id, { ...c, custom: { [branch.id]: { type: "text", value } } })
   }
-  const filter = vi.spyOn(api, "customFilter")
+  const filter = vi.spyOn(api, "customListFilter")
   start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
@@ -100,7 +100,7 @@ test("filter_chip_filters_and_clears", async () => {
 
   const chips = await screen.findByRole("list", { name: "Aktive Filter" })
   expect(within(chips).getByText("Branche enthält „maschinen“")).toBeInTheDocument()
-  expect(filter).toHaveBeenLastCalledWith("customer", [{ fieldId: branch.id, op: { op: "contains", value: "maschinen" } }])
+  expect(filter).toHaveBeenLastCalledWith("company", [{ kind: "field", value: { fieldId: branch.id, op: { op: "contains", value: "maschinen" } } }])
   await vi.waitFor(() => expect(rowNames(t)).toEqual(["ACME GmbH"]))
 
   await user.click(within(chips).getByRole("button", { name: "Filter entfernen: Branche enthält „maschinen“" }))
@@ -115,7 +115,7 @@ test("range_filter_reads_german_numbers", async () => {
     const c = byName(name)
     await api.customersUpdate(c.id, { ...c, custom: { [area.id]: { type: "number", value } } })
   }
-  const filter = vi.spyOn(api, "customFilter")
+  const filter = vi.spyOn(api, "customListFilter")
   start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
@@ -124,7 +124,7 @@ test("range_filter_reads_german_numbers", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Filter hinzufügen" })
   await user.type(within(dialog).getByRole("textbox", { name: "von" }), "1.000,5")
   await user.click(within(dialog).getByRole("button", { name: "Filter anwenden" }))
-  expect(filter).toHaveBeenLastCalledWith("customer", [{ fieldId: area.id, op: { op: "range", value: { from: "1000.5", to: null } } }])
+  expect(filter).toHaveBeenLastCalledWith("company", [{ kind: "field", value: { fieldId: area.id, op: { op: "range", value: { from: "1000.5", to: null } } } }])
   await vi.waitFor(() => expect(rowNames(t)).toEqual(["A"]))
   expect(screen.getByText("Fläche ab 1.000,5")).toBeInTheDocument()
 })

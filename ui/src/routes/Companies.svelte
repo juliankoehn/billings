@@ -7,6 +7,10 @@
   import CustomCells from "../components/custom/CustomCells.svelte"
   import CustomFilters from "../components/custom/CustomFilters.svelte"
   import CustomHeads from "../components/custom/CustomHeads.svelte"
+  import CrmFilters from "../components/crm/CrmFilters.svelte"
+  import StatusLabel from "../components/crm/StatusLabel.svelte"
+  import TagChips from "../components/crm/TagChips.svelte"
+  import ViewSwitcher from "../components/crm/ViewSwitcher.svelte"
   import { useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
   import { CustomList } from "../lib/customList.svelte"
@@ -23,7 +27,7 @@
   let loaded = $state(false)
   let dialogOpen = $state(untrack(() => create))
   let version = $state(0)
-  const custom = new CustomList(api, "customers", "company")
+  const custom = new CustomList(api, "customers")
   const rows = $derived(custom.apply(companies, (c) => c.id))
 
   $effect(() => {
@@ -64,12 +68,15 @@
 
 <div class="list-tools">
   <Input type="search" aria-label="Firmen suchen" placeholder="Name, Ort oder Kundennummer" bind:value={query} class="search" />
-  {#if custom.active.length}<ColumnPicker {custom} /><CustomFilters {custom} />{/if}
+  <ViewSwitcher {custom} />
+  <CrmFilters {custom} />
+  {#if custom.active.length}<ColumnPicker {custom} />{/if}
+  <CustomFilters {custom} />
 </div>
 
 <table class="data" aria-label="Firmen">
   <thead>
-    <tr><th>Name</th><th>Ort</th><th class="num">Kontakte</th><th>Kundennr.</th><CustomHeads {custom} /></tr>
+    <tr><th>Name</th><th>Ort</th><th class="num">Kontakte</th><th>Kundennr.</th><th>Status</th><th>Tags</th><CustomHeads {custom} /></tr>
   </thead>
   <tbody>
     {#each rows as c (c.id)}
@@ -78,11 +85,13 @@
         <td>{c.postalCode} {c.city}</td>
         <td class="num">{contactCounts[c.id] ?? 0}</td>
         <td class="muted">{c.customerNumber || "—"}</td>
+        <td><StatusLabel status={custom.status(c.statusId)} /></td>
+        <td><TagChips tags={custom.tagsOf(c.tagIds)} /></td>
         <CustomCells {custom} id={c.id} />
       </tr>
     {:else}
       {#if loaded}
-        <tr><td colspan={4 + custom.columns.length} class="empty">{query || custom.filters.length ? "Keine Firmen gefunden." : "Noch keine Firmen. Lege mit „Neue Firma“ die erste an."}</td></tr>
+        <tr><td colspan={6 + custom.columns.length} class="empty">{query || custom.matching !== null ? "Keine Firmen gefunden." : "Noch keine Firmen. Lege mit „Neue Firma“ die erste an."}</td></tr>
       {/if}
     {/each}
   </tbody>

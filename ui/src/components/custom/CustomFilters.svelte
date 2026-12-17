@@ -108,6 +108,15 @@
     await custom.addFilter({ fieldId: field!.id, op })
   }
 
+  const statusLabel = $derived.by(() => {
+    const chosen = custom.statuses.filter((st) => custom.statusIds.includes(st.id))
+    return chosen.length ? `Status ist ${chosen.map((st) => st.label).join(" oder ")}` : ""
+  })
+  const tagLabel = $derived.by(() => {
+    const chosen = custom.tags.filter((t) => custom.tagIds.includes(t.id))
+    return chosen.length ? `Tags: ${chosen.map((t) => t.label).join(" oder ")}` : ""
+  })
+
   const label = (index: number) => {
     const fl = custom.filters[index]
     const f = custom.fields.find((x) => x.id === fl.fieldId)
@@ -115,10 +124,26 @@
   }
 </script>
 
-<Button onclick={start}>Filter</Button>
+{#if custom.active.length}<Button onclick={start}>Filter</Button>{/if}
 
-{#if custom.filters.length}
+{#if custom.filters.length || statusLabel || tagLabel}
   <ul class="chips" aria-label="Aktive Filter">
+    {#if statusLabel}
+      <li class="chip">
+        <span>{statusLabel}</span>
+        <button type="button" aria-label={`Filter entfernen: ${statusLabel}`} onclick={() => custom.setStatusFilter([])}>
+          <X size={14} aria-hidden="true" />
+        </button>
+      </li>
+    {/if}
+    {#if tagLabel}
+      <li class="chip">
+        <span>{tagLabel}</span>
+        <button type="button" aria-label={`Filter entfernen: ${tagLabel}`} onclick={() => custom.setTagFilter([])}>
+          <X size={14} aria-hidden="true" />
+        </button>
+      </li>
+    {/if}
     {#each custom.filters as _, i (i)}
       <li class="chip">
         <span>{label(i)}</span>

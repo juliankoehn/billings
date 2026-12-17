@@ -503,6 +503,8 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
       for (const n of notes.values()) n.links = n.links.filter((l) => !(l.entity === "project" && l.entityId === projectId))
     },
     noteIds: () => [...notes.values()].filter((n) => !n.deleted).map((n) => n.id),
+    savedViewUsage: (fieldId: string) =>
+      [...views.values()].filter((v) => v.columns.includes(fieldId) || v.filters.some((f) => f.kind === "field" && f.value.fieldId === fieldId)).length,
   }
 }
 

@@ -5,6 +5,7 @@
   import MoneyStrip from "../components/MoneyStrip.svelte"
   import AssignInvoicesDialog from "../components/project/AssignInvoicesDialog.svelte"
   import BudgetBar from "../components/project/BudgetBar.svelte"
+  import ProjectContacts from "../components/project/ProjectContacts.svelte"
   import ProjectDialog from "../components/project/ProjectDialog.svelte"
   import TimeEntries from "../components/project/TimeEntries.svelte"
   import OfferList from "../components/offer/OfferList.svelte"
@@ -138,6 +139,8 @@
   />
 
   {#if project.notes}<p class="note"><span class="label-caps">Notiz</span> {project.notes}</p>{/if}
+
+  <ProjectContacts {project} onchanged={(p) => (project = p)} />
 
   <h2 class="section">Rechnungen</h2>
   <InvoiceTable {invoices} {loaded} hideCustomer unassignable label={`Rechnungen von ${project.name}`} empty="Diesem Projekt ist noch keine Rechnung zugeordnet." onchanged={reload} />

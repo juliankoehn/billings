@@ -1,7 +1,6 @@
 import type { Customer } from "./api/generated/Customer"
 import type { CustomerInput } from "./api/generated/CustomerInput"
 import type { CustomerKind } from "./api/generated/CustomerKind"
-import type { CustomField } from "./api/generated/CustomField"
 
 export const emptyCustomer = (kind: CustomerKind, companyId: string | null = null): CustomerInput => ({
   customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
@@ -13,10 +12,6 @@ export const emptyCustomer = (kind: CustomerKind, companyId: string | null = nul
 export const isBillable = (c: Pick<Customer, "kind" | "companyId">) => c.kind === "company" || !c.companyId
 
 export const recordHref = (c: Pick<Customer, "id" | "kind">) => (c.kind === "person" ? `#/contacts/${c.id}` : `#/companies/${c.id}`)
-
-/** Eigene Felder, die zur Art passen. */
-export const fieldsFor = (fields: CustomField[], kind: CustomerKind) =>
-  fields.filter((f) => f.appliesTo == null || f.appliesTo === kind)
 
 /** Anzeigename: Person „Vorname Nachname“, Firma ihr Name. */
 export const nameOf = (c: Pick<Customer, "kind" | "companyName" | "contactName" | "firstName" | "lastName">) =>

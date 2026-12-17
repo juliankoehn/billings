@@ -22,7 +22,7 @@
   import { customErrors } from "./custom/values"
   import type { CustomerInput } from "../lib/api/generated/CustomerInput"
   import { countries } from "../lib/countries"
-  import { emptyCustomer, fieldsFor } from "../lib/people"
+  import { emptyCustomer } from "../lib/people"
   import { createErrors } from "../lib/errors.svelte"
   import { toast } from "../lib/toast"
 
@@ -59,15 +59,15 @@
     if (!current) {
       input = emptyCustomer("company")
       loaded = true
-      void api.customFields("customer").then((f) => {
-        if (open && id === current) customFields = fieldsFor(f, "company")
+      void api.customFields("company").then((f) => {
+        if (open && id === current) customFields = f
       })
       return
     }
-    void Promise.all([api.customFields("customer"), api.customValues("customer", current)]).then(([f, v]) => {
+    void Promise.all([api.customFields("company"), api.customValues("company", current)]).then(([f, v]) => {
       if (!open || id !== current) return
       customValues = v
-      customFields = fieldsFor(f, "company")
+      customFields = f
     })
     api.contactsLinkOf(current).then((l) => (linked = l !== null))
     api.customersContactsOf(current).then((list) => (contactCount = list.length))
@@ -139,7 +139,7 @@
     <BillingFields bind:input {methods} error={errors.for} existing={id !== null} paymentLegend="Zahlungswege für diese Firma" />
     <TextField label="Notiz" bind:value={input.note} multiline class="wide" />
     {#if customFields}
-      <CustomFieldsSection model="customer" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={id !== null} class="wide" />
+      <CustomFieldsSection model="company" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={id !== null} class="wide" />
     {/if}
     <div class="dialog-actions wide">
       <DialogClose type="button">Abbrechen</DialogClose>

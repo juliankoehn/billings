@@ -287,6 +287,7 @@ export function createFakeApi(
       for (const k of ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const)
         settings[k] = settings[k].replaceAll(`{${prefix}.${from}}`, `{${prefix}.${to}}`)
     },
+    savedViewUsage: (fieldId) => crm.savedViewUsage(fieldId),
   })
 
   const crm = createCrmStore({ id, today, customers, deleted, invoices, offers, projects, custom: customStore, settings: () => settings })

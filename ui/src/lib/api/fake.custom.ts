@@ -73,9 +73,11 @@ export interface CustomStoreDeps {
   recordIds: (model: CustomModel) => string[]
   /** Schlüssel geändert: Platzhalter in Vorgabetexten umschreiben (wie der Core). */
   onKeyChange?: (model: CustomModel, from: string, to: string) => void
+  /** Gespeicherte Ansichten, die das Feld als Spalte oder Filter nutzen. */
+  savedViewUsage?: (fieldId: string) => number
 }
 
-export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomStoreDeps) {
+export function createCustomStore({ id, now, recordIds, onKeyChange, savedViewUsage }: CustomStoreDeps) {
   const fields = new Map<string, CustomField>()
   const values = new Map<CustomModel, Map<string, CustomValues>>()
   const revisions: Revision[] = []
@@ -336,7 +338,7 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
     async customFieldUsage(fieldId: string): Promise<FieldUsage> {
       const f = field(fieldId)
       const records = [...valuesOf(f.model).values()].filter((v) => v[f.id] !== undefined).length
-      const listViews = [...views.values()].filter((v) => v.columns.includes(f.id)).length
+      const listViews = [...views.values()].filter((v) => v.columns.includes(f.id)).length + (savedViewUsage?.(f.id) ?? 0)
       return { records, templates: [], drafts: [], listViews }
     },
     async customFieldDelete(fieldId: string): Promise<Revision> {

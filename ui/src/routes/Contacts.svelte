@@ -10,6 +10,10 @@
   import CustomCells from "../components/custom/CustomCells.svelte"
   import CustomFilters from "../components/custom/CustomFilters.svelte"
   import CustomHeads from "../components/custom/CustomHeads.svelte"
+  import CrmFilters from "../components/crm/CrmFilters.svelte"
+  import StatusLabel from "../components/crm/StatusLabel.svelte"
+  import TagChips from "../components/crm/TagChips.svelte"
+  import ViewSwitcher from "../components/crm/ViewSwitcher.svelte"
   import PersonDialog from "../components/PersonDialog.svelte"
   import { useApi } from "../lib/api/client"
   import type { ContactChange } from "../lib/api/generated/ContactChange"
@@ -39,7 +43,7 @@
   let pickerOpen = $state(false)
   let changesOpen = $state(false)
   let changes = $state<ContactChange[]>([])
-  const custom = new CustomList(api, "contacts", "person")
+  const custom = new CustomList(api, "contacts")
   const shown = $derived(withoutCompany ? people.filter((p) => !p.companyId) : people)
   const rows = $derived(custom.apply(shown, (c) => c.id))
 
@@ -94,7 +98,7 @@
     })
   })
 
-  const filtered = $derived(query || withoutCompany || custom.filters.length > 0)
+  const filtered = $derived(query || withoutCompany || custom.matching !== null)
 </script>
 
 <header class="page-header">
@@ -130,12 +134,15 @@
   <Input type="search" aria-label="Kontakte suchen" placeholder="Name oder Kundennummer" bind:value={query} class="search" />
   <Switch bind:checked={withoutCompany} aria-labelledby={`${uid}-without`}><SwitchThumb /></Switch>
   <span id={`${uid}-without`}>Nur ohne Firma</span>
-  {#if custom.active.length}<ColumnPicker {custom} /><CustomFilters {custom} />{/if}
+  <ViewSwitcher {custom} />
+  <CrmFilters {custom} />
+  {#if custom.active.length}<ColumnPicker {custom} />{/if}
+  <CustomFilters {custom} />
 </div>
 
 <table class="data" aria-label="Kontakte">
   <thead>
-    <tr><th>Name</th><th>Firma</th><th>Position</th><th>E-Mail</th><th>Telefon</th><CustomHeads {custom} /></tr>
+    <tr><th>Name</th><th>Firma</th><th>Position</th><th>E-Mail</th><th>Telefon</th><th>Status</th><th>Tags</th><CustomHeads {custom} /></tr>
   </thead>
   <tbody>
     {#each rows as p (p.id)}
@@ -147,12 +154,14 @@
         <td>{p.position}</td>
         <td>{#if p.email}<a class="plain" href={`mailto:${p.email}`}>{p.email}</a>{/if}</td>
         <td>{p.phone || p.mobile}</td>
+        <td><StatusLabel status={custom.status(p.statusId)} /></td>
+        <td><TagChips tags={custom.tagsOf(p.tagIds)} /></td>
         <CustomCells {custom} id={p.id} />
       </tr>
     {:else}
       {#if loaded}
         <tr>
-          <td colspan={5 + custom.columns.length} class="empty">
+          <td colspan={7 + custom.columns.length} class="empty">
             {#if filtered}
               Keine Kontakte gefunden.
             {:else if sourceKnown && !source}

@@ -74,3 +74,57 @@ test("links the recipient by kind", async () => {
   await screen.findByRole("heading", { level: 1, name: "Relaunch" })
   await vi.waitFor(() => expect(screen.getByRole("link", { name: "ACME GmbH" })).toHaveAttribute("href", `#/companies/${acme.id}`))
 })
+
+const personInput = (firstName: string, lastName: string, companyId: string | null) => ({
+  customerNumber: "", companyName: "", contactName: `${firstName} ${lastName}`, street: "", postalCode: "", city: "", country: "DE",
+  email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic" as const, paymentDays: null, paymentMethodIds: null,
+  eInvoiceFormat: "zugferd" as const, kind: "person" as const, companyId, firstName, lastName, position: "", phone: "", mobile: "",
+})
+
+test("project contacts: add only contacts of the recipient company, set role, reorder, remove", async () => {
+  const { api, acme } = await seedProjects()
+  const [, other] = await api.customersList()
+  const erika = await api.customersCreate(personInput("Erika", "Beispiel", acme.id))
+  const hans = await api.customersCreate(personInput("Hans", "Huber", acme.id))
+  await api.customersCreate(personInput("Fremd", "Person", other.id))
+  const p = await api.projectsCreate(projectInput(acme.id, "Relaunch"))
+  start(`#/projects/${p.id}`, api)
+  const user = userEvent.setup()
+  const section = await screen.findByRole("region", { name: "Ansprechpersonen" })
+  expect(within(section).getByText("Noch keine Ansprechpersonen.")).toBeInTheDocument()
+
+  const add = within(section).getByRole("combobox", { name: "Ansprechperson hinzufügen" })
+  await user.click(add)
+  const offered = (await screen.findAllByRole("option")).map((o) => o.textContent?.trim())
+  expect(offered).toEqual(["Erika Beispiel", "Hans Huber"])
+  await user.click(screen.getByRole("option", { name: "Erika Beispiel" }))
+  await vi.waitFor(async () => expect((await api.projectsGet(p.id)).contacts.map((c) => c.personId)).toEqual([erika.id]))
+
+  await user.type(add, "Hans")
+  await user.click(await screen.findByRole("option", { name: "Hans Huber" }))
+  await vi.waitFor(async () => expect((await api.projectsGet(p.id)).contacts.map((c) => c.personId)).toEqual([erika.id, hans.id]))
+  const list = within(section).getByRole("list", { name: "Ansprechpersonen" })
+  expect(within(list).getByRole("link", { name: "Hans Huber" })).toHaveAttribute("href", `#/contacts/${hans.id}`)
+
+  const role = within(list).getByRole("textbox", { name: "Rolle von Hans Huber" })
+  await user.type(role, "Technik{Enter}")
+  await vi.waitFor(async () => expect((await api.projectsGet(p.id)).contacts[1]).toMatchObject({ personId: hans.id, role: "Technik" }))
+
+  await user.click(within(list).getByRole("button", { name: "Hans Huber nach oben" }))
+  await vi.waitFor(async () => expect((await api.projectsGet(p.id)).contacts.map((c) => [c.personId, c.role])).toEqual([[hans.id, "Technik"], [erika.id, ""]]))
+  expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Hans Huber")
+  expect(within(list).getByRole("button", { name: "Hans Huber nach oben" })).toBeDisabled()
+
+  await user.click(within(list).getByRole("button", { name: "Erika Beispiel entfernen" }))
+  await vi.waitFor(async () => expect((await api.projectsGet(p.id)).contacts.map((c) => c.personId)).toEqual([hans.id]))
+})
+
+test("project contacts are hidden with a hint for a private recipient", async () => {
+  const { api } = await seedProjects()
+  const max = await api.customersCreate(personInput("Max", "Muster", null))
+  const p = await api.projectsCreate(projectInput(max.id, "Garten"))
+  start(`#/projects/${p.id}`, api)
+  const section = await screen.findByRole("region", { name: "Ansprechpersonen" })
+  expect(await within(section).findByText(/nur bei Firmen/)).toBeInTheDocument()
+  expect(within(section).queryByRole("combobox")).not.toBeInTheDocument()
+})

@@ -2,8 +2,13 @@
   import { Button } from "@ui-sdk/svelte/button"
   import { Input } from "@ui-sdk/svelte/input"
   import { onMount } from "svelte"
+  import ColumnPicker from "../components/custom/ColumnPicker.svelte"
+  import CustomCells from "../components/custom/CustomCells.svelte"
+  import CustomFilters from "../components/custom/CustomFilters.svelte"
+  import CustomHeads from "../components/custom/CustomHeads.svelte"
   import { useApi } from "../lib/api/client"
   import type { Note } from "../lib/api/generated/Note"
+  import { CustomList } from "../lib/customList.svelte"
   import { formatDateTime } from "../lib/crm"
   import { describeLink, noteLabel, noteTargets, type LinkInfo } from "../lib/notes"
   import { useRouter } from "../lib/router.svelte"
@@ -15,6 +20,8 @@
   let query = $state("")
   let loaded = $state(false)
   let request = 0
+  const custom = new CustomList(api, "notes")
+  const rows = $derived(custom.apply(notes, (n) => n.id))
 
   async function load() {
     const nr = ++request
@@ -25,6 +32,7 @@
   }
 
   onMount(async () => {
+    void custom.load()
     targets = await noteTargets(api)
   })
 
@@ -41,14 +49,15 @@
 
 <div class="list-tools">
   <Input type="search" bind:value={query} aria-label="Notizen durchsuchen" placeholder="Suchen…" class="search" />
+  {#if custom.active.length}<ColumnPicker {custom} /><CustomFilters {custom} />{/if}
 </div>
 
 <table class="data" aria-label="Notizen">
   <thead>
-    <tr><th>Titel</th><th>Verknüpft mit</th><th>Datum</th></tr>
+    <tr><th>Titel</th><th>Verknüpft mit</th><th>Datum</th><CustomHeads {custom} /></tr>
   </thead>
   <tbody>
-    {#each notes as n (n.id)}
+    {#each rows as n (n.id)}
       <tr>
         <td><a href={`#/notes/${n.id}`}>{noteLabel(n)}</a></td>
         <td>
@@ -59,10 +68,11 @@
           </ul>
         </td>
         <td class="date">{formatDateTime(n.notedAt)}</td>
+        <CustomCells {custom} id={n.id} />
       </tr>
     {:else}
       {#if loaded}
-        <tr><td colspan="3" class="empty">{query.trim() ? "Keine Notiz gefunden." : "Noch keine Notizen."}</td></tr>
+        <tr><td colspan={3 + custom.columns.length} class="empty">{query.trim() || custom.matching !== null ? "Keine Notiz gefunden." : "Noch keine Notizen."}</td></tr>
       {/if}
     {/each}
   </tbody>

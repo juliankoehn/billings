@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { type FakeApi, issuedInvoice, projectInput, seedProjects } from "./projectFixtures"
+import { seedPeople } from "./recipientFixtures"
 
 function start(hash: string, api: FakeApi) {
   window.location.hash = hash
@@ -55,7 +56,7 @@ test("creates a project", async () => {
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Neues Projekt" }))
   const dialog = await screen.findByRole("dialog", { name: "Neues Projekt" })
-  await user.click(within(dialog).getByRole("combobox", { name: "Kunde" }))
+  await user.type(within(dialog).getByRole("combobox", { name: "Empfänger" }), "ACME")
   await user.click(await screen.findByRole("option", { name: "ACME GmbH" }))
   await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Relaunch")
   await user.type(within(dialog).getByRole("textbox", { name: "Budget netto (€)" }), "20.000")
@@ -97,4 +98,28 @@ test("creates a new service into the catalog", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Leistung anlegen" }))
   await within(dialog).findByText("Beratung")
   expect((await api.articlesList()).map((a) => [a.title, a.unitCode])).toEqual([["Beratung", "HUR"]])
+})
+
+test("project recipient from a person of a company is the company", async () => {
+  const { api, acme } = await seedPeople()
+  start("#/projects", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Neues Projekt" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neues Projekt" })
+  expect(dialog.textContent).not.toMatch(/Kunde/)
+  await user.type(within(dialog).getByRole("combobox", { name: "Empfänger" }), "Max")
+  await user.click(await screen.findByRole("option", { name: "Max Mustermann – ACME GmbH" }))
+  await user.type(within(dialog).getByRole("textbox", { name: "Name" }), "Relaunch")
+  await user.click(within(dialog).getByRole("button", { name: "Projekt anlegen" }))
+  await vi.waitFor(() => expect(api.calls.projectsCreate?.[0]?.[0]).toMatchObject({ customerId: acme.id, name: "Relaunch" }))
+  const table = await screen.findByRole("table", { name: "Projekte" })
+  expect(within(table).getByRole("link", { name: "ACME GmbH" })).toHaveAttribute("href", `#/companies/${acme.id}`)
+})
+
+test("project of a private contact links to the contact", async () => {
+  const { api, erika } = await seedPeople()
+  await api.projectsCreate(projectInput(erika.id, "Garten"))
+  start("#/projects", api)
+  const table = await screen.findByRole("table", { name: "Projekte" })
+  await vi.waitFor(() => expect(within(table).getByRole("link", { name: "Erika Muster" })).toHaveAttribute("href", `#/contacts/${erika.id}`))
 })

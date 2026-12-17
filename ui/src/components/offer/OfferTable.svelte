@@ -24,7 +24,7 @@
   <thead>
     <tr>
       <th>Nummer</th>
-      {#if !hideCustomer}<th>Kunde</th>{/if}
+      {#if !hideCustomer}<th>Empfänger</th>{/if}
       <th>Titel</th>
       <th>Datum</th>
       <th>Gültig bis</th>

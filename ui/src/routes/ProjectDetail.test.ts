@@ -66,3 +66,11 @@ test("customer page lists projects", async () => {
   expect(await within(region).findByRole("link", { name: /Relaunch/ })).toBeInTheDocument()
   expect(within(region).getByRole("button", { name: "Neues Projekt" })).toBeInTheDocument()
 })
+
+test("links the recipient by kind", async () => {
+  const { api, acme } = await seedProjects()
+  const p = await api.projectsCreate(projectInput(acme.id, "Relaunch"))
+  start(`#/projects/${p.id}`, api)
+  await screen.findByRole("heading", { level: 1, name: "Relaunch" })
+  await vi.waitFor(() => expect(screen.getByRole("link", { name: "ACME GmbH" })).toHaveAttribute("href", `#/companies/${acme.id}`))
+})

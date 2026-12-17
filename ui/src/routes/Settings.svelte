@@ -223,13 +223,13 @@
             </label>
           </Field>
         </div>
-        <h2 class="group">Kunden</h2>
+        <h2 class="group">Firmen und Kontakte</h2>
         <div class="grid">
           <TextField
             label="Format Kundennummer"
             bind:value={settings.customerNumberFormat}
             error={errors.for("customerNumberFormat")}
-            description={"Neue Kunden bekommen automatisch eine Nummer, z. B. K-{NNNN}"}
+            description={"Neue Firmen und Kontakte ohne Firma bekommen automatisch eine Nummer, z. B. K-{NNNN}"}
           />
           <Field invalid={errors.for("nextCustomerNumber") ? true : undefined}>
             <FieldLabel>Nächste Kundennummer</FieldLabel>

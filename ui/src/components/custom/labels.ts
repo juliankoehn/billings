@@ -1,14 +1,21 @@
+import type { AppliesTo } from "../../lib/api/generated/AppliesTo"
 import type { CustomField } from "../../lib/api/generated/CustomField"
 import type { CustomModel } from "../../lib/api/generated/CustomModel"
 import type { FieldType } from "../../lib/api/generated/FieldType"
 import type { Revision } from "../../lib/api/generated/Revision"
 
 export const MODELS: { value: CustomModel; label: string }[] = [
-  { value: "customer", label: "Kontakt" },
+  { value: "customer", label: "Firma / Kontakt" },
   { value: "article", label: "Artikel" },
   { value: "project", label: "Projekt" },
   { value: "offer", label: "Angebot" },
   { value: "invoice", label: "Rechnung" },
+]
+
+export const APPLIES_TO: { value: AppliesTo; label: string }[] = [
+  { value: "company", label: "Firmen" },
+  { value: "person", label: "Kontakte" },
+  { value: "both", label: "Firmen und Kontakte" },
 ]
 
 export const modelLabel = (m: CustomModel) => MODELS.find((x) => x.value === m)?.label ?? m

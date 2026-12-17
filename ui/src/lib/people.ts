@@ -17,3 +17,13 @@ export const recordHref = (c: Pick<Customer, "id" | "kind">) => (c.kind === "per
 /** Eigene Felder, die zur Art passen. */
 export const fieldsFor = (fields: CustomField[], kind: CustomerKind) =>
   fields.filter((f) => f.model !== "customer" || f.appliesTo === "both" || f.appliesTo === kind)
+
+/** Anzeigename: Person „Vorname Nachname“, Firma ihr Name. */
+export const nameOf = (c: Pick<Customer, "kind" | "companyName" | "contactName" | "firstName" | "lastName">) =>
+  c.kind === "person" ? `${c.firstName} ${c.lastName}`.trim() || c.contactName : c.companyName || c.contactName
+
+/** Link auf Firma oder Kontakt; ohne bekannte Art über die alte Route, die weiterleitet. */
+export const hrefFor = (id: string, kinds: Map<string, Customer["kind"]>) => {
+  const kind = kinds.get(id)
+  return kind ? recordHref({ id, kind }) : `#/customers/${id}`
+}

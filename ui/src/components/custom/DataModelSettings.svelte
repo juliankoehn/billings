@@ -24,20 +24,21 @@
 
   const SYSTEM_FIELDS: Record<CustomModel, string[]> = {
     customer: [
-      "Kundennummer", "Firma", "Ansprechpartner", "Straße und Hausnummer", "PLZ", "Ort", "Land", "E-Mail",
+      "Art", "Kundennummer", "Firma", "Vorname", "Nachname", "Position", "Straße und Hausnummer", "PLZ", "Ort", "Land",
+      "E-Mail", "Telefon", "Mobil",
       "USt-IdNr.", "Leitweg-ID", "Notiz", "Steuerfall", "Zahlungsziel", "Zahlungsarten", "E-Rechnungsformat",
     ],
     article: ["Bezeichnung", "Beschreibung", "Einheit", "Einzelpreis", "Steuersatz"],
     project: [
-      "Kunde", "Name", "Projektnummer", "Status", "Notizen", "Budget", "Budget in Stunden", "Abrechnungstakt",
+      "Empfänger", "Name", "Projektnummer", "Status", "Notizen", "Budget", "Budget in Stunden", "Abrechnungstakt",
       "Abrechenbar", "Beginn", "Ende", "Farbe", "Stundenaufstellung", "Stundensätze",
     ],
     offer: [
-      "Angebotsnummer", "Kunde", "Projekt", "Angebotsdatum", "Gültig bis", "Titel", "Einleitungstext",
+      "Angebotsnummer", "Empfänger", "Ansprechpartner", "Projekt", "Angebotsdatum", "Gültig bis", "Titel", "Einleitungstext",
       "Schlusstext", "Positionen", "Zahlungsplan",
     ],
     invoice: [
-      "Rechnungsnummer", "Kunde", "Projekt", "Rechnungsdatum", "Leistungszeitraum", "Zahlungsziel", "Fälligkeit",
+      "Rechnungsnummer", "Empfänger", "Ansprechpartner", "Projekt", "Rechnungsdatum", "Leistungszeitraum", "Zahlungsziel", "Fälligkeit",
       "Käuferreferenz", "Bestellnummer", "Einleitungstext", "Schlusstext", "Positionen", "Zahlungsarten",
     ],
   }
@@ -239,7 +240,7 @@
                       <span class="main">
                         <span class="label">{f.label}</span>
                         <span class="meta">
-                          {TYPE_LABEL[f.fieldType]} · <code>{f.key}</code>{f.required ? " · Pflicht" : ""}{f.showOnDocuments ? " · auf Dokumenten" : ""}
+                          {TYPE_LABEL[f.fieldType]} · <code>{f.key}</code>{f.required ? " · Pflicht" : ""}{f.showOnDocuments ? " · auf Dokumenten" : ""}{f.model === "customer" && f.appliesTo !== "both" ? (f.appliesTo === "company" ? " · nur Firmen" : " · nur Kontakte") : ""}
                         </span>
                         {#if f.status === "damaged" || f.status === "unsupported"}
                           <span class="note"><span class="badge">{STATUS_NOTE[f.status].badge}</span> {STATUS_NOTE[f.status].text}</span>

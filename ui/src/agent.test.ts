@@ -30,7 +30,7 @@ test("every control on settings, customers and the editor has a name", async () 
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
   await tick()
-  expect(named()).toEqual(expect.arrayContaining(["Kunde", "Rechnungsdatum", "Rechnung stellen"]))
+  expect(named()).toEqual(expect.arrayContaining(["Empfänger", "Ansprechpartner", "Rechnungsdatum", "Rechnung stellen"]))
 })
 
 test("every control on the project list, project page and project dialog has a name", async () => {
@@ -76,5 +76,5 @@ test("every control on the offer list and offer editor has a name", async () => 
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: /Angebotsentwurf/ })
   await tick()
-  expect(named()).toEqual(expect.arrayContaining(["Kunde", "Angebotsdatum", "Gültig bis", "Überschrift", "Angebot abschließen"]))
+  expect(named()).toEqual(expect.arrayContaining(["Empfänger", "Ansprechpartner", "Angebotsdatum", "Gültig bis", "Überschrift", "Angebot abschließen"]))
 })

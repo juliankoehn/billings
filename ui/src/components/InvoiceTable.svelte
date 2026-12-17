@@ -112,7 +112,7 @@
   <thead>
     <tr>
       <th>Nummer</th>
-      {#if !hideCustomer}<th>Kunde</th>{/if}
+      {#if !hideCustomer}<th>Empfänger</th>{/if}
       <th>Datum</th>
       <th>Fällig</th>
       <th class="num">Betrag</th>

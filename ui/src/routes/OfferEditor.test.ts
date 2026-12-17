@@ -1,7 +1,9 @@
 import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
+import { offerInputOf } from "../lib/documents"
 import { type FakeApi, offerItem, offerWith, seedOffers } from "./offerFixtures"
+import { seedPeople } from "./recipientFixtures"
 
 function start(hash: string, api: FakeApi) {
   window.location.hash = hash
@@ -389,4 +391,43 @@ test("accept shows missing required offer fields at the field", async () => {
   const own = await screen.findByRole("region", { name: "Weitere Angaben" })
   expect(await within(own).findByText("Pflichtfeld „Freigabe“ fehlt")).toBeInTheDocument()
   expect((await api.offersGet(o.id)).status).toBe("open")
+})
+
+test("offer_keeps_attention_and_switches_recipient_by_person", async () => {
+  const { api, acme, andere, max, lena } = await seedPeople()
+  const draft = await api.offersCreateDraft(acme.id)
+  await api.offersUpdateDraft(draft.id, { ...offerInputOf(draft), attentionId: max.id })
+  start(`#/offers/${draft.id}`, api)
+  const user = userEvent.setup()
+  await screen.findByRole("heading", { level: 1, name: /Angebotsentwurf/ })
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Ansprechpartner" })).toHaveTextContent("Max Mustermann"))
+  await user.type(screen.getByRole("textbox", { name: "Titel / Betreff" }), "Relaunch")
+  await vi.waitFor(() => expect(api.calls.offersUpdateDraft.at(-1)?.[1]).toMatchObject({ title: "Relaunch", attentionId: max.id }), { timeout: 3000 })
+
+  const box = screen.getByRole("combobox", { name: "Empfänger" })
+  await user.clear(box)
+  await user.type(box, "Lena")
+  await user.click(await screen.findByRole("option", { name: "Lena Lange – Andere AG" }))
+  await vi.waitFor(() => expect(api.calls.offersUpdateDraft.at(-1)?.[1]).toMatchObject({ customerId: andere.id, attentionId: lena.id }), { timeout: 3000 })
+})
+
+test("offer_attention_hidden_for_private_recipient", async () => {
+  const { api, erika } = await seedPeople()
+  const draft = await api.offersCreateDraft(erika.id)
+  start(`#/offers/${draft.id}`, api)
+  await screen.findByRole("heading", { level: 1, name: /Angebotsentwurf/ })
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Empfänger" })).toHaveValue("Erika Muster"))
+  expect(screen.queryByRole("combobox", { name: "Ansprechpartner" })).not.toBeInTheDocument()
+})
+
+test("offer_attention_read_only_when_accepted", async () => {
+  const { api, acme, max } = await seedPeople()
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")])
+  await api.offersUpdateDraft(o.id, { ...offerInputOf(o), attentionId: max.id })
+  await api.offersFinalize(o.id)
+  await api.offersAccept(o.id, [])
+  start(`#/offers/${o.id}`, api)
+  const attention = await screen.findByRole("combobox", { name: "Ansprechpartner" })
+  await vi.waitFor(() => expect(attention).toHaveTextContent("Max Mustermann"))
+  expect(attention).toBeDisabled()
 })

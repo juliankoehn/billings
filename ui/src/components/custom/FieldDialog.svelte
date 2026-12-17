@@ -9,13 +9,14 @@
   import { CheckIcon } from "@lucide/svelte"
   import { untrack } from "svelte"
   import { toApiError, useApi } from "../../lib/api/client"
+  import type { AppliesTo } from "../../lib/api/generated/AppliesTo"
   import type { CustomField } from "../../lib/api/generated/CustomField"
   import type { CustomModel } from "../../lib/api/generated/CustomModel"
   import type { FieldType } from "../../lib/api/generated/FieldType"
   import type { TypeChangePreview } from "../../lib/api/generated/TypeChangePreview"
   import { toast } from "../../lib/toast"
   import TextField from "../TextField.svelte"
-  import { MODELS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
+  import { APPLIES_TO, MODELS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
 
   interface Props {
     open: boolean
@@ -37,6 +38,7 @@
   let required = $state(false)
   let showOnDocuments = $state(false)
   let linkModel = $state<CustomModel | null>(null)
+  let appliesTo = $state<AppliesTo>("both")
   let options = $state<OptionDraft[]>([])
   let issues = $state<Record<string, string>>({})
   let general = $state<string | null>(null)
@@ -91,6 +93,7 @@
     required = field?.required ?? false
     showOnDocuments = field?.showOnDocuments ?? false
     linkModel = field?.linkModel ?? null
+    appliesTo = field?.appliesTo ?? "both"
     options = (field?.options ?? []).map((o) => ({ ...o, uid: nextUid++ }))
   }
 
@@ -114,7 +117,9 @@
     const opts = isSelect ? options.map(({ id, label, hidden }) => ({ id, label, hidden })) : []
     try {
       if (field) {
-        await api.customFieldUpdate(field.id, { label, key: key.trim(), required, options: opts, showOnDocuments })
+        await api.customFieldUpdate(field.id, {
+          label, key: key.trim(), required, options: opts, showOnDocuments, appliesTo: model === "customer" ? appliesTo : null,
+        })
         toast(`Feld „${label.trim()}“ gespeichert`)
       } else {
         const created = await api.customFieldCreate(model, {
@@ -125,6 +130,7 @@
           options: opts,
           linkModel: fieldType === "link" ? linkModel : null,
           showOnDocuments: model === "article" ? false : showOnDocuments,
+          appliesTo: model === "customer" ? appliesTo : null,
         })
         toast(`Feld „${created.label}“ angelegt`)
       }
@@ -238,6 +244,18 @@
             <Button type="button" data-variant="solid" disabled={saving || !preview || !!previewError} onclick={changeType}>Typ ändern</Button>
           </div>
         </section>
+      {/if}
+
+      {#if model === "customer"}
+        <Field>
+          <FieldLabel>Gilt für</FieldLabel>
+          <Select bind:value={appliesTo} items={APPLIES_TO}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {#each APPLIES_TO as a (a.value)}<SelectItem value={a.value}>{a.label}</SelectItem>{/each}
+            </SelectContent>
+          </Select>
+        </Field>
       {/if}
 
       {#if isSelect}

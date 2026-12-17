@@ -34,9 +34,11 @@
     companyId?: string | null
     onsaved: (person: Customer) => void
     ondeleted?: () => void
+    /** Außerhalb eines Formulars rendern, z. B. aus einem Editor heraus. */
+    container?: Element | null
   }
 
-  let { open = $bindable(), id, companyId = null, onsaved, ondeleted }: Props = $props()
+  let { open = $bindable(), id, companyId = null, onsaved, ondeleted, container }: Props = $props()
   const api = useApi()
   const errors = createErrors()
   const NONE = "none"
@@ -113,7 +115,7 @@
   }
 </script>
 
-<Dialog bind:open>
+<Dialog bind:open {container}>
   <DialogBackdrop />
   <DialogContent class="form-dialog wide-dialog">
     <DialogTitle>{id ? "Kontakt bearbeiten" : "Neuer Kontakt"}</DialogTitle>

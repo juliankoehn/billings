@@ -17,6 +17,8 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { onDestroy, onMount, untrack } from "svelte"
+  import AttentionField from "../components/recipient/AttentionField.svelte"
+  import RecipientPicker from "../components/recipient/RecipientPicker.svelte"
   import PaidDialog from "../components/PaidDialog.svelte"
   import PaymentChoice from "../components/PaymentChoice.svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
@@ -32,7 +34,6 @@
   import { toApiError, useApi, type CustomValues } from "../lib/api/client"
   import type { CustomField } from "../lib/api/generated/CustomField"
   import type { Article } from "../lib/api/generated/Article"
-  import type { Customer } from "../lib/api/generated/Customer"
   import type { DraftInput } from "../lib/api/generated/DraftInput"
   import type { Invoice } from "../lib/api/generated/Invoice"
   import type { IssueCheck } from "../lib/api/generated/IssueCheck"
@@ -55,10 +56,10 @@
 
   let invoice = $state<Invoice | null>(null)
   let related = $state<Invoice | null>(null)
-  let customers = $state<Customer[]>([])
   let products = $state<Article[]>([])
   let settings = $state<Settings | null>(null)
-  let customerId = $state("")
+  let customerId = $state<string | null>(null)
+  let attentionId = $state<string | null>(null)
   let invoiceDate = $state<string | null>(null)
   let serviceMode = $state<"period" | "date">("period")
   let serviceFrom = $state<string | null>(null)
@@ -102,6 +103,7 @@
     if (relatedId) api.invoicesGet(relatedId).then((r) => (related = r))
     else related = null
     customerId = inv.customerId
+    attentionId = inv.attentionId ?? null
     invoiceDate = inv.invoiceDate
     if (inv.serviceTime.type === "period") {
       serviceMode = "period"
@@ -138,9 +140,8 @@
   onMount(async () => {
     // Ohne eigene Felder bleibt `custom` beim Speichern weg und die Werte unverändert.
     const custom = Promise.all([api.customFields("invoice"), api.customValues("invoice", id)]).catch(() => null)
-    const [inv, list, s, prods, loaded] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet(), api.articlesList(), custom])
+    const [inv, s, prods, loaded] = await Promise.all([api.invoicesGet(id), api.settingsGet(), api.articlesList(), custom])
     if (loaded) [customFields, customValues] = loaded
-    customers = list.some((c) => c.id === inv.customerId) ? list : [...list, await api.customersGet(inv.customerId)]
     products = prods
     settings = s
     load(inv)
@@ -162,7 +163,7 @@
   )
 
   function buildInput(): DraftInput | null {
-    if (!invoiceDate) return null
+    if (!invoiceDate || !customerId) return null
     if (parsed.some((p) => p.quantity === null || p.unitPrice === null)) return null
     const serviceTime =
       serviceMode === "period"
@@ -175,6 +176,7 @@
     if (!serviceTime) return null
     return {
       customerId,
+      attentionId,
       invoiceDate,
       serviceTime,
       paymentDays: paymentDays ?? 0,
@@ -240,7 +242,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport, customValues])
+    JSON.stringify([customerId, attentionId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport, customValues])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)
@@ -474,17 +476,8 @@
     <form class="editor" onsubmit={(e) => e.preventDefault()}>
       <fieldset disabled={readOnly}>
         <div class="row">
-          <Field>
-            <FieldLabel>Kunde</FieldLabel>
-            <Select bind:value={customerId} disabled={readOnly || hasTimeLines} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {#each customers as c (c.id)}
-                  <SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
-          </Field>
+          <RecipientPicker bind:customerId bind:attentionId disabled={readOnly || hasTimeLines} error={errors.for("customerId")} />
+          <AttentionField recipientId={customerId} bind:attentionId disabled={readOnly} error={errors.for("attentionId")} />
           {#if !readOnly && (projects.length || projectId)}
             {@render projectField((v) => (projectId = v), hasTimeLines)}
           {/if}
@@ -552,7 +545,7 @@
 
         <div class="row">
           <TextField label="Ihre Referenz / Leitweg-ID" bind:value={buyerReference} disabled={readOnly} />
-          <TextField label="Bestellnummer des Kunden" bind:value={orderReference} disabled={readOnly} />
+          <TextField label="Bestellnummer des Empfängers" bind:value={orderReference} disabled={readOnly} />
         </div>
         {#if customFields}
           <CustomFieldsSection
@@ -577,7 +570,7 @@
             <span id="time-report-label">Stundennachweis anhängen</span>
           </div>
         {/if}
-        {#if hasTimeLines && !readOnly}<p class="hint">Kunde und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
+        {#if hasTimeLines && !readOnly}<p class="hint">Empfänger und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
 
         {#if !readOnly}
           <div class="danger">

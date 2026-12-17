@@ -14,7 +14,7 @@
   import CustomFieldsSection from "../custom/CustomFieldsSection.svelte"
   import { customErrors } from "../custom/values"
   import type { Article } from "../../lib/api/generated/Article"
-  import type { Customer } from "../../lib/api/generated/Customer"
+  import RecipientPicker from "../recipient/RecipientPicker.svelte"
   import type { Project } from "../../lib/api/generated/Project"
   import { createErrors } from "../../lib/errors.svelte"
   import { formatMoney, parseDecimalDe } from "../../lib/format"
@@ -41,7 +41,6 @@
   const errors = createErrors()
   const id = $props.id()
 
-  let customers = $state<Customer[]>([])
   let catalog = $state<Article[]>([])
   let taxRates = $state<string[]>([])
   let customer = $state<string | null>(null)
@@ -97,8 +96,7 @@
       customValues = v
       customFields = f
     })
-    void Promise.all([api.customersList(), api.articlesList(), api.settingsGet()]).then(([c, a, s]) => {
-      customers = c
+    void Promise.all([api.articlesList(), api.settingsGet()]).then(([a, s]) => {
       catalog = a
       taxRates = s.taxRates
       newTax = s.taxRates[0] ?? "19"
@@ -148,7 +146,7 @@
     const amount = optionalDecimal("budgetAmount", budgetAmount)
     const hours = optionalDecimal("budgetHours", budgetHours)
     const rateValues = rates.map((r, i) => optionalDecimal(`rate.${i}`, r.hourlyRate))
-    if (!customer) localErrors.customerId = "Kunde wählen"
+    if (!customer) localErrors.customerId = "Empfänger wählen"
     if (Object.keys(localErrors).length || !customer) return
     saving = true
     try {
@@ -181,16 +179,7 @@
     <DialogDescription>Budget, Laufzeit und Leistungen. Rechnungen und Zeit ordnest du danach zu.</DialogDescription>
     <form onsubmit={save} class="dialog-form">
       {#if !project && !customerId}
-        <Field invalid={err("customerId") ? true : undefined} class="wide">
-          <FieldLabel>Kunde</FieldLabel>
-          <Select bind:value={customer} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
-            <SelectTrigger><SelectValue placeholder="Kunde wählen" /></SelectTrigger>
-            <SelectContent>
-              {#each customers as c (c.id)}<SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>{/each}
-            </SelectContent>
-          </Select>
-          <FieldError>{err("customerId")}</FieldError>
-        </Field>
+        <RecipientPicker bind:customerId={customer} withAttention={false} error={err("customerId")} class="wide" />
       {/if}
       <TextField label="Name" bind:value={name} error={err("name")} placeholder="z. B. Website-Relaunch" />
       <TextField label="Projektnummer" bind:value={number} placeholder={project ? "" : "automatisch"} description={project ? "Steht auf der Rechnung und in der E-Rechnung." : "Leer lassen: nächste Nummer aus dem Nummernkreis."} />

@@ -1,6 +1,7 @@
 <script module lang="ts">
   import type { CustomField } from "../../lib/api/generated/CustomField"
   import type { CustomModel } from "../../lib/api/generated/CustomModel"
+  import { modelLabel } from "./labels"
 
   export type PlaceholderScope = "invoice" | "offer"
 
@@ -14,8 +15,16 @@
 
   export const scopeModels = (scope: PlaceholderScope): CustomModel[] => ["customer", "project", scope]
 
+  export const ATTENTION_PREFIX = "ansprechpartner"
+  export const ATTENTION_FIXED = [
+    { key: "name", label: "Name" },
+    { key: "email", label: "E-Mail" },
+    { key: "telefon", label: "Telefon" },
+    { key: "position", label: "Position" },
+  ]
+
   // Gleiches Muster wie `custom_text.rs` im Core.
-  const TOKEN = /\{(?:kunde|artikel|projekt|angebot|rechnung)\.[a-z][a-z0-9_]{0,39}\}/g
+  const TOKEN = /\{(?:kunde|artikel|projekt|angebot|rechnung|ansprechpartner)\.[a-z][a-z0-9_]{0,39}\}/g
 
   export function unknownPlaceholders(text: string, known: Set<string>): string[] {
     const found = new Set<string>()
@@ -27,13 +36,42 @@
     tokens.length ? `${tokens.length === 1 ? "Unbekanntes Feld" : "Unbekannte Felder"}: ${tokens.join(", ")}` : ""
 
   export const tokenOf = (f: CustomField) => `{${PREFIX[f.model]}.${f.key}}`
+
+  type Item = { token: string; label: string }
+  type Group = { id: string; label: string; items: Item[] }
+
+  /** Menügruppen je Modell, dazu der Ansprechpartner aus festen Werten und Kontaktfeldern. */
+  export function placeholderGroups(models: CustomModel[], lists: CustomField[][]): { groups: Group[]; known: Set<string> } {
+    const groups: Group[] = models.map((model, i) => ({
+      id: model,
+      label: model === "customer" ? "Empfänger" : modelLabel(model),
+      items: lists[i].map((f) => ({ token: tokenOf(f), label: f.label })),
+    }))
+    const known = new Set(groups.flatMap((g) => g.items.map((i) => i.token)))
+    const customer = lists[models.indexOf("customer")] ?? []
+    const attention = (key: string) => `{${ATTENTION_PREFIX}.${key}}`
+    // Der Core kennt alle Kontaktfelder auch beim Ansprechpartner; das Menü zeigt nur die für Kontakte.
+    for (const f of customer) known.add(attention(f.key))
+    for (const f of ATTENTION_FIXED) known.add(attention(f.key))
+    const fixedKeys = new Set(ATTENTION_FIXED.map((f) => f.key))
+    groups.splice(1, 0, {
+      id: ATTENTION_PREFIX,
+      label: "Ansprechpartner",
+      items: [
+        ...ATTENTION_FIXED.map((f) => ({ token: attention(f.key), label: f.label })),
+        ...customer
+          .filter((f) => f.appliesTo !== "company" && !fixedKeys.has(f.key))
+          .map((f) => ({ token: attention(f.key), label: f.label })),
+      ],
+    })
+    return { groups, known }
+  }
 </script>
 
 <script lang="ts">
   import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu"
   import { onMount, tick, type Snippet } from "svelte"
   import { useApi } from "../../lib/api/client"
-  import { modelLabel } from "./labels"
   import { activeFields } from "./values"
 
   interface Props {
@@ -48,19 +86,18 @@
   let { scope, value = $bindable(), label, disabled = false, class: className, children }: Props = $props()
   const api = useApi()
 
-  let groups = $state<{ model: CustomModel; fields: CustomField[] }[] | null>(null)
+  let menu = $state<ReturnType<typeof placeholderGroups> | null>(null)
   let root = $state<HTMLElement | null>(null)
   let caret: [number, number] | null = null
 
   onMount(async () => {
     const models = scopeModels(scope)
     const lists = await Promise.all(models.map((m) => api.customFields(m)))
-    groups = models.map((model, i) => ({ model, fields: activeFields(lists[i]) }))
+    menu = placeholderGroups(models, lists.map(activeFields))
   })
 
-  const known = $derived(new Set(groups?.flatMap((g) => g.fields.map(tokenOf)) ?? []))
-  const hint = $derived(groups ? unknownHint(unknownPlaceholders(value, known)) : "")
-  const hasFields = $derived(groups?.some((g) => g.fields.length) ?? false)
+  const hint = $derived(menu ? unknownHint(unknownPlaceholders(value, menu.known)) : "")
+  const hasFields = $derived(menu?.groups.some((g) => g.items.length) ?? false)
 
   const textarea = () => root?.querySelector("textarea") ?? null
 
@@ -86,12 +123,12 @@
       <Menu onAction={(token) => insert(token)}>
         <MenuTrigger class="quiet-button" aria-label={`Feld einfügen: ${label}`}>Feld einfügen</MenuTrigger>
         <MenuContent finalFocus={() => textarea()}>
-          {#each groups ?? [] as g (g.model)}
-            {#if g.fields.length}
+          {#each menu?.groups ?? [] as g (g.id)}
+            {#if g.items.length}
               <MenuGroup>
-                <MenuGroupLabel>{modelLabel(g.model)}</MenuGroupLabel>
-                {#each g.fields as f (f.id)}
-                  <MenuItem value={tokenOf(f)} label={f.label}>{f.label} <code>{tokenOf(f)}</code></MenuItem>
+                <MenuGroupLabel>{g.label}</MenuGroupLabel>
+                {#each g.items as i (i.token)}
+                  <MenuItem value={i.token} label={i.label}>{i.label} <code>{i.token}</code></MenuItem>
                 {/each}
               </MenuGroup>
             {/if}

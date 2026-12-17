@@ -387,6 +387,29 @@ export function createFakeApi(
 
   const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
   const validation = (field: string, message: string) => new ApiError({ code: "validation", message, issues: [{ field, message }] })
+  // Wie `settle_recipient` im Core.
+  const belongsTo = (recipient: string, attention: string) => {
+    const p = customers.get(attention)
+    return !!p && !deleted.has(attention) && p.kind === "person" && p.companyId === recipient && customers.get(recipient)?.kind === "company"
+  }
+  const checkRecipient = (recipient: string, attention: string | null) => {
+    const c = customers.get(recipient)
+    if (!c) throw notFound()
+    if (!isBillable(c)) {
+      const company = customers.get(c.companyId ?? "")
+      throw validation("customerId", `${displayName(c)} gehört zur Firma ${company ? displayName(company) : ""} – die Firma als Empfänger und die Person als Ansprechpartner wählen`)
+    }
+    if (attention && !belongsTo(recipient, attention)) throw validation("attentionId", "Ansprechpartner gehört nicht zur Empfänger-Firma")
+  }
+  const settleRecipient = (current: { customerId: string; attentionId?: string | null }, recipient: string, attention: string | null) => {
+    if (recipient !== current.customerId) {
+      const kept = attention && belongsTo(recipient, attention) ? attention : null
+      checkRecipient(recipient, kept)
+      return kept
+    }
+    if (attention !== (current.attentionId ?? null)) checkRecipient(recipient, attention)
+    return attention
+  }
   const requireCustom = (model: CustomModel, recordId: string) => {
     const issues = customStore.requiredIssues(model, recordId)
     if (issues.length) throw new ApiError({ code: "validation", message: issues[0].message, issues })
@@ -969,7 +992,7 @@ export function createFakeApi(
       const c = customers.get(customerId)!
       const inv: Invoice = {
         id: id(), status: "draft", kind: "invoice", number: null, cancelsId: null, cancelledById: null, deductions: [], amountDue: "0",
-        customerId, invoiceDate: today, serviceTime: { type: "period", from: "2026-11-01", to: "2026-11-30" },
+        customerId, attentionId: null, invoiceDate: today, serviceTime: { type: "period", from: "2026-11-01", to: "2026-11-30" },
         paymentDays: c.paymentDays ?? settings.defaultPaymentDays, dueDate: today,
         paymentMethodIds: c.paymentMethodIds ?? settings.paymentMethods.filter((m) => m.defaultOn).map((m) => m.id), buyerReference: "",
         orderReference: "", introText: settings.introText, closingText: settings.closingText, lines: [],
@@ -993,9 +1016,10 @@ export function createFakeApi(
         ...(scale(l.unitPrice) > 4 ? [{ field: `lines.${i}.unitPrice`, message: "höchstens 4 Nachkommastellen" }] : []),
       ])
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
+      const attentionId = settleRecipient(inv, input.customerId, input.attentionId ?? null)
       const { expectedUpdatedAt: _, custom, ...rest } = input
       customStore.write("invoice", inv.id, custom, false)
-      Object.assign(inv, { ...rest, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], offerLineId: l.offerLineId ?? null, id: id(), position: i + 1, net: "0" })) })
+      Object.assign(inv, { ...rest, attentionId, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], offerLineId: l.offerLineId ?? null, id: id(), position: i + 1, net: "0" })) })
       bindEntries(inv)
       return refresh(inv)
     },
@@ -1290,7 +1314,7 @@ export function createFakeApi(
       const c = customers.get(customerId)
       if (!c) throw notFound()
       const o: Offer = {
-        id: id(), number: null, status: "draft", state: "draft", customerId, customerName: c.companyName || c.contactName,
+        id: id(), number: null, status: "draft", state: "draft", customerId, attentionId: null, customerName: displayName(c),
         projectId: null, projectName: null, offerDate: today, validUntil: addDays(today, settings.offerValidDays), title: "",
         introText: settings.offerIntroText, closingText: settings.offerClosingText, lines: [],
         totals: { lineNets: [], groups: [], netTotal: "0.00", taxTotal: "0.00", grossTotal: "0.00" }, paymentPlan: [], acceptedAt: null,
@@ -1304,10 +1328,12 @@ export function createFakeApi(
       const o = offer(offerId)
       if (o.status !== "draft" && o.status !== "open") throw validation("status", "Angenommene oder abgelehnte Angebote können nicht mehr geändert werden")
       if (input.expectedUpdatedAt && input.expectedUpdatedAt !== o.updatedAt) throw validation("updatedAt", "Das Angebot wurde inzwischen geändert – bitte neu laden")
+      const attentionId = settleRecipient(o, input.customerId, input.attentionId ?? null)
       const { expectedUpdatedAt: _, custom, ...rest } = input
       customStore.write("offer", o.id, custom, false)
       Object.assign(o, {
         ...rest,
+        attentionId,
         projectName: input.projectId ? (projects.get(input.projectId)?.name ?? null) : null,
         lines: input.lines.map((l, i) => ({ ...l, id: o.lines[i]?.id ?? id(), position: i + 1, accepted: false, net: "0" })),
         updatedAt: `${today}T00:00:01.${++idCounter}Z`,

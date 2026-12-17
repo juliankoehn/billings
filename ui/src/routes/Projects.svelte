@@ -10,9 +10,11 @@
   import CustomFilters from "../components/custom/CustomFilters.svelte"
   import CustomHeads from "../components/custom/CustomHeads.svelte"
   import { useApi } from "../lib/api/client"
+  import type { Customer } from "../lib/api/generated/Customer"
   import type { ProjectOverview } from "../lib/api/generated/ProjectOverview"
   import { CustomList } from "../lib/customList.svelte"
   import { formatDate, formatMoney } from "../lib/format"
+  import { hrefFor } from "../lib/people"
   import { effortHours, formatHours, usage } from "../lib/projects"
 
   const api = useApi()
@@ -21,6 +23,7 @@
   let loaded = $state(false)
   let showClosed = $state(false)
   let dialogOpen = $state(false)
+  let kinds = $state(new Map<string, Customer["kind"]>())
   const custom = new CustomList(api, "projects")
   const shown = $derived(custom.apply(rows, (r) => r.project.id))
 
@@ -32,6 +35,7 @@
   onMount(() => {
     void custom.load()
     void reload()
+    void api.customersList().then((list) => (kinds = new Map(list.map((c) => [c.id, c.kind]))))
   })
 
   const active = $derived(rows.filter((r) => r.project.status === "active"))
@@ -62,7 +66,7 @@
 
 <table class="data" aria-label="Projekte">
   <thead>
-    <tr><th>Projekt</th><th>Kunde</th><th>Ende</th><th>Budget</th><th>Stunden</th><th class="num">Offen</th><CustomHeads {custom} /></tr>
+    <tr><th>Projekt</th><th>Empfänger</th><th>Ende</th><th>Budget</th><th>Stunden</th><th class="num">Offen</th><CustomHeads {custom} /></tr>
   </thead>
   <tbody>
     {#each shown as { project: p, stats: s } (p.id)}
@@ -74,7 +78,7 @@
           {#if p.number}<span class="muted"> {p.number}</span>{/if}
           {#if p.status === "closed"}<span class="muted"> · abgeschlossen</span>{/if}
         </td>
-        <td><a class="plain" href={`#/customers/${p.customerId}`}>{p.customerName}</a></td>
+        <td><a class="plain" href={hrefFor(p.customerId, kinds)}>{p.customerName}</a></td>
         <td class:overdue={s.overdue}>{p.endDate ? `${formatDate(p.endDate)}${s.overdue ? " · überschritten" : ""}` : "–"}</td>
         <td>
           <BudgetBar label={`Budget ${p.name}`} unit="eur" max={p.budgetAmount ? Number(p.budgetAmount) : null}

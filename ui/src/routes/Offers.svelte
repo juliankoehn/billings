@@ -1,16 +1,17 @@
 <script lang="ts">
   import { Button } from "@ui-sdk/svelte/button"
   import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
-  import { Field, FieldLabel } from "@ui-sdk/svelte/field"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { onMount } from "svelte"
   import ColumnPicker from "../components/custom/ColumnPicker.svelte"
   import CustomFilters from "../components/custom/CustomFilters.svelte"
   import DocumentsSwitch from "../components/DocumentsSwitch.svelte"
   import OfferTable from "../components/offer/OfferTable.svelte"
-  import { useApi } from "../lib/api/client"
-  import type { Customer } from "../lib/api/generated/Customer"
+  import NoRecipients from "../components/recipient/NoRecipients.svelte"
+  import RecipientPicker from "../components/recipient/RecipientPicker.svelte"
+  import { toApiError, useApi } from "../lib/api/client"
+  import { offerInputOf } from "../lib/documents"
+  import { toast } from "../lib/toast"
   import type { OfferSummary } from "../lib/api/generated/OfferSummary"
   import { CustomList } from "../lib/customList.svelte"
   import { useRouter } from "../lib/router.svelte"
@@ -21,8 +22,9 @@
   let loaded = $state(false)
   let filter = $state<string>("all")
   let dialogOpen = $state(false)
-  let customers = $state<Customer[]>([])
+  let count = $state<number | null>(null)
   let customerId = $state<string | null>(null)
+  let attentionId = $state<string | null>(null)
   const custom = new CustomList(api, "offers")
 
   onMount(async () => {
@@ -41,17 +43,23 @@
           : offers.filter((o) => o.state === filter),
   )
 
-  async function openDialog() {
-    customers = await api.customersList()
-    customerId = customers.length === 1 ? customers[0].id : null
+  function openDialog() {
+    count = null
+    customerId = null
+    attentionId = null
     dialogOpen = true
   }
 
   async function create() {
     if (!customerId) return
-    const draft = await api.offersCreateDraft(customerId)
-    dialogOpen = false
-    router.navigate(`#/offers/${draft.id}`)
+    try {
+      let draft = await api.offersCreateDraft(customerId)
+      if (attentionId) draft = await api.offersUpdateDraft(draft.id, { ...offerInputOf(draft), attentionId })
+      dialogOpen = false
+      router.navigate(`#/offers/${draft.id}`)
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
   }
 </script>
 
@@ -83,27 +91,25 @@
   <DialogBackdrop />
   <DialogContent>
     <DialogTitle>Neues Angebot</DialogTitle>
-    {#if customers.length}
-      <DialogDescription>Für welchen Kunden? Datum heute, Gültigkeit aus den Einstellungen.</DialogDescription>
-      <Field>
-        <FieldLabel>Kunde</FieldLabel>
-        <Select bind:value={customerId} placeholder="Kunde wählen" items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {#each customers as c (c.id)}<SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>{/each}
-          </SelectContent>
-        </Select>
-      </Field>
-      <div class="dialog-actions">
-        <DialogClose>Abbrechen</DialogClose>
-        <Button data-variant="solid" disabled={!customerId} onclick={create}>Angebot anlegen</Button>
-      </div>
-    {:else}
-      <DialogDescription>Lege zuerst einen Kunden an.</DialogDescription>
-      <div class="dialog-actions">
-        <DialogClose>Schließen</DialogClose>
-        <a class="button-link" href="#/customers/new" onclick={() => (dialogOpen = false)}>Neuer Kunde</a>
-      </div>
+    {#if dialogOpen}
+      {#if count === 0}
+        <NoRecipients onnavigate={() => (dialogOpen = false)} />
+      {:else}
+        <DialogDescription>An wen geht das Angebot? Datum heute, Gültigkeit aus den Einstellungen.</DialogDescription>
+        <RecipientPicker
+          bind:customerId
+          bind:attentionId
+          showAttention
+          onloaded={(list) => {
+            count = list.length
+            if (list.length === 1) customerId = list[0].id
+          }}
+        />
+        <div class="dialog-actions">
+          <DialogClose>Abbrechen</DialogClose>
+          <Button data-variant="solid" disabled={!customerId} onclick={create}>Angebot anlegen</Button>
+        </div>
+      {/if}
     {/if}
   </DialogContent>
 </Dialog>

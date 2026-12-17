@@ -9,31 +9,39 @@
     DialogTitle,
     DialogTrigger,
   } from "@ui-sdk/svelte/dialog"
-  import { Field, FieldLabel } from "@ui-sdk/svelte/field"
-  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
-  import { useApi } from "../lib/api/client"
-  import type { Customer } from "../lib/api/generated/Customer"
+  import { toApiError, useApi } from "../lib/api/client"
+  import { draftInputOf } from "../lib/documents"
   import { useRouter } from "../lib/router.svelte"
+  import { toast } from "../lib/toast"
+  import NoRecipients from "./recipient/NoRecipients.svelte"
+  import RecipientPicker from "./recipient/RecipientPicker.svelte"
 
   const api = useApi()
   const router = useRouter()
   let open = $state(false)
-  let customers = $state<Customer[]>([])
+  let count = $state<number | null>(null)
   let customerId = $state<string | null>(null)
+  let attentionId = $state<string | null>(null)
 
-  async function onOpenChange(next: boolean) {
+  function onOpenChange(next: boolean) {
     open = next
     if (next) {
-      customers = await api.customersList()
-      customerId = customers.length === 1 ? customers[0].id : null
+      count = null
+      customerId = null
+      attentionId = null
     }
   }
 
   async function create() {
     if (!customerId) return
-    const draft = await api.invoicesCreateDraft(customerId)
-    open = false
-    router.navigate(`#/invoices/${draft.id}`)
+    try {
+      let draft = await api.invoicesCreateDraft(customerId)
+      if (attentionId) draft = await api.invoicesUpdateDraft(draft.id, { ...draftInputOf(draft), attentionId })
+      open = false
+      router.navigate(`#/invoices/${draft.id}`)
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
   }
 </script>
 
@@ -42,27 +50,25 @@
   <DialogBackdrop />
   <DialogContent>
     <DialogTitle>Neue Rechnung</DialogTitle>
-    {#if customers.length}
-      <DialogDescription>Für welchen Kunden? Das Datum ist heute, der Leistungszeitraum der Vormonat.</DialogDescription>
-      <Field>
-        <FieldLabel>Kunde</FieldLabel>
-        <Select bind:value={customerId} placeholder="Kunde wählen" items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
-          <SelectTrigger><SelectValue /></SelectTrigger>
-          <SelectContent>
-            {#each customers as c (c.id)}<SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>{/each}
-          </SelectContent>
-        </Select>
-      </Field>
-      <div class="dialog-actions">
-        <DialogClose>Abbrechen</DialogClose>
-        <Button data-variant="solid" disabled={!customerId} onclick={create}>Entwurf anlegen</Button>
-      </div>
-    {:else}
-      <DialogDescription>Lege zuerst einen Kunden an.</DialogDescription>
-      <div class="dialog-actions">
-        <DialogClose>Schließen</DialogClose>
-        <a class="button-link" href="#/customers/new" onclick={() => (open = false)}>Neuer Kunde</a>
-      </div>
+    {#if open}
+      {#if count === 0}
+        <NoRecipients onnavigate={() => (open = false)} />
+      {:else}
+        <DialogDescription>An wen geht die Rechnung? Das Datum ist heute, der Leistungszeitraum der Vormonat.</DialogDescription>
+        <RecipientPicker
+          bind:customerId
+          bind:attentionId
+          showAttention
+          onloaded={(list) => {
+            count = list.length
+            if (list.length === 1) customerId = list[0].id
+          }}
+        />
+        <div class="dialog-actions">
+          <DialogClose>Abbrechen</DialogClose>
+          <Button data-variant="solid" disabled={!customerId} onclick={create}>Entwurf anlegen</Button>
+        </div>
+      {/if}
     {/if}
   </DialogContent>
 </Dialog>

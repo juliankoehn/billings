@@ -288,6 +288,29 @@ fn type_change_date_and_bool_to_text_and_text_to_date() {
 }
 
 #[test]
+fn type_change_to_select_without_values_rejected() {
+    let t = common::core();
+    let cf = t.core.custom_fields();
+    let f = field(&t, "Stufe", FieldType::Text);
+    let e = cf.type_change_preview(f.id, FieldType::Select).unwrap_err();
+    assert_eq!(
+        message(e),
+        "Ohne vorhandene Werte entstehen keine Optionen – lege das Feld neu als Auswahl an"
+    );
+    let e = cf.change_type(f.id, FieldType::Select).unwrap_err();
+    assert!(message(e).contains("keine Optionen"));
+    assert!(!t.dir.path().join("backups").exists());
+    assert_eq!(cf.fields(CustomModel::Customer).unwrap()[0], f);
+
+    // mit einem Wert klappt es, und das Feld bleibt danach änderbar
+    customer_with(&t, "A", &f, CustomValue::Text("Gold".into()));
+    let changed = cf.change_type(f.id, FieldType::Select).unwrap();
+    let mut p = patch_of(&changed);
+    p.label = "Rang".into();
+    assert_eq!(cf.update_field(f.id, p).unwrap().label, "Rang");
+}
+
+#[test]
 fn incompatible_type_change_rejected() {
     let t = common::core();
     let cf = t.core.custom_fields();

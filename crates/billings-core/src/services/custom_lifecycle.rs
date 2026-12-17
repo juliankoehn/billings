@@ -426,6 +426,19 @@ fn plan_conversion(conn: &Connection, field: &CustomField, to: FieldType) -> Res
     })
 }
 
+/// Eine Auswahl braucht mindestens eine sichtbare Option (wie beim Anlegen und Ändern).
+fn check_options(plan: &Conversion, to: FieldType) -> Result<()> {
+    if matches!(to, FieldType::Select | FieldType::MultiSelect)
+        && !plan.options.iter().any(|o| !o.hidden)
+    {
+        return Err(CoreError::invalid(
+            "fieldType",
+            "Ohne vorhandene Werte entstehen keine Optionen – lege das Feld neu als Auswahl an",
+        ));
+    }
+    Ok(())
+}
+
 // --- Zurücknehmen -----------------------------------------------------------------------
 
 fn undoable_kind(kind: RevisionKind) -> bool {
@@ -667,6 +680,7 @@ impl CustomFieldService<'_> {
         let field = field_now(&conn, id)?;
         check_type_change(&field, to)?;
         let plan = plan_conversion(&conn, &field, to)?;
+        check_options(&plan, to)?;
         Ok(TypeChangePreview {
             total: plan.rows.len() as u32,
             failures: plan.failures,
@@ -676,13 +690,19 @@ impl CustomFieldService<'_> {
     /// Ändert den Typ nach einer Sicherung: neue Spalte, Werte umwandeln (nicht umwandelbare
     /// werden leer), alte Spalte entfernen. Nicht zurücknehmbar.
     pub fn change_type(&self, id: Uuid, to: FieldType) -> Result<CustomField> {
-        check_type_change(&field_now(&self.core.conn(), id)?, to)?;
+        {
+            let conn = self.core.conn();
+            let field = field_now(&conn, id)?;
+            check_type_change(&field, to)?;
+            check_options(&plan_conversion(&conn, &field, to)?, to)?;
+        }
         let backup = self.backup_before_change()?;
         let conn = self.core.conn();
         let tx = conn.unchecked_transaction()?;
         let before = field_now(&tx, id)?;
         check_type_change(&before, to)?;
         let plan = plan_conversion(&tx, &before, to)?;
+        check_options(&plan, to)?;
         let (table, id_col) = (before.model.ext_table(), before.model.id_column());
         let column = format!("f_{}", Uuid::now_v7().simple());
         // Spaltennamen und -typ stammen aus fester Erzeugung, nie aus Nutzereingaben.

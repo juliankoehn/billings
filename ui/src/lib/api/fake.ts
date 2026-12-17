@@ -145,6 +145,10 @@ const MAC = "mac-contacts"
 const APPLE_SUFFIX = ":ABPerson"
 const normText = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLowerCase()
 
+/** Wie `Contact::is_company` im Core, der `isCompany` abgeleitet sendet. */
+const isCompanyCard = (c: Contact) =>
+  (c.isCompany ?? false) || (!c.givenName.trim() && !c.familyName.trim() && !!c.organization.trim())
+
 function contactFields(c: Contact, choice: LinkChoice): ContactFields {
   const work = (labels: string[]) => Math.max(0, labels.indexOf("work"))
   const ai = choice.addressIndex < c.addresses.length ? choice.addressIndex : work(c.addresses.map((a) => a.label))
@@ -162,7 +166,7 @@ function contactFields(c: Contact, choice: LinkChoice): ContactFields {
     country: a?.country.trim().toUpperCase() ?? "",
     email: c.emails[ei]?.address.trim() ?? "",
     phone: phones[work(phones.map((p) => p.label))]?.number.trim() ?? "",
-    isCompany: (c.isCompany ?? false) || (!c.givenName.trim() && !c.familyName.trim() && !!c.organization.trim()),
+    isCompany: isCompanyCard(c),
   }
 }
 
@@ -760,7 +764,7 @@ export function createFakeApi(
     async contactsGet(_source, externalId) {
       const c = contactStore.get(externalId)
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
-      return structuredClone(c)
+      return { ...structuredClone(c), isCompany: isCompanyCard(c) }
     },
     async contactsCreateCustomer(_source, externalId, choice, extra) {
       track("contactsCreateCustomer", [externalId, choice, extra])
@@ -786,6 +790,11 @@ export function createFakeApi(
           if (!fields.companyName) throw validation("companyName", "Der Kontakt hat keine Firma")
           // Adresse der Karte geht an die Firma; E-Mail und Telefon bleiben bei der Person.
           const { street, postalCode, city, country } = fields
+          if (![street, postalCode, city, country].every((v) => v.trim()))
+            throw validation(
+              "company",
+              `Die Karte hat keine vollständige Anschrift für die neue Firma ${fields.companyName} – im Adressbuch ergänzen oder „Ohne Firma“ bzw. „Bestehende Firma“ wählen`,
+            )
           const input = normalizeCustomer({ ...billing, companyName: fields.companyName, street, postalCode, city, country })
           validateCustomer(input)
           companyId = createCustomer(input).id

@@ -4,10 +4,14 @@ import type { LabeledEmail } from "./LabeledEmail";
 import type { LabeledPhone } from "./LabeledPhone";
 import type { PostalAddress } from "./PostalAddress";
 
+/**
+ * Wird mit der abgeleiteten Einordnung [`Contact::is_company`] als `isCompany` serialisiert,
+ * damit die Oberfläche sie nicht nachbauen muss (siehe `Serialize`-Implementierung unten).
+ */
 export type Contact = { reference: ContactRef, givenName: string, familyName: string, organization: string, addresses: Array<PostalAddress>, emails: Array<LabeledEmail>, phones: Array<LabeledPhone>, 
 /**
  * Die Quelle kennzeichnet die Karte ausdrücklich als Firma (Apple `X-ABShowAs:COMPANY`,
- * vCard 4 `KIND:org`, macOS `CNContactType.organization`). Karten ohne Namen, aber mit
- * Organisation gelten auch ohne Kennzeichen als Firma.
+ * vCard 4 `KIND:org`, macOS `CNContactType.organization`). Serialisiert wird die abgeleitete
+ * Einordnung: Karten ohne Namen, aber mit Organisation sind auch ohne Kennzeichen Firmen.
  */
 isCompany: boolean, };

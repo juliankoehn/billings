@@ -115,4 +115,21 @@ describe("fake companies and contacts", () => {
     const c = await api.contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0 }, extras)
     expect(c).toMatchObject({ kind: "company", companyName: "Firma KG", city: "Kiel" })
   })
+
+  it("sends the derived company classification with a card", async () => {
+    const api = createFakeApi({ contacts: [card("c-1", "Firma KG", { givenName: " ", familyName: "" }), card("c-2", "ACME GmbH")] })
+    expect((await api.contactsGet("fake-contacts", "c-1")).isCompany).toBe(true)
+    expect((await api.contactsGet("fake-contacts", "c-2")).isCompany).toBe(false)
+  })
+
+  it("refuses creating a company from a card without address with a hint", async () => {
+    const api = createFakeApi({ contacts: [card("c-1", "Neu AG", { addresses: [] })] })
+    const err = await api
+      .contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0, company: { kind: "create" } }, extras)
+      .catch((e) => e)
+    expect(err.issues).toHaveLength(1)
+    expect(err.issues[0].field).toBe("company")
+    expect(err.issues[0].message).toContain("Ohne Firma")
+    expect(await api.customersList()).toEqual([])
+  })
 })

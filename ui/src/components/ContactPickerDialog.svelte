@@ -47,8 +47,8 @@
   let suggestion = $state<Customer | null>(null)
   let companyKind = $state<"existing" | "create" | "none">("none")
 
-  const isCompanyCard = (c: Contact) => c.isCompany || (!c.givenName.trim() && !c.familyName.trim() && !!c.organization.trim())
-  const personCard = $derived(picked !== null && !isCompanyCard(picked))
+  // `isCompany` kommt abgeleitet aus dem Core (gekennzeichnet oder ohne Namen mit Organisation).
+  const personCard = $derived(picked !== null && !picked.isCompany)
   const organization = $derived(picked?.organization.trim() ?? "")
   // Rechnungsfelder gehören zum Empfänger: zur Karte selbst oder zur neu angelegten Firma.
   const showExtras = $derived(!personCard || companyKind !== "existing")
@@ -92,7 +92,7 @@
       emailIndex = work(c.emails.map((e) => e.label))
       if (!customerId) {
         suggestion = null
-        if (isCompanyCard(c)) companyKind = "none"
+        if (c.isCompany) companyKind = "none"
         else if (companyId) companyKind = "existing"
         else if (c.organization.trim()) {
           suggestion = await api.contactsSuggestCompany(c.organization)

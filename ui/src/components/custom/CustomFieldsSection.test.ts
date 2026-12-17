@@ -18,8 +18,8 @@ function start(hash: string, api: Api) {
 const section = async (scope: HTMLElement) => within(scope).findByRole("region", { name: "Weitere Angaben" })
 
 async function newCustomerDialog(api: Api) {
-  start("#/customers/new", api)
-  const dialog = await screen.findByRole("dialog", { name: "Neuer Kunde" })
+  start("#/companies/new", api)
+  const dialog = await screen.findByRole("dialog", { name: "Neue Firma" })
   const user = userEvent.setup()
   await user.type(await within(dialog).findByRole("textbox", { name: "Firmenname" }), "Neu GmbH")
   await user.type(within(dialog).getByRole("textbox", { name: "Straße und Hausnummer" }), "Weg 1")
@@ -29,10 +29,10 @@ async function newCustomerDialog(api: Api) {
 }
 
 async function editCustomerDialog(api: Api, customerId: string) {
-  start(`#/customers/${customerId}`, api)
+  start(`#/companies/${customerId}`, api)
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Bearbeiten" }))
-  const dialog = await screen.findByRole("dialog", { name: "Kunde bearbeiten" })
+  const dialog = await screen.findByRole("dialog", { name: "Firma bearbeiten" })
   return { dialog, user }
 }
 
@@ -63,7 +63,7 @@ test("german_decimal_input", async () => {
   const own = await section(dialog)
   await user.type(within(own).getByRole("textbox", { name: "Fläche" }), "1,5")
   await user.type(within(own).getByRole("textbox", { name: "Volumen" }), "1.234,50")
-  await user.click(within(dialog).getByRole("button", { name: "Kunde anlegen" }))
+  await user.click(within(dialog).getByRole("button", { name: "Firma anlegen" }))
   await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
   expect(create.mock.calls[0][0].custom).toEqual({
     [area.id]: { type: "number", value: "1.5" },
@@ -150,7 +150,7 @@ test("new_record_saves_untouched_required_boolean_as_no", async () => {
   const ok = await api.customFieldCreate("customer", field("Freigegeben", { fieldType: "boolean", required: true }))
   const create = vi.spyOn(api, "customersCreate")
   const { dialog, user } = await newCustomerDialog(api)
-  await user.click(within(dialog).getByRole("button", { name: "Kunde anlegen" }))
+  await user.click(within(dialog).getByRole("button", { name: "Firma anlegen" }))
   await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
   expect(create.mock.calls[0][0].custom).toEqual({ [ok.id]: { type: "bool", value: false } })
   await vi.waitFor(async () => expect(await api.customersList()).toHaveLength(1))

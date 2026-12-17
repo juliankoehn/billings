@@ -45,7 +45,8 @@ test("switches between invoices and offers", async () => {
 test("customer page lists offers", async () => {
   const { api, acme } = await seedOffers()
   await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")], { title: "Website" })
-  start(`#/customers/${acme.id}`, api)
+  start(`#/companies/${acme.id}`, api)
+  await userEvent.click(await screen.findByRole("tab", { name: "Angebote" }))
   const region = await screen.findByRole("region", { name: "Angebote" })
   expect(await within(region).findByText("Website")).toBeInTheDocument()
   expect(within(region).getByRole("button", { name: "Neues Angebot" })).toBeInTheDocument()

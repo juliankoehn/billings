@@ -1,8 +1,10 @@
 import { activeFields, linkTargets } from "../components/custom/values"
 import { toApiError, type BillingsApi, type CustomValues } from "./api/client"
 import type { CustomField } from "./api/generated/CustomField"
+import type { CustomerKind } from "./api/generated/CustomerKind"
 import type { FieldFilter } from "./api/generated/FieldFilter"
 import type { ListView } from "./api/generated/ListView"
+import { fieldsFor } from "./people"
 import { formatCell, LIST_MODEL, sortRows, type ListName, type Lookups } from "./customColumns"
 import { toast } from "./toast"
 
@@ -24,6 +26,8 @@ export class CustomList {
   constructor(
     private readonly api: BillingsApi,
     readonly list: ListName,
+    /** Nur Felder dieser Art (Modell Kunde). */
+    private readonly kind?: CustomerKind,
   ) {
     this.model = LIST_MODEL[list]
   }
@@ -39,7 +43,7 @@ export class CustomList {
       this.api.customValuesAll(this.model),
       this.api.listViewGet(this.list),
     ])
-    this.fields = fields
+    this.fields = this.kind ? fieldsFor(fields, this.kind) : fields
     this.values = values
     if (view) this.view = view
     const targets = new Set(activeFields(fields).flatMap((f) => (f.fieldType === "link" && f.linkModel ? [f.linkModel] : [])))

@@ -21,7 +21,8 @@
   ]
   const items = [
     { href: "#/projects", label: "Projekte", match: ["projects", "project"] },
-    { href: "#/customers", label: "Kunden", match: ["customers", "customer", "customerNew"] },
+    { href: "#/companies", label: "Firmen", match: ["companies", "company", "companyNew"] },
+    { href: "#/contacts", label: "Kontakte", match: ["contacts", "contact", "contactNew"] },
     { href: "#/products", label: "Produkte", match: ["products"] },
     { href: "#/settings", label: "Einstellungen", match: ["settings"] },
   ]

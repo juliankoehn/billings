@@ -45,7 +45,7 @@
     <h2 id={`${id}-title`}>Angebote</h2>
     <Button onclick={create}>Neues Angebot</Button>
   </div>
-  <OfferTable {offers} {loaded} hideCustomer label="Angebote des Kunden" empty="Noch keine Angebote." />
+  <OfferTable {offers} {loaded} hideCustomer label="Angebote des Empfängers" empty="Noch keine Angebote." />
 </section>
 
 <style>

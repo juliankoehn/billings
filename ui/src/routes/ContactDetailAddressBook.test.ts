@@ -22,17 +22,17 @@ const extras = {
 async function start() {
   const api = createFakeApi({ contacts: [contact] })
   const c = await api.contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0 }, extras)
-  window.location.hash = `#/customers/${c.id}`
+  window.location.hash = `#/contacts/${c.id}`
   render(App, { props: { api } })
   return { api, c }
 }
 
-test("linked customer shows the badge and locked fields", async () => {
+test("linked contact shows the badge and locked fields", async () => {
   await start()
   const user = userEvent.setup()
   expect(await screen.findByText("Mit Adressbuch verknüpft")).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Bearbeiten" }))
-  const dialog = await screen.findByRole("dialog", { name: "Kunde bearbeiten" })
+  const dialog = await screen.findByRole("dialog", { name: "Kontakt bearbeiten" })
   expect(await within(dialog).findByRole("textbox", { name: "Ort" })).toBeDisabled()
   expect(within(dialog).getByRole("textbox", { name: "USt-IdNr." })).toBeEnabled()
 })
@@ -51,7 +51,7 @@ test("unlink unlocks the fields after confirming", async () => {
   await user.click(await screen.findByRole("button", { name: "Lösen" }))
   await vi.waitFor(() => expect(screen.queryByText("Mit Adressbuch verknüpft")).not.toBeInTheDocument())
   await user.click(screen.getByRole("button", { name: "Bearbeiten" }))
-  const dialog = await screen.findByRole("dialog", { name: "Kunde bearbeiten" })
+  const dialog = await screen.findByRole("dialog", { name: "Kontakt bearbeiten" })
   expect(await within(dialog).findByRole("textbox", { name: "Ort" })).toBeEnabled()
 })
 
@@ -60,7 +60,7 @@ test("open_button_hidden_when_cannot_open", async () => {
   const c = await api.contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0 }, extras)
   const sources = await api.contactsSources()
   api.contactsSources = async () => sources.map((s) => ({ ...s, canOpen: false }))
-  window.location.hash = `#/customers/${c.id}`
+  window.location.hash = `#/contacts/${c.id}`
   render(App, { props: { api } })
   expect(await screen.findByText("Mit Adressbuch verknüpft")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: "Im Adressbuch bearbeiten" })).not.toBeInTheDocument()

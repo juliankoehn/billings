@@ -23,7 +23,7 @@ async function customersWith(names: string[]) {
   return { api, byName }
 }
 
-const table = () => screen.findByRole("table", { name: "Kunden" })
+const table = () => screen.findByRole("table", { name: "Firmen" })
 const rowNames = (t: HTMLElement) =>
   within(t).getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell")[0].textContent?.trim() ?? "")
 
@@ -33,7 +33,7 @@ test("pick_column_shows_values_and_persists", async () => {
   const acme = byName("ACME GmbH")
   await api.customersUpdate(acme.id, { ...acme, custom: { [branch.id]: { type: "text", value: "Maschinenbau" } } })
   const save = vi.spyOn(api, "listViewSave")
-  start("#/customers", api)
+  start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
   await within(t).findByRole("link", { name: "ACME GmbH" })
@@ -65,7 +65,7 @@ test("sort_by_number_column_numeric", async () => {
   await set("B", "9")
   await set("C", "100")
   await api.listViewSave("customers", { columns: [size.id], sort: null })
-  start("#/customers", api)
+  start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
   const header = await within(t).findByRole("columnheader", { name: /Mitarbeiter/ })
@@ -88,7 +88,7 @@ test("filter_chip_filters_and_clears", async () => {
     await api.customersUpdate(c.id, { ...c, custom: { [branch.id]: { type: "text", value } } })
   }
   const filter = vi.spyOn(api, "customFilter")
-  start("#/customers", api)
+  start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
   await within(t).findByRole("link", { name: "Gamma KG" })
@@ -116,7 +116,7 @@ test("range_filter_reads_german_numbers", async () => {
     await api.customersUpdate(c.id, { ...c, custom: { [area.id]: { type: "number", value } } })
   }
   const filter = vi.spyOn(api, "customFilter")
-  start("#/customers", api)
+  start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
   await within(t).findByRole("link", { name: "B" })
@@ -135,7 +135,7 @@ test("archived_field_column_disappears", async () => {
   const region = await api.customFieldCreate("customer", field("Region"))
   await api.listViewSave("customers", { columns: [branch.id, region.id], sort: { column: branch.id, descending: false } })
   await api.customFieldArchive(branch.id)
-  start("#/customers", api)
+  start("#/companies", api)
   const user = userEvent.setup()
   const t = await table()
   await within(t).findByRole("columnheader", { name: /Region/ })

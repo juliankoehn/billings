@@ -10,7 +10,9 @@ export type Lookups = Partial<Record<CustomModel, LinkTarget[]>>
 
 /** Listen mit gespeicherter Ansicht und ihr Modell. */
 export const LIST_MODEL = {
+  /** Firmen; der Name stammt aus der Zeit vor Firmen und Kontakten und hält gespeicherte Ansichten. */
   customers: "customer",
+  contacts: "customer",
   articles: "article",
   projects: "project",
   offers: "offer",

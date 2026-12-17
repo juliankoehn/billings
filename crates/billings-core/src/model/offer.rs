@@ -1,4 +1,5 @@
 use crate::calc::Totals;
+use crate::model::custom::{CustomValues, SnapshotField};
 use crate::model::customer::Customer;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -215,6 +216,10 @@ pub struct OfferInput {
     #[serde(default)]
     #[ts(optional)]
     pub expected_updated_at: Option<DateTime<Utc>>,
+    /// Eigene Werte des Angebots; `None` lässt sie unverändert, `Some` ersetzt sie.
+    #[serde(default)]
+    #[ts(optional)]
+    pub custom: Option<CustomValues>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -260,6 +265,10 @@ pub struct OfferSnapshot {
     pub totals: Totals,
     #[serde(default)]
     pub payment_plan: Vec<PaymentPlanItem>,
+    /// Beim Annehmen eingefrorene eigene Felder (Kontakt, Projekt, Angebot); fehlt bei alten
+    /// Snapshots.
+    #[serde(default)]
+    pub custom_fields: Vec<SnapshotField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

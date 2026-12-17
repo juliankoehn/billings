@@ -105,8 +105,11 @@ impl OfferService<'_> {
                 date: input.date,
                 intro: &intro,
                 closing: &closing,
+                strict: true,
             },
         )?;
+        // Gespeichert wird der aufgelöste Text, wie er im PDF steht.
+        let (intro, closing) = (snap.intro_text.clone(), snap.closing_text.clone());
         let logo = snap.logo.as_ref().map(|l| (l.bytes(), l.format.clone()));
         let pdf = crate::pdf::render_pdf(
             &snap,

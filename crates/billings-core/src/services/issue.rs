@@ -1,4 +1,4 @@
-use super::custom_fields::{load_fields, read_values};
+use super::custom_fields::required_issues;
 use super::customer::load_customer;
 use super::invoice::{
     InvoiceService, NewInvoice, calc_inputs, custom_records, insert_invoice, load_invoice,
@@ -9,7 +9,7 @@ use crate::calc::compute_totals;
 use crate::custom_text::placeholder_values;
 use crate::einvoice::{Profile, cii_xml};
 use crate::error::{CoreError, Result, ValidationIssue};
-use crate::model::custom::{CustomModel, FieldStatus};
+use crate::model::custom::CustomModel;
 use crate::model::customer::EInvoiceFormat;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::invoice::*;
@@ -182,20 +182,7 @@ fn last_issued_date(conn: &Connection) -> Result<Option<NaiveDate>> {
 
 /// Fehlende Pflichtfelder der Rechnung und unbekannte Platzhalter in ihren Texten.
 fn custom_issues(conn: &Connection, inv: &Invoice) -> Result<Vec<ValidationIssue>> {
-    let values = read_values(conn, CustomModel::Invoice, Some(inv.id))?
-        .remove(&inv.id)
-        .unwrap_or_default();
-    let mut issues: Vec<ValidationIssue> = load_fields(conn, CustomModel::Invoice)?
-        .into_iter()
-        .filter(|f| f.status == FieldStatus::Active && f.required)
-        .filter(|f| !values.contains_key(&f.id.to_string()))
-        .map(|f| {
-            ValidationIssue::new(
-                format!("custom.{}", f.id),
-                format!("Pflichtfeld „{}“ fehlt", f.label),
-            )
-        })
-        .collect();
+    let mut issues = required_issues(conn, CustomModel::Invoice, inv.id)?;
     // Nur die Schlüssel zählen; die Währung beeinflusst lediglich die Formatierung.
     let placeholders = placeholder_values(conn, &custom_records(inv), "EUR")?;
     let (mut intro, mut closing) = (inv.intro_text.clone(), inv.closing_text.clone());

@@ -764,14 +764,17 @@ pub(crate) fn write_values(
     Ok(())
 }
 
-/// Gestellte Rechnungen sind eingefroren (GoBD): ihre eigenen Werte ändern sich nie mehr.
+/// Gestellte Rechnungen und abgeschlossene Angebote sind eingefroren (GoBD): ihre eigenen
+/// Werte ändern sich nie mehr. Schreibbar sind nur Entwürfe.
 fn ensure_writable(conn: &Connection, model: CustomModel, record_id: Uuid) -> Result<()> {
-    if model != CustomModel::Invoice {
-        return Ok(());
-    }
+    let table = match model {
+        CustomModel::Invoice => "invoices",
+        CustomModel::Offer => "offers",
+        _ => return Ok(()),
+    };
     let status: Option<String> = conn
         .query_row(
-            "SELECT status FROM invoices WHERE id = ?1",
+            &format!("SELECT status FROM {table} WHERE id = ?1"),
             [record_id.to_string()],
             |r| r.get(0),
         )
@@ -780,6 +783,28 @@ fn ensure_writable(conn: &Connection, model: CustomModel, record_id: Uuid) -> Re
         Some(s) if s != "draft" => Err(CoreError::NotDraft),
         _ => Ok(()),
     }
+}
+
+/// Fehlende Pflichtfelder eines Datensatzes (`custom.<id>`, „Pflichtfeld „X“ fehlt“).
+pub(crate) fn required_issues(
+    conn: &Connection,
+    model: CustomModel,
+    record_id: Uuid,
+) -> Result<Vec<ValidationIssue>> {
+    let values = read_values(conn, model, Some(record_id))?
+        .remove(&record_id)
+        .unwrap_or_default();
+    Ok(load_fields(conn, model)?
+        .into_iter()
+        .filter(|f| f.status == FieldStatus::Active && f.required)
+        .filter(|f| !values.contains_key(&f.id.to_string()))
+        .map(|f| {
+            ValidationIssue::new(
+                format!("custom.{}", f.id),
+                format!("Pflichtfeld „{}“ fehlt", f.label),
+            )
+        })
+        .collect())
 }
 
 /// Kopiert die Werte aktiver Felder von einem Datensatz auf einen anderen, ohne sie erneut

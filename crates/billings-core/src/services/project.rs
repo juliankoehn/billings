@@ -389,7 +389,7 @@ impl ProjectService<'_> {
     }
 
     pub fn delete(&self, id: Uuid) -> Result<()> {
-        let conn = self.core.conn();
+        let mut conn = self.core.conn();
         load_project(&conn, id)?;
         if count(
             &conn,
@@ -424,7 +424,14 @@ impl ProjectService<'_> {
                 "Projekt hat Angebote – stattdessen abschließen",
             ));
         }
-        conn.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
+        // Die Begleittabelle hat keinen Cascade: ihre Zeile zuerst entfernen.
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM projects_x WHERE project_id = ?1",
+            [id.to_string()],
+        )?;
+        tx.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 }

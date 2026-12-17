@@ -1,8 +1,13 @@
 use super::Core;
+use super::custom_fields::{copy_values, required_issues, snapshot_fields, write_values};
 use super::customer::load_customer;
+use super::invoice::{resolve_texts, unknown_placeholder_issues};
+use super::offer_pdf::offer_custom_records;
 use super::settings::load_settings;
 use crate::calc::{LineCalcInput, Totals, compute_totals};
+use crate::custom_text::placeholder_values;
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomModel;
 use crate::model::customer::Customer;
 use crate::model::invoice::{DraftInput, Invoice, InvoiceKind, InvoiceStatus, LineInput};
 use crate::model::offer::*;
@@ -481,12 +486,16 @@ impl OfferService<'_> {
             "UPDATE offers SET payment_plan = ?2 WHERE id = ?1",
             params![id.to_string(), serde_json::to_string(&plan)?],
         )?;
+        // Pflichtfelder blockieren erst das Abschließen, nicht das Speichern.
+        if let Some(values) = &input.custom {
+            write_values(&tx, CustomModel::Offer, id, values, false)?;
+        }
         tx.commit()?;
         load_offer(&conn, id, today_local())
     }
 
     pub fn delete_draft(&self, id: Uuid) -> Result<()> {
-        let conn = self.core.conn();
+        let mut conn = self.core.conn();
         let offer = load_offer(&conn, id, today_local())?;
         if offer.status != OfferStatus::Draft {
             return Err(CoreError::invalid(
@@ -494,7 +503,11 @@ impl OfferService<'_> {
                 "Nur Entwürfe können gelöscht werden – abgeschlossene Angebote stattdessen ablehnen",
             ));
         }
-        conn.execute("DELETE FROM offers WHERE id = ?1", [id.to_string()])?;
+        // Die Begleittabelle hat keinen Cascade: ihre Zeile zuerst entfernen.
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM offers_x WHERE offer_id = ?1", [id.to_string()])?;
+        tx.execute("DELETE FROM offers WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 }
@@ -542,6 +555,17 @@ fn set_status(conn: &Connection, id: Uuid, status: OfferStatus) -> Result<()> {
     Ok(())
 }
 
+/// Fehlende Pflichtfelder des Angebots und unbekannte Platzhalter in seinen Texten.
+fn custom_issues(conn: &Connection, offer: &Offer) -> Result<Vec<ValidationIssue>> {
+    let mut issues = required_issues(conn, CustomModel::Offer, offer.id)?;
+    // Nur die Schlüssel zählen; die Währung beeinflusst lediglich die Formatierung.
+    let values = placeholder_values(conn, &offer_custom_records(offer), "EUR")?;
+    let (mut intro, mut closing) = (offer.intro_text.clone(), offer.closing_text.clone());
+    let unknown = resolve_texts(&values, &mut intro, &mut closing);
+    issues.extend(unknown_placeholder_issues(&unknown));
+    Ok(issues)
+}
+
 impl OfferService<'_> {
     pub fn finalize(&self, id: Uuid, today: NaiveDate) -> Result<Offer> {
         let mut conn = self.core.conn();
@@ -559,8 +583,10 @@ impl OfferService<'_> {
             .filter(|(_, l)| l.kind == OfferLineKind::Item && l.title.trim().is_empty())
             .map(|(i, _)| ValidationIssue::new(format!("lines.{i}.title"), "Bezeichnung fehlt"))
             .collect();
-        if !titles.is_empty() {
-            return Err(CoreError::Validation(titles));
+        let mut issues = titles;
+        issues.extend(custom_issues(&conn, &offer)?);
+        if !issues.is_empty() {
+            return Err(CoreError::Validation(issues));
         }
         if !offer
             .lines
@@ -629,6 +655,7 @@ impl OfferService<'_> {
             lines,
             totals,
             payment_plan: offer.payment_plan.clone(),
+            custom_fields: snapshot_fields(&conn, &offer_custom_records(&offer), "EUR")?,
         };
         let tx = conn.transaction()?;
         for l in &snapshot.lines {
@@ -725,9 +752,10 @@ impl OfferService<'_> {
                 .collect(),
             payment_plan: src.payment_plan.clone(),
             expected_updated_at: None,
+            custom: None,
         };
-        match self.update_draft(draft.id, input.clone()) {
-            Ok(o) => Ok(o),
+        let copy = match self.update_draft(draft.id, input.clone()) {
+            Ok(o) => o,
             // Ein inzwischen abgeschlossenes Projekt wird nicht übernommen.
             Err(_) => self.update_draft(
                 draft.id,
@@ -735,8 +763,11 @@ impl OfferService<'_> {
                     project_id: None,
                     ..input
                 },
-            ),
-        }
+            )?,
+        };
+        // Eigene Werte: aktueller Stand der Quelle, wie bei den Kundendaten.
+        copy_values(&self.core.conn(), CustomModel::Offer, id, copy.id)?;
+        Ok(copy)
     }
 
     /// Übernimmt das angenommene Angebot vollständig in einen Rechnungsentwurf.

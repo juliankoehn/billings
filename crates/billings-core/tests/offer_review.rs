@@ -35,6 +35,7 @@ fn input(o: &Offer, project_id: Option<Uuid>, lines: Vec<OfferLineInput>) -> Off
         lines,
         payment_plan: Vec::new(),
         expected_updated_at: None,
+        custom: None,
     }
 }
 

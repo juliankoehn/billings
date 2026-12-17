@@ -74,6 +74,7 @@ fn accepted_offer(t: &TestCore) -> Offer {
                 ],
                 payment_plan: Vec::new(),
                 expected_updated_at: None,
+                custom: None,
             },
         )
         .unwrap();

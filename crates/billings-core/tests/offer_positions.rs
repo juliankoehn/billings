@@ -63,6 +63,7 @@ fn accepted_offer(t: &TestCore) -> Offer {
                 ],
                 payment_plan: Vec::new(),
                 expected_updated_at: None,
+                custom: None,
             },
         )
         .unwrap();
@@ -383,6 +384,7 @@ fn unchosen_optional_line_is_not_billable() {
                 ],
                 payment_plan: Vec::new(),
                 expected_updated_at: None,
+                custom: None,
             },
         )
         .unwrap();

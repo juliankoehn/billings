@@ -46,6 +46,7 @@ pub fn offer_input(
         lines,
         payment_plan: plan,
         expected_updated_at: None,
+        custom: None,
     }
 }
 

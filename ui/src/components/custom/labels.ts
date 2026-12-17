@@ -1,10 +1,21 @@
-import type { AppliesTo } from "../../lib/api/generated/AppliesTo"
+import type { CrmColor } from "../../lib/api/generated/CrmColor"
 import type { CustomField } from "../../lib/api/generated/CustomField"
 import type { CustomModel } from "../../lib/api/generated/CustomModel"
 import type { FieldType } from "../../lib/api/generated/FieldType"
 import type { Revision } from "../../lib/api/generated/Revision"
 
 export const MODELS: { value: CustomModel; label: string }[] = [
+  { value: "company", label: "Firma" },
+  { value: "person", label: "Kontakt" },
+  { value: "project", label: "Projekt" },
+  { value: "offer", label: "Angebot" },
+  { value: "invoice", label: "Rechnung" },
+  { value: "article", label: "Artikel" },
+  { value: "note", label: "Notiz" },
+]
+
+/** Ziele eines Verknüpfungsfelds; Firmen und Kontakte als gemeinsame Sicht. */
+export const LINK_TARGETS: { value: CustomModel; label: string }[] = [
   { value: "customer", label: "Firma / Kontakt" },
   { value: "article", label: "Artikel" },
   { value: "project", label: "Projekt" },
@@ -12,14 +23,19 @@ export const MODELS: { value: CustomModel; label: string }[] = [
   { value: "invoice", label: "Rechnung" },
 ]
 
-export const APPLIES_TO: { value: AppliesTo; label: string }[] = [
-  { value: "company", label: "Firmen" },
-  { value: "person", label: "Kontakte" },
+export const modelLabel = (m: CustomModel) =>
+  MODELS.find((x) => x.value === m)?.label ?? LINK_TARGETS.find((x) => x.value === m)?.label ?? m
+
+export const CRM_COLORS: { value: CrmColor; label: string }[] = [
+  { value: "gray", label: "Grau" },
+  { value: "red", label: "Rot" },
+  { value: "orange", label: "Orange" },
+  { value: "yellow", label: "Gelb" },
+  { value: "green", label: "Grün" },
+  { value: "teal", label: "Türkis" },
+  { value: "blue", label: "Blau" },
+  { value: "purple", label: "Lila" },
 ]
-
-const OTHER_LABELS: Partial<Record<CustomModel, string>> = { company: "Firma", person: "Kontakt", note: "Notiz" }
-
-export const modelLabel = (m: CustomModel) => MODELS.find((x) => x.value === m)?.label ?? OTHER_LABELS[m] ?? m
 
 export const TYPE_LABEL: Record<FieldType, string> = {
   text: "Text",
@@ -59,7 +75,7 @@ export function describeRevision(r: Revision): string {
   const name = `„${(after ?? before)?.label ?? "?"}“`
   switch (r.kind) {
     case "fieldCreated":
-      return `Feld ${name} angelegt`
+      return (r.before as { splitFrom?: string } | null)?.splitFrom ? `Feld ${name} angelegt (Trennung)` : `Feld ${name} angelegt`
     case "fieldRenamed":
       return before && after && before.label !== after.label
         ? `Feld „${before.label}“ in „${after.label}“ umbenannt`

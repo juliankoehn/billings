@@ -223,34 +223,37 @@ test("key_change_survives_saving_other_settings_tab", async () => {
   expect(saved.offerIntroText).toBe("Für {kunde.sektor}")
 })
 
-test("customer_model_is_labelled_company_or_contact", async () => {
+test("models_are_listed_separately_without_applies_to", async () => {
   await open()
-  expect(screen.getByRole("tab", { name: "Firma / Kontakt" })).toHaveAttribute("aria-selected", "true")
+  const user = userEvent.setup()
+  const models = screen.getByRole("tablist", { name: "Modelle" })
+  expect(within(models).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Firma", "Kontakt", "Projekt", "Angebot", "Rechnung", "Artikel", "Notiz"])
+  expect(within(models).getByRole("tab", { name: "Firma" })).toHaveAttribute("aria-selected", "true")
+  for (const name of ["Firma", "Kontakt", "Notiz"]) {
+    await user.click(within(models).getByRole("tab", { name }))
+    await user.click(await screen.findByRole("button", { name: "Feld hinzufügen" }))
+    const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
+    expect(within(dialog).queryByText("Gilt für")).toBeNull()
+    await user.click(within(dialog).getByRole("button", { name: "Abbrechen" }))
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Feld hinzufügen" })).toBeNull())
+  }
+  expect(screen.queryByText("Gilt für")).toBeNull()
 })
 
-test("customer_field_applies_to_on_create_and_edit", async () => {
-  const api = await open()
+test("contact_fields_live_in_their_own_model", async () => {
+  const api = await open(async (api) => {
+    await api.customFieldCreate("company", textField("Branche"))
+  })
   const user = userEvent.setup()
+  expect(within(ownFields()).getByText("Branche")).toBeInTheDocument()
+  await user.click(screen.getByRole("tab", { name: "Kontakt" }))
+  await vi.waitFor(() => expect(within(ownFields()).queryByText("Branche")).toBeNull())
   await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
   const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
   await user.type(within(dialog).getByRole("textbox", { name: "Beschriftung" }), "Durchwahl")
-  const applies = within(dialog).getByRole("combobox", { name: "Gilt für" })
-  expect(applies).toHaveTextContent("Firmen")
-  await user.click(applies)
-  const listbox = await screen.findByRole("listbox")
-  expect(within(listbox).getAllByRole("option").map((o) => o.textContent)).toEqual(["Firmen", "Kontakte"])
-  await user.click(within(listbox).getByRole("option", { name: "Kontakte" }))
   await user.click(within(dialog).getByRole("button", { name: "Feld anlegen" }))
-  await vi.waitFor(async () => expect((await api.customFields("customer"))[0]).toMatchObject({ label: "Durchwahl", appliesTo: "person" }))
-  const row = (await within(ownFields()).findByText("Durchwahl")).closest("li")!
-  expect(within(row).getByText(/nur Kontakte/)).toBeInTheDocument()
-})
-
-test("applies_to_only_for_customer_model", async () => {
-  await open()
-  const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Projekt" }))
-  await user.click(await screen.findByRole("button", { name: "Feld hinzufügen" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
-  expect(within(dialog).queryByRole("combobox", { name: "Gilt für" })).not.toBeInTheDocument()
+  expect(await within(ownFields()).findByText("Durchwahl")).toBeInTheDocument()
+  expect((await api.customFields("person")).map((f) => f.label)).toEqual(["Durchwahl"])
+  expect((await api.customFields("company")).map((f) => f.label)).toEqual(["Branche"])
+  expect(screen.queryByText(/nur Kontakte|nur Firmen/)).toBeNull()
 })

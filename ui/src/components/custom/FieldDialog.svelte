@@ -9,14 +9,13 @@
   import { CheckIcon } from "@lucide/svelte"
   import { untrack } from "svelte"
   import { toApiError, useApi } from "../../lib/api/client"
-  import type { AppliesTo } from "../../lib/api/generated/AppliesTo"
   import type { CustomField } from "../../lib/api/generated/CustomField"
   import type { CustomModel } from "../../lib/api/generated/CustomModel"
   import type { FieldType } from "../../lib/api/generated/FieldType"
   import type { TypeChangePreview } from "../../lib/api/generated/TypeChangePreview"
   import { toast } from "../../lib/toast"
   import TextField from "../TextField.svelte"
-  import { APPLIES_TO, MODELS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
+  import { LINK_TARGETS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
 
   interface Props {
     open: boolean
@@ -38,7 +37,6 @@
   let required = $state(false)
   let showOnDocuments = $state(false)
   let linkModel = $state<CustomModel | null>(null)
-  let appliesTo = $state<AppliesTo>("company")
   let options = $state<OptionDraft[]>([])
   let issues = $state<Record<string, string>>({})
   let general = $state<string | null>(null)
@@ -93,7 +91,6 @@
     required = field?.required ?? false
     showOnDocuments = field?.showOnDocuments ?? false
     linkModel = field?.linkModel ?? null
-    appliesTo = field?.appliesTo ?? "company"
     options = (field?.options ?? []).map((o) => ({ ...o, uid: nextUid++ }))
   }
 
@@ -118,7 +115,7 @@
     try {
       if (field) {
         await api.customFieldUpdate(field.id, {
-          label, key: key.trim(), required, options: opts, showOnDocuments, appliesTo: model === "customer" ? appliesTo : null,
+          label, key: key.trim(), required, options: opts, showOnDocuments,
         })
         toast(`Feld „${label.trim()}“ gespeichert`)
       } else {
@@ -129,8 +126,7 @@
           required,
           options: opts,
           linkModel: fieldType === "link" ? linkModel : null,
-          showOnDocuments: model === "article" ? false : showOnDocuments,
-          appliesTo: model === "customer" ? appliesTo : null,
+          showOnDocuments: model === "article" || model === "note" ? false : showOnDocuments,
         })
         toast(`Feld „${created.label}“ angelegt`)
       }
@@ -201,10 +197,10 @@
         {#if fieldType === "link"}
           <Field invalid={issues.linkModel ? true : undefined}>
             <FieldLabel>Verknüpft mit</FieldLabel>
-            <Select bind:value={linkModel} items={MODELS}>
+            <Select bind:value={linkModel} items={LINK_TARGETS}>
               <SelectTrigger><SelectValue placeholder="Modell wählen" /></SelectTrigger>
               <SelectContent>
-                {#each MODELS as m (m.value)}<SelectItem value={m.value}>{m.label}</SelectItem>{/each}
+                {#each LINK_TARGETS as m (m.value)}<SelectItem value={m.value}>{m.label}</SelectItem>{/each}
               </SelectContent>
             </Select>
             {#if issues.linkModel}<FieldError match>{issues.linkModel}</FieldError>{/if}
@@ -246,17 +242,6 @@
         </section>
       {/if}
 
-      {#if model === "customer"}
-        <Field>
-          <FieldLabel>Gilt für</FieldLabel>
-          <Select bind:value={appliesTo} items={APPLIES_TO}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {#each APPLIES_TO as a (a.value)}<SelectItem value={a.value}>{a.label}</SelectItem>{/each}
-            </SelectContent>
-          </Select>
-        </Field>
-      {/if}
 
       {#if isSelect}
         <fieldset class="options wide">
@@ -281,7 +266,7 @@
       <Field class="wide">
         <label class="switch-row"><Switch bind:checked={required}><SwitchThumb /></Switch>Pflichtfeld</label>
       </Field>
-      {#if model !== "article"}
+      {#if model !== "article" && model !== "note"}
         <Field class="wide">
           <label class="switch-row"><Switch bind:checked={showOnDocuments}><SwitchThumb /></Switch>Auf Dokumenten zeigen</label>
         </Field>

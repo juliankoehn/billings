@@ -21,6 +21,8 @@
   import { FieldOrder, FieldOrderHandle, FieldOrderItem } from "./field-order"
   import { MODELS, TYPE_LABEL } from "./labels"
   import RevisionList from "./RevisionList.svelte"
+  import StatusOptionsEditor from "../crm/StatusOptionsEditor.svelte"
+  import TagSettings from "../crm/TagSettings.svelte"
 
   const PEOPLE_FIELDS = [
     "Art", "Kundennummer", "Firma", "Vorname", "Nachname", "Position", "Straße und Hausnummer", "PLZ", "Ort", "Land",
@@ -65,8 +67,8 @@
 
   const { onchange }: Props = $props()
   const api = useApi()
-  let model = $state<string | null>("customer")
-  const current = $derived((model ?? "customer") as CustomModel)
+  let model = $state<string | null>("company")
+  const current = $derived((model ?? "company") as CustomModel)
   let fields = $state<CustomField[]>([])
   let order = $state<string[]>([])
   let revisions = $state<Revision[]>([])
@@ -208,7 +210,7 @@
 
 <section class="datamodel">
   <p class="intro muted">
-    Eigene Felder erweitern Kontakte, Artikel, Projekte, Angebote und Rechnungen. Jede Änderung landet im Verlauf.
+    Eigene Felder erweitern Firmen, Kontakte, Projekte, Angebote, Rechnungen, Artikel und Notizen. Jede Änderung landet im Verlauf.
   </p>
   <Tabs bind:value={model} orientation="vertical" class="models">
     <TabsList aria-label="Modelle" class="model-list">
@@ -218,6 +220,7 @@
     {#each MODELS as m (m.value)}
       <TabsPanel value={m.value} class="model-panel">
         {#if current === m.value}
+          {#if m.value === "company" || m.value === "person"}<StatusOptionsEditor model={m.value} />{/if}
           <h3 class="group">Systemfelder</h3>
           <ul class="fields system" aria-label="Systemfelder">
             {#each SYSTEM_FIELDS[m.value] as name (name)}
@@ -244,7 +247,7 @@
                       <span class="main">
                         <span class="label">{f.label}</span>
                         <span class="meta">
-                          {TYPE_LABEL[f.fieldType]} · <code>{f.key}</code>{f.required ? " · Pflicht" : ""}{f.showOnDocuments ? " · auf Dokumenten" : ""}{f.appliesTo ? (f.appliesTo === "company" ? " · nur Firmen" : " · nur Kontakte") : ""}
+                          {TYPE_LABEL[f.fieldType]} · <code>{f.key}</code>{f.required ? " · Pflicht" : ""}{f.showOnDocuments ? " · auf Dokumenten" : ""}
                         </span>
                         {#if f.status === "damaged" || f.status === "unsupported"}
                           <span class="note"><span class="badge">{STATUS_NOTE[f.status].badge}</span> {STATUS_NOTE[f.status].text}</span>
@@ -299,6 +302,8 @@
       </TabsPanel>
     {/each}
   </Tabs>
+
+  <TagSettings />
 
   <Collapsible class="section history">
     <CollapsibleTrigger class="section-trigger">Verlauf<ChevronDownIcon aria-hidden="true" class="icon chevron" /></CollapsibleTrigger>

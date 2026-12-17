@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { createFakeApi } from "./fake"
 import type { Contact } from "./generated/Contact"
 import type { CustomerInput } from "./generated/CustomerInput"
+import { offerItem, offerWith } from "../../routes/offerFixtures"
 
 const base: CustomerInput = {
   customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
@@ -41,10 +42,11 @@ describe("fake companies and contacts", () => {
     expect(acme.contactName).toBe("")
   })
 
-  it("validates persons by name and companies by name and address", async () => {
+  it("validates persons and companies by name only, the address is optional when saving", async () => {
     const api = createFakeApi()
     await expect(api.customersCreate(person("", ""))).rejects.toMatchObject({ issues: [{ field: "lastName" }] })
-    await expect(api.customersCreate({ ...base, companyName: "X" })).rejects.toMatchObject({ code: "validation" })
+    await expect(api.customersCreate({ ...base, companyName: "" })).rejects.toMatchObject({ issues: [{ field: "companyName" }] })
+    expect(await api.customersCreate({ ...base, companyName: "X" })).toMatchObject({ kind: "company", street: "", country: "DE" })
     const p = await api.customersCreate(person("Max", "Muster"))
     await expect(api.customersCreate(person("A", "B", p.id))).rejects.toMatchObject({ issues: [{ field: "companyId" }] })
   })
@@ -122,14 +124,22 @@ describe("fake companies and contacts", () => {
     expect((await api.contactsGet("fake-contacts", "c-2")).isCompany).toBe(false)
   })
 
-  it("refuses creating a company from a card without address with a hint", async () => {
+  it("creates a company from a card without address", async () => {
     const api = createFakeApi({ contacts: [card("c-1", "Neu AG", { addresses: [] })] })
-    const err = await api
-      .contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0, company: { kind: "create" } }, extras)
-      .catch((e) => e)
-    expect(err.issues).toHaveLength(1)
-    expect(err.issues[0].field).toBe("company")
-    expect(err.issues[0].message).toContain("Ohne Firma")
-    expect(await api.customersList()).toEqual([])
+    const p = await api.contactsCreateCustomer("fake-contacts", "c-1", { addressIndex: 0, emailIndex: 0, company: { kind: "create" } }, extras)
+    const firm = await api.customersGet(p.companyId!)
+    expect(firm).toMatchObject({ kind: "company", companyName: "Neu AG", street: "" })
+    expect(p).toMatchObject({ kind: "person", firstName: "Erika" })
+  })
+
+  it("requires the company address only when a document leaves", async () => {
+    const api = createFakeApi()
+    const leer = await api.customersCreate({ ...base, companyName: "Leer GmbH" })
+    const inv = await api.invoicesCreateDraft(leer.id)
+    const check = await api.invoicesIssueCheck(inv.id)
+    expect(check.issues).toContainEqual({ field: "customerId", message: expect.stringMatching(/Adresse.*Leer GmbH|Leer GmbH.*Adresse/) })
+    await expect(api.invoicesIssue(inv.id)).rejects.toMatchObject({ issues: [{ field: "customerId" }] })
+    const o = await offerWith(api, leer.id, [offerItem("Basis", "1", "100")])
+    await expect(api.offersFinalize(o.id)).rejects.toMatchObject({ issues: [{ field: "customerId" }] })
   })
 })

@@ -290,10 +290,6 @@ export function createFakeApi(
     if (input.kind === "company") {
       if (!input.companyName) issues.push({ field: "companyName", message: "Firmenname fehlt" })
       if (input.companyId) issues.push({ field: "companyId", message: "Eine Firma gehört zu keiner Firma" })
-      if (!input.street) issues.push({ field: "street", message: "Straße fehlt" })
-      if (!input.postalCode) issues.push({ field: "postalCode", message: "PLZ fehlt" })
-      if (!input.city) issues.push({ field: "city", message: "Ort fehlt" })
-      if (!input.country) issues.push({ field: "country", message: "Land fehlt" })
     } else if (!input.firstName && !input.lastName) {
       issues.push({ field: "lastName", message: "Vor- oder Nachname angeben" })
     }
@@ -404,6 +400,16 @@ export function createFakeApi(
       throw validation("customerId", `${displayName(c)} gehört zur Firma ${company ? displayName(company) : ""} – die Firma als Empfänger und die Person als Ansprechpartner wählen`)
     }
     if (attention && !belongsTo(recipient, attention)) throw validation("attentionId", "Ansprechpartner gehört nicht zur Empfänger-Firma")
+  }
+  // Wie der Core: Empfänger brauchen die Anschrift erst, wenn ein Dokument das Haus verlässt.
+  const addressIssue = (customerId: string) => {
+    const c = customers.get(customerId)
+    if (!c || [c.street, c.postalCode, c.city, c.country].every((v) => v.trim())) return null
+    return { field: "customerId", message: `Adresse von ${displayName(c)} fehlt – bitte beim Kontakt ergänzen` }
+  }
+  const requireAddress = (customerId: string) => {
+    const issue = addressIssue(customerId)
+    if (issue) throw validation(issue.field, issue.message)
   }
   const settleRecipient = (current: { customerId: string; attentionId?: string | null }, recipient: string, attention: string | null) => {
     if (recipient !== current.customerId) {
@@ -788,13 +794,8 @@ export function createFakeApi(
         if (company.kind === "existing") companyId = company.id
         if (company.kind === "create") {
           if (!fields.companyName) throw validation("companyName", "Der Kontakt hat keine Firma")
-          // Adresse der Karte geht an die Firma; E-Mail und Telefon bleiben bei der Person.
+          // Adresse der Karte (auch keine) geht an die Firma; E-Mail und Telefon bleiben bei der Person.
           const { street, postalCode, city, country } = fields
-          if (![street, postalCode, city, country].every((v) => v.trim()))
-            throw validation(
-              "company",
-              `Die Karte hat keine vollständige Anschrift für die neue Firma ${fields.companyName} – im Adressbuch ergänzen oder „Ohne Firma“ bzw. „Bestehende Firma“ wählen`,
-            )
           const input = normalizeCustomer({ ...billing, companyName: fields.companyName, street, postalCode, city, country })
           validateCustomer(input)
           companyId = createCustomer(input).id
@@ -1067,11 +1068,14 @@ export function createFakeApi(
       if (!inv.lines.length) issues.push({ field: "lines", message: "Die Rechnung hat keine Positionen" })
       if (settings.paymentMethods.length && !inv.paymentMethodIds.length)
         issues.push({ field: "paymentMethods", message: "Kein Zahlungsweg ausgewählt" })
+      const address = addressIssue(inv.customerId)
+      if (address) issues.push(address)
       return { issues, invoiceDateInPast: inv.invoiceDate < today, earlierThanLastIssued: null }
     },
     async invoicesIssue(invoiceId) {
       track("invoicesIssue", [invoiceId])
       const pre = draft(invoiceId)
+      requireAddress(pre.customerId)
       if (pre.kind === "final" && pre.offerId) checkInstallmentsSettled(pre.offerId)
       const inv = refresh(pre)
       const stored = get(invoiceId)
@@ -1358,6 +1362,7 @@ export function createFakeApi(
       const o = offer(offerId)
       requireCustom("offer", o.id)
       if (!o.lines.some((l) => l.kind === "item" && !l.optional)) throw validation("lines", "Das Angebot braucht mindestens eine Position mit Preis")
+      requireAddress(o.customerId)
       o.number = numbered(settings.offerNumberFormat, settings.nextOfferNumber++)
       o.status = "open"
       return offerView(o)
@@ -1366,6 +1371,7 @@ export function createFakeApi(
       track("offersAccept", [offerId, acceptedOptional])
       const o = offer(offerId)
       requireCustom("offer", o.id)
+      requireAddress(o.customerId)
       o.lines = o.lines.map((l) => ({ ...l, accepted: !l.optional || acceptedOptional.includes(l.id) }))
       o.status = "accepted"
       o.acceptedAt = today
@@ -1403,6 +1409,7 @@ export function createFakeApi(
       track("offersConfirm", [offerId, input])
       const o = offer(offerId)
       if (o.status !== "accepted") throw validation("status", "Nur angenommene Angebote können bestätigt werden")
+      requireAddress(o.customerId)
       const ab: OrderConfirmation = {
         id: id(), offerId, number: numbered(settings.confirmationNumberFormat, settings.nextConfirmationNumber++), date: input.date,
         introText: input.introText.replace("{Nummer}", o.number ?? ""), closingText: input.closingText,

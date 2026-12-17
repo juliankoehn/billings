@@ -11,10 +11,10 @@ function createFakeApiSettings() {
   return { company: { name: "Julian", ownerName: "", legalForm: "", street: "", postalCode: "", city: "", country: "DE", phone: "", email: "", website: "", taxNumber: "", vatId: "", registerCourt: "", registerNumber: "", managingDirectors: "" } }
 }
 
-async function openDraft(settings = {}) {
-  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }], nextNumber: 43, settings })
-  const [customer] = await api.customersList()
-  const draft = await api.invoicesCreateDraft(customer.id)
+async function openDraft(settings = {}, customer = {}) {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH", ...customer }], nextNumber: 43, settings })
+  const [acme] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(acme.id)
   window.location.hash = `#/invoices/${draft.id}`
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
@@ -55,6 +55,16 @@ test("issuing with missing tax number lists the problem", async () => {
   await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
   const dialog = await screen.findByRole("alertdialog")
   expect(within(dialog).getByText("Steuernummer oder USt-IdNr. fehlt in den Einstellungen")).toBeInTheDocument()
+  expect(within(dialog).queryByRole("button", { name: "Jetzt stellen" })).not.toBeInTheDocument()
+})
+
+test("issuing for a company without address names the company", async () => {
+  await openDraft(complete, { street: "", postalCode: "", city: "" })
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  const dialog = await screen.findByRole("alertdialog")
+  expect(within(dialog).getByText(/Adresse von ACME GmbH fehlt/)).toBeInTheDocument()
   expect(within(dialog).queryByRole("button", { name: "Jetzt stellen" })).not.toBeInTheDocument()
 })
 

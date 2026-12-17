@@ -310,6 +310,146 @@ fn private_person_needs_address_for_offers_and_confirmations() {
     assert!(has_address_issue(err));
 }
 
+fn has_company_address_issue(err: CoreError, name: &str) -> bool {
+    issues(err)
+        .iter()
+        .any(|(f, m)| f == "customerId" && m.contains("Adresse") && m.contains(name))
+}
+
+fn no_address(name: &str) -> CustomerInput {
+    let mut c = customer_input(name);
+    c.street.clear();
+    c.postal_code = "  ".into();
+    c.city.clear();
+    c
+}
+
+#[test]
+fn company_without_address_saves_but_cannot_be_issued() {
+    let s = setup();
+    let bare = no_address("Leer GmbH");
+    let leer = s.t.core.customers().create(bare.clone()).unwrap();
+    assert_eq!(leer.kind, CustomerKind::Company);
+    assert!(!leer.has_address());
+    // Nur ein leeres Feld genügt schon.
+    let mut partial = customer_input("Leer GmbH");
+    partial.city = " ".into();
+    s.t.core.customers().update(leer.id, partial).unwrap();
+
+    let inv = draft(&s, leer.id, None, "");
+    let err =
+        s.t.core
+            .invoices()
+            .issue(inv.id, d(2026, 12, 1))
+            .unwrap_err();
+    assert!(has_company_address_issue(err, "Leer GmbH"));
+    let check =
+        s.t.core
+            .invoices()
+            .issue_check(inv.id, d(2026, 12, 1))
+            .unwrap();
+    assert!(
+        check
+            .issues
+            .iter()
+            .any(|i| i.field == "customerId" && i.message.contains("Leer GmbH")),
+        "{check:?}"
+    );
+    // Keine einzelnen Adressfelder mehr als Pflichtfeld der Firma.
+    assert!(
+        !check
+            .issues
+            .iter()
+            .any(|i| i.field.starts_with("customer.")),
+        "{check:?}"
+    );
+
+    s.t.core
+        .customers()
+        .update(leer.id, customer_input("Leer GmbH"))
+        .unwrap();
+    s.t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+}
+
+#[test]
+fn company_without_address_blocks_offers_and_confirmations() {
+    let s = setup();
+    let offers = s.t.core.offers();
+    let bare = no_address("Leer GmbH");
+    let full = customer_input("Leer GmbH");
+    let leer = s.t.core.customers().create(bare.clone()).unwrap().id;
+    let o = offers.create_draft(leer, d(2026, 12, 2)).unwrap();
+    offers
+        .update_draft(
+            o.id,
+            offer_input(
+                &o,
+                vec![item("Basis", dec!(1), dec!(500), dec!(19))],
+                vec![],
+            ),
+        )
+        .unwrap();
+    assert!(has_company_address_issue(
+        offers.finalize(o.id, d(2026, 12, 2)).unwrap_err(),
+        "Leer GmbH"
+    ));
+    s.t.core.customers().update(leer, full.clone()).unwrap();
+    offers.finalize(o.id, d(2026, 12, 2)).unwrap();
+
+    s.t.core.customers().update(leer, bare.clone()).unwrap();
+    assert!(has_company_address_issue(
+        offers.accept(o.id, vec![], d(2026, 12, 3)).unwrap_err(),
+        "Leer GmbH"
+    ));
+    s.t.core.customers().update(leer, full).unwrap();
+    offers.accept(o.id, vec![], d(2026, 12, 3)).unwrap();
+
+    // Eingefrorener Stand ohne Anschrift: keine AB.
+    {
+        let conn = rusqlite::Connection::open(s.t.core.db_path()).unwrap();
+        let json: String = conn
+            .query_row(
+                "SELECT snapshot FROM offers WHERE id = ?1",
+                [o.id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let mut snap: serde_json::Value = serde_json::from_str(&json).unwrap();
+        snap["customer"]["postalCode"] = "".into();
+        conn.execute(
+            "UPDATE offers SET snapshot = ?2 WHERE id = ?1",
+            rusqlite::params![o.id.to_string(), snap.to_string()],
+        )
+        .unwrap();
+    }
+    let err = offers
+        .confirm(
+            o.id,
+            OrderConfirmationInput {
+                date: d(2026, 12, 4),
+                intro_text: String::new(),
+                closing_text: String::new(),
+            },
+        )
+        .unwrap_err();
+    assert!(has_company_address_issue(err, "Leer GmbH"));
+}
+
+#[test]
+fn removing_company_address_keeps_frozen_documents() {
+    let s = setup();
+    let inv = draft(&s, s.acme, None, "");
+    let inv = s.t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    let mut acme = customer_input("ACME GmbH");
+    acme.email = "info@acme.example".into();
+    acme.street.clear();
+    acme.postal_code.clear();
+    acme.city.clear();
+    s.t.core.customers().update(s.acme, acme).unwrap();
+    let again = s.t.core.invoices().get(inv.id).unwrap();
+    assert_eq!(again.snapshot, inv.snapshot);
+    assert_eq!(again.snapshot.unwrap().buyer.street, "Hauptstraße 1");
+}
 #[test]
 fn attention_placeholders_resolve_or_drop_the_line() {
     let s = setup();

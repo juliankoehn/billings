@@ -181,30 +181,30 @@ fn create_with_new_company() {
 }
 
 #[test]
-fn create_company_without_org_or_address_fails_atomically() {
+fn create_company_without_org_fails_atomically() {
     let t = common::core();
     let s = MemoryContacts::new("memory", vec![card("c-1", "Max", "M", "")]);
     let e = create(&t, &s, "c-1", CompanyChoice::Create).unwrap_err();
     assert!(issue_fields(e).contains(&"companyName".to_string()));
-    let mut no_addr = max();
-    no_addr.addresses.clear();
-    s.set(no_addr);
-    // Ohne Anschrift lässt sich keine Firma anlegen (Adresspflicht wie beim Import einer
-    // Firmenkarte); die Meldung nennt die Firma und die Auswege.
-    let e = create(&t, &s, "c-max", CompanyChoice::Create).unwrap_err();
-    let CoreError::Validation(found) = e else {
-        panic!("kein Validierungsfehler")
-    };
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert_eq!(found[0].field, "company");
-    assert!(
-        found[0].message.contains("ACME")
-            && found[0].message.contains("Anschrift")
-            && found[0].message.contains("Ohne Firma"),
-        "{found:?}"
-    );
     assert!(t.core.customers().list(None).unwrap().is_empty());
     assert!(t.core.contacts().list_links().unwrap().is_empty());
+}
+
+#[test]
+fn create_company_without_address() {
+    // Firmen brauchen die Anschrift erst, wenn ein Dokument das Haus verlässt.
+    let t = common::core();
+    let mut no_addr = max();
+    no_addr.addresses.clear();
+    let s = MemoryContacts::new("memory", vec![no_addr]);
+    let p = create(&t, &s, "c-max", CompanyChoice::Create).unwrap();
+    assert_eq!(p.kind, CustomerKind::Person);
+    let company = t.core.customers().get(p.company_id.unwrap()).unwrap();
+    assert_eq!(company.kind, CustomerKind::Company);
+    assert_eq!(company.company_name, "ACME");
+    assert!(!company.has_address());
+    assert_eq!(t.core.customers().list(None).unwrap().len(), 2);
+    assert!(t.core.contacts().link_of(p.id).unwrap().is_some());
 }
 
 #[test]

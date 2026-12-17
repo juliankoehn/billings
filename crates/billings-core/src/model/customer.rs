@@ -233,6 +233,7 @@ impl CustomerInput {
     }
 
     /// Prüft die Felder je Art. Ob `company_id` auf eine Firma zeigt, prüft der Service.
+    /// Die Anschrift ist beim Speichern nie Pflicht, erst wenn ein Dokument das Haus verlässt.
     pub fn validate(&self) -> Result<()> {
         let mut issues = Vec::new();
         let blank = |s: &str| s.trim().is_empty();
@@ -246,16 +247,6 @@ impl CustomerInput {
                         "companyId",
                         "Eine Firma gehört zu keiner Firma",
                     ));
-                }
-                for (field, value, label) in [
-                    ("street", &self.street, "Straße"),
-                    ("postalCode", &self.postal_code, "PLZ"),
-                    ("city", &self.city, "Ort"),
-                    ("country", &self.country, "Land"),
-                ] {
-                    if blank(value) {
-                        issues.push(ValidationIssue::new(field, format!("{label} fehlt")));
-                    }
                 }
             }
             CustomerKind::Person => {

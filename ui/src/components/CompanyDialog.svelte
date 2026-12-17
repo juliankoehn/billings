@@ -115,7 +115,7 @@
   <DialogBackdrop />
   <DialogContent class="form-dialog wide-dialog">
     <DialogTitle>{id ? "Firma bearbeiten" : "Neue Firma"}</DialogTitle>
-    <DialogDescription>Anschrift und Steuerangaben erscheinen so auf der Rechnung.</DialogDescription>
+    <DialogDescription>Anschrift und Steuerangaben erscheinen so auf der Rechnung. Die Anschrift ist erst nötig, wenn ein Angebot, eine Rechnung oder eine Auftragsbestätigung rausgeht.</DialogDescription>
 {#if loaded}
   <form onsubmit={save} class="dialog-form">
     {#if linked}<p class="wide muted">Name, Anschrift, E-Mail und Telefon kommen aus dem Adressbuch. Änderungen bitte dort vornehmen („Im Adressbuch bearbeiten“).</p>{/if}

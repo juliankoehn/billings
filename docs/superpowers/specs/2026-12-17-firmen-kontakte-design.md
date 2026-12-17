@@ -57,7 +57,7 @@ Index auf `(company_id)` und `(kind, deleted_at)`.
 
 Regeln (im Core, `CustomerInput::validate`):
 
-- `company`: `company_name` Pflicht, Adresse Pflicht wie heute. `first_name`/`last_name`/`company_id` leer.
+- `company`: `company_name` Pflicht. Adresse beim Speichern optional (Pflicht erst, wenn ein Dokument das Haus verlässt, siehe Rechnungsempfänger). `first_name`/`last_name`/`company_id` leer.
 - `person`: `last_name` oder `first_name` Pflicht. `company_name` wird nicht genutzt. Adresse optional.
 - `company_id` muss auf eine nicht gelöschte Zeile mit `kind = company` zeigen; eine Person kann nicht Firma einer Person sein.
 - Steuer- und Rechnungsfelder (`vat_id`, `leitweg_id`, `tax_mode`, `payment_days`, Zahlungsarten, `e_invoice_format`, `customer_number`) gelten für Firmen und für Personen ohne Firma. Bei Personen mit Firma sind sie ausgeblendet und werden ignoriert.
@@ -70,8 +70,8 @@ Regeln (im Core, `CustomerInput::validate`):
 - Neues Feld `attention_id` (TEXT NULL REFERENCES customers(id)) an `invoices` und `offers` (Spalten hinzufügen, kein Neuaufbau). Auftragsbestätigungen übernehmen es vom Angebot; Rechnungen aus Angebot, Zahlungsplan oder Zeiterfassung ebenfalls vom Angebot bzw. leer.
 - Als Empfänger (`customer_id`) erlaubt: Firmen und Personen **ohne** Firma. Eine Person mit Firma kann nicht direkt Empfänger sein; man wählt ihre Firma und sie als Ansprechpartner.
 - `attention_id` nur erlaubt, wenn der Empfänger eine Firma ist und die Person zu ihr gehört. Wechselt der Empfänger, wird `attention_id` geleert.
-- Adresse eines Privatkunden (Person ohne Firma) ist Pflicht, sobald ein Dokument das Haus verlässt oder eingefroren wird, nicht beim Anlegen – sonst scheitert jeder Adressbuch-Import ohne Anschrift. Geprüft an genau diesen Stellen: Rechnung stellen (`issue`, gilt auch für Rechnungen aus Zahlungsplan und Zeiterfassung), Angebot auf „offen/versendet“ setzen, Angebot annehmen, AB erstellen. Fehlermeldung nennt den Kontakt und führt zu ihm. *(Meine Entscheidung.)*
-- Firmen behalten die Adresspflicht beim Speichern. Ein Adressbuch-Import einer Firma ohne Anschrift läuft wie heute über „unvollständig“.
+- Die Adresse des Empfängers (Firma oder Privatkunde) ist Pflicht, sobald ein Dokument das Haus verlässt oder eingefroren wird, nicht beim Anlegen – sonst scheitert jeder Adressbuch-Import ohne Anschrift. Vollständig heißt: Straße, PLZ, Ort und Land nicht leer; das Land ist im Dialog mit „DE“ vorbelegt. Geprüft an genau diesen Stellen: Rechnung stellen (`issue`, gilt auch für Rechnungen aus Zahlungsplan und Zeiterfassung), Angebot auf „offen/versendet“ setzen, Angebot annehmen, AB erstellen. Fehlermeldung (Feld `customerId`) nennt Firma bzw. Kontakt und führt zu ihm. *(Meine Entscheidung.)*
+- Firmen haben keine Adresspflicht beim Speichern (Entscheidung des Nutzers, ersetzt die frühere Regel). „Firma X neu anlegen“ beim Adressbuch-Import legt Firma und Person auch ohne Anschrift auf der Karte an; ebenso eine Firmenkarte ohne Anschrift. Ein unbekanntes Land auf der Karte bleibt leer und zählt damit als fehlende Anschrift.
 - Wechselt der Empfänger eines Entwurfs – von Hand oder geerbt beim Anlegen aus Angebot oder Zahlungsplan –, bleibt `attention_id` nur, wenn die Person zur neuen Firma gehört; sonst wird es geleert. *(Meine Entscheidung.)*
 - Projekte: `customer_id` wie Rechnungen (Firma oder Person ohne Firma); kein Ansprechpartner (YAGNI).
 

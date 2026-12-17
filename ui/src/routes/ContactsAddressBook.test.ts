@@ -262,13 +262,16 @@ test("picker_without_matches_goes_to_form", async () => {
   expect(within(dialog).queryByText("Diesen Kontakt gibt es vielleicht schon:")).not.toBeInTheDocument()
 })
 
-test("picker_shows_validation_for_contact_without_country", async () => {
+test("picker_imports_company_without_country", async () => {
+  // Die Anschrift ist beim Speichern keine Pflicht; sie wird erst beim Stellen eines Dokuments verlangt.
   const noCountry = asCompany(contact("c-1", "Beispiel GmbH", "Kiel"))
   noCountry.addresses[0].country = ""
-  const { user, dialog } = await openPicker(createFakeApi({ contacts: [noCountry] }), /Beispiel GmbH/)
+  const api = createFakeApi({ contacts: [noCountry] })
+  const { user, dialog } = await openPicker(api, /Beispiel GmbH/)
   await user.click(await within(dialog).findByRole("button", { name: "Übernehmen" }))
-  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Land fehlt")
-  expect(screen.getByRole("dialog", { name: "Kontakt aus Adressbuch" })).toBeInTheDocument()
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Kontakt aus Adressbuch" })).not.toBeInTheDocument())
+  const [firm] = await api.customersListFiltered({ kind: "company", billableOnly: false })
+  expect(firm).toMatchObject({ companyName: "Beispiel GmbH", country: "" })
 })
 
 test("expired_login_hint_links_to_settings", async () => {

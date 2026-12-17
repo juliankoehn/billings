@@ -219,7 +219,8 @@ impl ContactFields {
     }
 }
 
-/// Ländername oder ISO-Code -> ISO-2. Unbekannte Namen ergeben "" (Pflichtfeld-Fehler statt ungültiger Daten).
+/// Ländername oder ISO-Code -> ISO-2. Unbekannte Namen ergeben "" (unvollständige Anschrift statt
+/// ungültiger Daten).
 pub fn normalize_country(raw: &str) -> String {
     let t = raw.trim();
     if t.chars().count() == 2 && t.chars().all(|c| c.is_ascii_alphabetic()) {

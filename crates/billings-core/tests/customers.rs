@@ -35,15 +35,14 @@ fn customer_crud_and_search() {
 }
 
 #[test]
-fn customer_requires_name_and_address() {
+fn customer_requires_name_but_not_address() {
     let t = common::core();
     let mut input = common::customer_input("");
     input.city = "".into();
     match t.core.customers().create(input) {
         Err(CoreError::Validation(i)) => {
             let fields: Vec<_> = i.iter().map(|i| i.field.as_str()).collect();
-            assert!(fields.contains(&"companyName"));
-            assert!(fields.contains(&"city"));
+            assert_eq!(fields, vec!["companyName"]);
         }
         other => panic!("{other:?}"),
     }

@@ -204,10 +204,10 @@ pub(crate) fn settle_recipient(
     Ok(attention)
 }
 
-/// Ein Privatkunde (Person ohne Firma) braucht eine vollständige Anschrift, sobald ein
-/// Dokument das Haus verlässt oder eingefroren wird.
+/// Ein Empfänger (Firma oder Person ohne Firma) braucht eine vollständige Anschrift, sobald
+/// ein Dokument das Haus verlässt oder eingefroren wird; beim Speichern ist sie nie Pflicht.
 pub(crate) fn address_issue(customer: &Customer) -> Option<ValidationIssue> {
-    (customer.kind == CustomerKind::Person && !customer.has_address()).then(|| {
+    (!customer.has_address()).then(|| {
         ValidationIssue::new(
             "customerId",
             format!(

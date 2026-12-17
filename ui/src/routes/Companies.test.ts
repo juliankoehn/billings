@@ -92,6 +92,20 @@ test("creates a company in a dialog", async () => {
   expect(api.calls.customersCreate[0][0]).toMatchObject({ kind: "company", companyName: "Neu GmbH", country: "DE", taxMode: "domestic" })
 })
 
+test("creates a company without address; the address is not required when saving", async () => {
+  const api = start("#/companies")
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Neue Firma" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neue Firma" })
+  expect(within(dialog).getByRole("textbox", { name: "Straße und Hausnummer" })).not.toBeRequired()
+  expect(within(dialog).getByText(/Anschrift ist erst nötig, wenn/)).toBeInTheDocument()
+  await user.type(await within(dialog).findByRole("textbox", { name: "Firmenname" }), "Ohne Adresse GmbH")
+  await user.click(within(dialog).getByRole("button", { name: "Firma anlegen" }))
+  const table = await screen.findByRole("table", { name: "Firmen" })
+  expect(await within(table).findByText("Ohne Adresse GmbH")).toBeInTheDocument()
+  expect(api.calls.customersCreate[0][0]).toMatchObject({ kind: "company", street: "", country: "DE" })
+})
+
 test("new company route opens the dialog; reverse charge without VAT id shows the error", async () => {
   start("#/companies/new")
   const user = userEvent.setup()

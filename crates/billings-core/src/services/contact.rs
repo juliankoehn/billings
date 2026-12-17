@@ -526,27 +526,8 @@ impl ContactService<'_> {
                             "Der Kontakt hat keine Firma",
                         ));
                     }
-                    // Firmen brauchen eine Anschrift; ohne sie scheitert der Import wie bei einer
-                    // Firmenkarte, mit Hinweis auf die Auswege statt einzelner Adressfelder.
-                    if [
-                        &fields.street,
-                        &fields.postal_code,
-                        &fields.city,
-                        &fields.country,
-                    ]
-                    .iter()
-                    .any(|v| v.trim().is_empty())
-                    {
-                        return Err(CoreError::invalid(
-                            "company",
-                            format!(
-                                "Die Karte hat keine vollständige Anschrift für die neue Firma {} – \
-                                 im Adressbuch ergänzen oder „Ohne Firma“ bzw. „Bestehende Firma“ wählen",
-                                fields.company_name
-                            ),
-                        ));
-                    }
-                    // Adresse der Karte geht an die Firma; E-Mail und Telefon bleiben bei der Person.
+                    // Adresse der Karte (auch keine) geht an die Firma; E-Mail und Telefon bleiben bei der
+                    // Person. Die Anschrift wird erst Pflicht, wenn ein Dokument das Haus verlässt.
                     let company = self.core.customers().create_on(
                         &tx,
                         CustomerInput {

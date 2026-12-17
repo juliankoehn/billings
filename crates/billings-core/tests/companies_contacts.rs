@@ -45,12 +45,17 @@ fn person_needs_a_name() {
 }
 
 #[test]
-fn address_required_for_companies_only() {
+fn address_not_required_when_saving() {
+    // Die Anschrift wird erst Pflicht, wenn ein Dokument das Haus verlässt.
     let t = common::core();
     let c = t.core.customers();
     let mut acme = common::customer_input("ACME");
     acme.street.clear();
-    assert_eq!(fields(c.create(acme).unwrap_err()), vec!["street"]);
+    acme.postal_code.clear();
+    acme.city.clear();
+    let acme = c.create(acme).unwrap();
+    assert!(!acme.has_address());
+    assert_eq!(acme.country, "DE");
     let p = c.create(person("Erika", "Muster", None)).unwrap();
     assert!(!p.has_address());
 }

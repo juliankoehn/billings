@@ -588,3 +588,17 @@ fn list_view_roundtrip_and_unknown_list() {
     .unwrap();
     assert_eq!(cf.usage(f.id).unwrap().list_views, 1);
 }
+
+#[test]
+fn contains_folds_unicode_case_and_sharp_s() {
+    let t = common::core();
+    let f = field(&t, "Name", FieldType::Text);
+    let a = customer(&t, "A", &[(&f, CustomValue::Text("Müller".into()))]);
+    let b = customer(&t, "B", &[(&f, CustomValue::Text("Größe (cm)".into()))]);
+    let c = |s: &str| ids(&t, vec![filter(&f, FilterOp::Contains(s.into()))]);
+    assert_eq!(c("MÜLLER"), vec![a]);
+    assert_eq!(c("müller"), vec![a]);
+    assert_eq!(c("GRÖSSE"), vec![b]);
+    assert_eq!(c("größe"), vec![b]);
+    assert_eq!(c("GROESSE"), Vec::<Uuid>::new());
+}

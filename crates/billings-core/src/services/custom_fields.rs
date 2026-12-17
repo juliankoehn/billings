@@ -915,12 +915,12 @@ fn filter_clause(field: &CustomField, op: &FilterOp, col: &str) -> Result<(Strin
             if !matches!(ft, T::Text | T::LongText | T::Email | T::Phone | T::Url) {
                 return Err(mismatch());
             }
-            let escaped = text
+            let escaped = crate::db::fold_case(text)
                 .replace('\\', "\\\\")
                 .replace('%', "\\%")
                 .replace('_', "\\_");
             (
-                format!("{col} LIKE ? ESCAPE '\\'"),
+                format!("fold_case({col}) LIKE ? ESCAPE '\\'"),
                 vec![Value::Text(format!("%{escaped}%"))],
             )
         }

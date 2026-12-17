@@ -1,5 +1,6 @@
 use crate::error::Result;
 use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
 
 const MIGRATIONS: &[&str] = &[
     include_str!("sql/001_init.sql"),
@@ -14,7 +15,19 @@ const MIGRATIONS: &[&str] = &[
     include_str!("sql/010_custom_fields.sql"),
 ];
 
+/// Kleinschreibung nach Unicode, `ß` als `ss`: Grundlage für unabhängige Groß-/Kleinsuche
+/// (SQLite-`LIKE` faltet nur ASCII).
+pub fn fold_case(s: &str) -> String {
+    s.to_lowercase().replace('ß', "ss")
+}
+
 pub fn configure(conn: &Connection) -> Result<()> {
+    conn.create_scalar_function(
+        "fold_case",
+        1,
+        FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+        |ctx| Ok(ctx.get::<Option<String>>(0)?.map(|s| fold_case(&s))),
+    )?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.busy_timeout(std::time::Duration::from_millis(5000))?;

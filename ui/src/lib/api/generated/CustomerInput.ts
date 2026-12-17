@@ -8,4 +8,8 @@ export type CustomerInput = { customerNumber: string, companyName: string, conta
 /**
  * `None`: eigene Werte unverändert lassen; `Some`: vollständiger Ersatz.
  */
-custom?: { [key in string]: CustomValue } | null, };
+custom?: { [key in string]: CustomValue } | null, 
+/**
+ * CRM-Status; `None` = unverändert, beim Anlegen der erste nicht archivierte Status.
+ */
+statusId?: string | null, };

@@ -266,7 +266,8 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
         required: input.required, options, linkModel: input.fieldType === "link" ? input.linkModel : null,
         showOnDocuments: input.showOnDocuments, position: existing.length, status: "active",
         createdAt: now(), updatedAt: now(),
-        appliesTo: model === "customer" ? (input.appliesTo ?? "both") : "both",
+        appliesTo:
+          model === "customer" ? (input.appliesTo ?? "company") : model === "company" || model === "person" ? model : null,
       }
       fields.set(f.id, f)
       record("fieldCreated", f, null, f)

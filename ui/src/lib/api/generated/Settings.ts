@@ -14,4 +14,13 @@ projectNumberFormat: string, nextProjectNumber: number, offerNumberFormat: strin
 /**
  * Platzhalter {Nummer} und {Datum} beziehen sich auf das Angebot.
  */
-confirmationIntroText: string, paymentMethods: Array<PaymentMethod>, zugferd: boolean, design: InvoiceDesign, };
+confirmationIntroText: string, paymentMethods: Array<PaymentMethod>, zugferd: boolean, design: InvoiceDesign, 
+/**
+ * Status, auf den eine Firma nach ihrer ersten gestellten Rechnung rückt (`None` = aus).
+ * Ändert sich nur über `StatusService::set_after_first_invoice`.
+ */
+statusAfterFirstInvoiceCompany?: string | null, 
+/**
+ * Wie `status_after_first_invoice_company`, für Kontakte.
+ */
+statusAfterFirstInvoicePerson?: string | null, };

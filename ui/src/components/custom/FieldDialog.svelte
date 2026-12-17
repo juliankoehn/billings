@@ -38,7 +38,7 @@
   let required = $state(false)
   let showOnDocuments = $state(false)
   let linkModel = $state<CustomModel | null>(null)
-  let appliesTo = $state<AppliesTo>("both")
+  let appliesTo = $state<AppliesTo>("company")
   let options = $state<OptionDraft[]>([])
   let issues = $state<Record<string, string>>({})
   let general = $state<string | null>(null)
@@ -93,7 +93,7 @@
     required = field?.required ?? false
     showOnDocuments = field?.showOnDocuments ?? false
     linkModel = field?.linkModel ?? null
-    appliesTo = field?.appliesTo ?? "both"
+    appliesTo = field?.appliesTo ?? "company"
     options = (field?.options ?? []).map((o) => ({ ...o, uid: nextUid++ }))
   }
 

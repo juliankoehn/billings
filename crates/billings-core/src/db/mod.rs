@@ -3,6 +3,7 @@ use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 
 mod migrate_011;
+mod migrate_012;
 
 /// Ein Migrationsschritt: SQL, danach optional ein Rust-Schritt in derselben Transaktion.
 pub struct Migration {
@@ -28,6 +29,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: include_str!("sql/011_companies_contacts.sql"),
         step: Some(migrate_011::run),
+    },
+    Migration {
+        sql: include_str!("sql/012_crm.sql"),
+        step: Some(migrate_012::run),
     },
 ];
 

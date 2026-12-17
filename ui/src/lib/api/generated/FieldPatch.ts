@@ -4,6 +4,6 @@ import type { FieldOption } from "./FieldOption";
 
 export type FieldPatch = { label: string, key: string, required: boolean, options: Array<FieldOption>, showOnDocuments: boolean, 
 /**
- * Nur Modell Kunde; `None` lässt den Wert unverändert.
+ * Veraltet und ohne Wirkung: Die Art eines Felds steht mit seinem Modell fest.
  */
 appliesTo?: AppliesTo | null, };

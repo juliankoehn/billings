@@ -271,6 +271,8 @@ export function createFakeApi(
     recordIds: (model) => {
       const ids = {
         customer: () => [...customers.keys()].filter((k) => !deleted.has(k)),
+        company: () => [...customers.keys()].filter((k) => !deleted.has(k)),
+        person: () => [...customers.keys()].filter((k) => !deleted.has(k)),
         article: () => [...articles.keys()],
         project: () => [...projects.keys()],
         offer: () => [...offers.keys()],
@@ -279,7 +281,7 @@ export function createFakeApi(
       return ids[model]()
     },
     onKeyChange: (model, from, to) => {
-      const prefix = { customer: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung" }[model]
+      const prefix = { customer: "kunde", company: "kunde", person: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung" }[model]
       for (const k of ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const)
         settings[k] = settings[k].replaceAll(`{${prefix}.${from}}`, `{${prefix}.${to}}`)
     },
@@ -322,7 +324,10 @@ export function createFakeApi(
     validateCustomer(input)
     const { custom, ...fields } = input
     if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
-    const c: Customer = { ...fields, companyId: fields.companyId ?? null, id: id(), createdAt: today, updatedAt: today }
+    const c: Customer = {
+      ...fields, companyId: fields.companyId ?? null, statusId: fields.statusId ?? null, tagIds: [],
+      id: id(), createdAt: today, updatedAt: today,
+    }
     customStore.write("customer", c.id, custom, true)
     customers.set(c.id, c)
     return c
@@ -719,7 +724,7 @@ export function createFakeApi(
       const { custom, ...fields } = input
       if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
       customStore.write("customer", customerId, custom, true)
-      const c = { ...current, ...fields, updatedAt: today }
+      const c = { ...current, ...fields, statusId: fields.statusId ?? current.statusId, updatedAt: today }
       customers.set(customerId, c)
       return structuredClone(c)
     },

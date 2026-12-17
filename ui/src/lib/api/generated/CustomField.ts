@@ -7,6 +7,6 @@ import type { FieldType } from "./FieldType";
 
 export type CustomField = { id: string, model: CustomModel, column: string, key: string, label: string, fieldType: FieldType, required: boolean, options: Array<FieldOption>, linkModel: CustomModel | null, showOnDocuments: boolean, position: number, status: FieldStatus, createdAt: string, updatedAt: string, 
 /**
- * Firma, Person oder beide (nur Modell Kunde); fehlt in älteren Revisionen.
+ * Art bei Firmen- und Kontaktfeldern (gleich dem Modell), sonst `None`.
  */
-appliesTo: AppliesTo, };
+appliesTo: AppliesTo | null, };

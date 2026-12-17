@@ -11,4 +11,12 @@ companyId: string | null, firstName: string, lastName: string,
 /**
  * Rolle der Person, z. B. „Buchhaltung“.
  */
-position: string, phone: string, mobile: string, };
+position: string, phone: string, mobile: string, 
+/**
+ * CRM-Status (je Modell Firma/Kontakt); nach Migration 012 immer gesetzt.
+ */
+statusId: string | null, 
+/**
+ * Tags, nach Beschriftung sortiert.
+ */
+tagIds: Array<string>, };

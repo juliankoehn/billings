@@ -2,6 +2,7 @@ pub mod article;
 pub mod confirmation;
 pub mod contact;
 pub mod contact_account;
+pub mod crm;
 pub mod custom_fields;
 pub mod custom_lifecycle;
 pub mod customer;
@@ -148,5 +149,13 @@ impl Core {
 impl Core {
     pub fn custom_fields(&self) -> custom_fields::CustomFieldService<'_> {
         custom_fields::CustomFieldService { core: self }
+    }
+
+    pub fn statuses(&self) -> crm::StatusService<'_> {
+        crm::StatusService { core: self }
+    }
+
+    pub fn tags(&self) -> crm::TagService<'_> {
+        crm::TagService { core: self }
     }
 }

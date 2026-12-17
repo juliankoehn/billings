@@ -1,7 +1,9 @@
 use super::Core;
-use super::custom_fields::{atomic, write_values};
+use super::crm::{record_changes, record_custom_changes, settle_status};
+use super::custom_fields::{atomic, read_values, write_values};
 use super::settings::{load_settings, save_settings};
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::crm::ChangeSource;
 use crate::model::custom::CustomModel;
 use crate::model::customer::{
     Customer, CustomerFilter, CustomerInput, CustomerKind, full_name, split_name,
@@ -18,7 +20,7 @@ pub struct CustomerService<'a> {
 
 const COLUMNS: &str = "id, customer_number, company_name, contact_name, street, postal_code, city, country, \
     email, vat_id, leitweg_id, note, tax_mode, payment_days, created_at, updated_at, payment_methods, e_invoice_format, \
-    kind, company_id, first_name, last_name, position, phone, mobile";
+    kind, company_id, first_name, last_name, position, phone, mobile, status_id";
 
 fn tax_mode_str(m: TaxMode) -> &'static str {
     match m {
@@ -76,15 +78,31 @@ fn from_row(r: &Row) -> rusqlite::Result<Customer> {
         position: r.get(22)?,
         phone: r.get(23)?,
         mobile: r.get(24)?,
+        status_id: r
+            .get::<_, Option<String>>(25)?
+            .map(|s| parse_uuid(&s))
+            .transpose()?,
+        tag_ids: Vec::new(),
     })
 }
 
 pub(crate) fn load_customer(conn: &Connection, id: Uuid) -> Result<Customer> {
-    Ok(conn.query_row(
+    let mut c = conn.query_row(
         &format!("SELECT {COLUMNS} FROM customers WHERE id = ?1"),
         [id.to_string()],
         from_row,
-    )?)
+    )?;
+    c.tag_ids = super::crm::tag_ids(conn, Some(id))?
+        .remove(&id)
+        .unwrap_or_default();
+    Ok(c)
+}
+
+/// Eigene Werte eines Kontakts (gemeinsame Sicht Firma/Kontakt), für das Protokoll.
+fn custom_of(conn: &Connection, id: Uuid) -> Result<crate::model::custom::CustomValues> {
+    Ok(read_values(conn, CustomModel::Customer, Some(id))?
+        .remove(&id)
+        .unwrap_or_default())
 }
 
 /// Empfänger eines Dokuments, wie er gedruckt und eingefroren wird. Ist er eine Firma mit
@@ -327,26 +345,29 @@ pub(crate) fn apply_contact_fields(
     let current = load_customer(conn, id)?;
     let i = super::contact::apply_fields(CustomerInput::from(&current), f);
     let t = |s: &str| s.trim().to_string();
-    conn.execute(
-        "UPDATE customers SET company_name=?2, contact_name=?3, first_name=?4, last_name=?5,
+    atomic(conn, || {
+        conn.execute(
+            "UPDATE customers SET company_name=?2, contact_name=?3, first_name=?4, last_name=?5,
          street=?6, postal_code=?7, city=?8, country=?9, email=?10, phone=?11, updated_at=?12
          WHERE id=?1",
-        params![
-            id.to_string(),
-            t(&i.company_name),
-            i.contact_name,
-            i.first_name,
-            i.last_name,
-            t(&i.street),
-            t(&i.postal_code),
-            t(&i.city),
-            i.country.trim().to_ascii_uppercase(),
-            t(&i.email),
-            t(&i.phone),
-            ts(now())
-        ],
-    )?;
-    Ok(())
+            params![
+                id.to_string(),
+                t(&i.company_name),
+                i.contact_name,
+                i.first_name,
+                i.last_name,
+                t(&i.street),
+                t(&i.postal_code),
+                t(&i.city),
+                i.country.trim().to_ascii_uppercase(),
+                t(&i.email),
+                t(&i.phone),
+                ts(now())
+            ],
+        )?;
+        let after = load_customer(conn, id)?;
+        record_changes(conn, id, Some(&current), &after, ChangeSource::Addressbook)
+    })
 }
 
 impl CustomerService<'_> {
@@ -366,6 +387,10 @@ impl CustomerService<'_> {
         let mut all: Vec<Customer> = stmt
             .query_map([], from_row)?
             .collect::<rusqlite::Result<_>>()?;
+        let mut tags = super::crm::tag_ids(&conn, None)?;
+        for c in &mut all {
+            c.tag_ids = tags.remove(&c.id).unwrap_or_default();
+        }
         all.retain(|c| {
             filter.kind.is_none_or(|k| c.kind == k)
                 && filter.company_id.is_none_or(|id| c.company_id == Some(id))
@@ -413,9 +438,20 @@ impl CustomerService<'_> {
 
     /// Wie `create`, aber auf einer bereits gehaltenen Verbindung (für atomare Abläufe).
     pub(crate) fn create_on(&self, conn: &Connection, input: CustomerInput) -> Result<Customer> {
+        self.create_with(conn, input, ChangeSource::Manual)
+    }
+
+    /// Wie `create_on`; `source` steht in der Protokollzeile `created`.
+    pub(crate) fn create_with(
+        &self,
+        conn: &Connection,
+        input: CustomerInput,
+        source: ChangeSource,
+    ) -> Result<Customer> {
         let mut input = normalized(input);
         input.validate()?;
         check_company(conn, &input, None)?;
+        let status = settle_status(conn, input.kind, input.status_id, None)?;
         if !input.is_billable() {
             // Neue Personen einer Firma sind keine Empfänger und bekommen keine Kundennummer.
             input.customer_number = String::new();
@@ -427,7 +463,7 @@ impl CustomerService<'_> {
                 input.customer_number = next_customer_number(conn)?;
             }
             conn.execute(
-            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"),
+            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24,?25)"),
             params![
                 id.to_string(),
                 input.customer_number,
@@ -452,13 +488,15 @@ impl CustomerService<'_> {
                 input.last_name,
                 input.position,
                 input.phone,
-                input.mobile
+                input.mobile,
+                status.map(|s| s.to_string())
             ],
             )?;
             if let Some(values) = &input.custom {
                 write_values(conn, CustomModel::Customer, id, values, true)?;
             }
-            Ok(())
+            let created = load_customer(conn, id)?;
+            record_changes(conn, id, None, &created, source)
         })?;
         load_customer(conn, id)
     }
@@ -496,6 +534,8 @@ impl CustomerService<'_> {
         if super::contact::is_linked(&conn, id, self.core.machine_id())? {
             super::contact::ensure_contact_fields_unchanged(&current, &input)?;
         }
+        let status = settle_status(&conn, input.kind, input.status_id, current.status_id)?;
+        let custom_before = custom_of(&conn, id)?;
         atomic(&conn, || {
             if input.is_billable() && input.customer_number.is_empty() {
                 input.customer_number = next_customer_number(&conn)?;
@@ -521,7 +561,7 @@ impl CustomerService<'_> {
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
              city=?7, country=?8, email=?9, vat_id=?10, leitweg_id=?11, note=?12, tax_mode=?13, payment_days=?14,
              updated_at=?15, payment_methods=?16, e_invoice_format=?17, kind=?18, company_id=?19,
-             first_name=?20, last_name=?21, position=?22, phone=?23, mobile=?24 WHERE id=?1",
+             first_name=?20, last_name=?21, position=?22, phone=?23, mobile=?24, status_id=?25 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_number,
@@ -546,13 +586,22 @@ impl CustomerService<'_> {
                 input.last_name,
                 input.position,
                 input.phone,
-                input.mobile
+                input.mobile,
+                status.map(|s| s.to_string())
             ],
             )?;
             if let Some(values) = &input.custom {
                 write_values(&conn, CustomModel::Customer, id, values, true)?;
             }
-            Ok(())
+            let after = load_customer(&conn, id)?;
+            record_changes(&conn, id, Some(&current), &after, ChangeSource::Manual)?;
+            record_custom_changes(
+                &conn,
+                id,
+                &custom_before,
+                &custom_of(&conn, id)?,
+                ChangeSource::Manual,
+            )
         })?;
         load_customer(&conn, id)
     }
@@ -584,10 +633,20 @@ impl CustomerService<'_> {
                 } else {
                     number
                 };
+                let person_id = parse_uuid(&person)?;
+                let before = load_customer(&conn, person_id)?;
                 conn.execute(
                     "UPDATE customers SET company_id = NULL, customer_number = ?2, updated_at = ?3
                      WHERE id = ?1",
                     params![person, number, t],
+                )?;
+                let after = load_customer(&conn, person_id)?;
+                record_changes(
+                    &conn,
+                    person_id,
+                    Some(&before),
+                    &after,
+                    ChangeSource::System,
                 )?;
             }
             conn.execute(

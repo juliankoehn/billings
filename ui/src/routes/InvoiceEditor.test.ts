@@ -260,8 +260,9 @@ test("placeholder_menu_offers_attention_group", async () => {
     expect.stringContaining("{ansprechpartner.telefon}"),
     expect.stringContaining("{ansprechpartner.position}"),
     expect.stringContaining("{ansprechpartner.durchwahl}"),
-    expect.stringContaining("{ansprechpartner.branche}"),
   ]))
+  // Felder ohne Angabe sind Firmenfelder (kein „für beide“ mehr).
+  expect(items.join()).not.toContain("{ansprechpartner.branche}")
   expect(items.join()).not.toContain("{ansprechpartner.handelsregister}")
   await user.click(within(group).getByRole("menuitem", { name: /ansprechpartner\.name/ }))
   await vi.waitFor(() => expect(screen.getByRole("textbox", { name: "Einleitungstext" })).toHaveValue("Hallo{ansprechpartner.name}"))

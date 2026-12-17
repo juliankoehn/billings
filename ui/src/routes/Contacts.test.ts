@@ -142,7 +142,7 @@ test("deleting a contact asks first and returns to the list", async () => {
 
 test("custom columns respect the kind a field applies to", async () => {
   const { api, erika } = await seeded()
-  const both = await api.customFieldCreate("customer", { label: "Region", key: null, fieldType: "text", required: false, options: [], linkModel: null, showOnDocuments: false, appliesTo: "both" })
+  const both = await api.customFieldCreate("customer", { label: "Region", key: null, fieldType: "text", required: false, options: [], linkModel: null, showOnDocuments: false, appliesTo: "person" })
   const firmOnly = await api.customFieldCreate("customer", { label: "Branche", key: null, fieldType: "text", required: false, options: [], linkModel: null, showOnDocuments: false, appliesTo: "company" })
   await api.customersUpdate(erika.id, { ...erika, custom: { [both.id]: { type: "text", value: "Nord" } } })
   await api.listViewSave("contacts", { columns: [both.id, firmOnly.id], sort: null })

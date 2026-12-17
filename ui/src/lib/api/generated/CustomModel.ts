@@ -2,5 +2,10 @@
 
 /**
  * Modelle, die eigene Felder tragen können.
+ *
+ * Firma (`Company`) und Kontakt (`Person`) sind getrennte Modelle, liegen aber beide in
+ * `customers`/`customers_x`; in `custom_fields` stehen sie als Modell `customer` mit festem
+ * `applies_to`. `Customer` ist die gemeinsame Sicht auf beide (intern und für ältere Aufrufer):
+ * Felder beider Arten, Werte je nach Art des Datensatzes.
  */
-export type CustomModel = "customer" | "article" | "project" | "offer" | "invoice";
+export type CustomModel = "customer" | "company" | "person" | "article" | "project" | "offer" | "invoice";

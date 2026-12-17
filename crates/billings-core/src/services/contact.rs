@@ -528,7 +528,7 @@ impl ContactService<'_> {
                     }
                     // Adresse der Karte (auch keine) geht an die Firma; E-Mail und Telefon bleiben bei der
                     // Person. Die Anschrift wird erst Pflicht, wenn ein Dokument das Haus verlässt.
-                    let company = self.core.customers().create_on(
+                    let company = self.core.customers().create_with(
                         &tx,
                         CustomerInput {
                             kind: CustomerKind::Company,
@@ -539,6 +539,7 @@ impl ContactService<'_> {
                             country: fields.country.clone(),
                             ..billing.clone()
                         },
+                        crate::model::crm::ChangeSource::Addressbook,
                     )?;
                     Some(company.id)
                 }
@@ -555,10 +556,11 @@ impl ContactService<'_> {
                 ..base
             }
         };
-        let customer = self
-            .core
-            .customers()
-            .create_on(&tx, apply_fields(input, &fields))?;
+        let customer = self.core.customers().create_with(
+            &tx,
+            apply_fields(input, &fields),
+            crate::model::crm::ChangeSource::Addressbook,
+        )?;
         self.store_link(&tx, customer.id, source.id(), external_id, &choice, &fields)?;
         tx.commit()?;
         load_customer(&conn, customer.id)

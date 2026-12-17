@@ -22,6 +22,11 @@ export async function linkTargets(api: BillingsApi, model: CustomModel): Promise
   switch (model) {
     case "customer":
       return (await api.customersList()).map((c) => ({ value: c.id, label: c.companyName || c.contactName }))
+    case "company":
+    case "person":
+      return (await api.customersList())
+        .filter((c) => c.kind === model)
+        .map((c) => ({ value: c.id, label: c.companyName || c.contactName }))
     case "article":
       return (await api.articlesList()).map((a) => ({ value: a.id, label: a.title }))
     case "project":

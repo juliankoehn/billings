@@ -545,7 +545,8 @@ fn company_only_field_is_ignored_for_persons() {
                 },
             )
             .unwrap();
-    assert_eq!(field.applies_to, AppliesTo::Company);
+    assert_eq!(field.applies_to, Some(AppliesTo::Company));
+    assert_eq!(field.model, CustomModel::Company);
 
     // Person: kein Pflichtfehler.
     let mut p = person("Paula", "Privat", None, "");
@@ -607,7 +608,7 @@ fn company_only_field_is_ignored_for_persons() {
 }
 
 #[test]
-fn applies_to_is_always_both_outside_customers() {
+fn applies_to_is_none_outside_customers() {
     let s = setup();
     let field =
         s.t.core
@@ -626,7 +627,7 @@ fn applies_to_is_always_both_outside_customers() {
                 },
             )
             .unwrap();
-    assert_eq!(field.applies_to, AppliesTo::Both);
+    assert_eq!(field.applies_to, None);
 }
 
 #[test]
@@ -868,7 +869,8 @@ fn customer_field(
                 options: Vec::new(),
                 link_model: None,
                 show_on_documents: false,
-                applies_to: Some(AppliesTo::Both),
+                // Kontaktfeld: hat `{kunde.x}` und `{ansprechpartner.x}`.
+                applies_to: Some(AppliesTo::Person),
             },
         )
         .unwrap()

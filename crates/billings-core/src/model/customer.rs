@@ -118,6 +118,12 @@ pub struct Customer {
     pub phone: String,
     #[serde(default)]
     pub mobile: String,
+    /// CRM-Status (je Modell Firma/Kontakt); nach Migration 012 immer gesetzt.
+    #[serde(default)]
+    pub status_id: Option<Uuid>,
+    /// Tags, nach Beschriftung sortiert.
+    #[serde(default)]
+    pub tag_ids: Vec<Uuid>,
 }
 
 impl Customer {
@@ -194,6 +200,9 @@ pub struct CustomerInput {
     /// `None`: eigene Werte unverändert lassen; `Some`: vollständiger Ersatz.
     #[ts(optional = nullable)]
     pub custom: Option<CustomValues>,
+    /// CRM-Status; `None` = unverändert, beim Anlegen der erste nicht archivierte Status.
+    #[ts(optional = nullable)]
+    pub status_id: Option<Uuid>,
 }
 
 impl From<&Customer> for CustomerInput {
@@ -222,6 +231,7 @@ impl From<&Customer> for CustomerInput {
             phone: c.phone.clone(),
             mobile: c.mobile.clone(),
             custom: None,
+            status_id: c.status_id,
         }
     }
 }

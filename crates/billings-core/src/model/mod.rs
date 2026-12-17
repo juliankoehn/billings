@@ -1,4 +1,5 @@
 pub mod article;
+pub mod crm;
 pub mod custom;
 pub mod customer;
 pub mod design;

@@ -40,6 +40,15 @@ pub(super) fn corrupt(msg: impl Into<String>) -> rusqlite::Error {
 fn row_to_field(r: &rusqlite::Row) -> rusqlite::Result<CustomField> {
     let model: String = r.get(1)?;
     let model = CustomModel::from_db(&model).ok_or_else(|| corrupt("unbekanntes Modell"))?;
+    // Firmen- und Kontaktfelder stehen als `customer` mit fester Art in der Tabelle.
+    let (model, applies_to) = if model.is_customer() {
+        match AppliesTo::from_db(&r.get::<_, String>(15)?) {
+            Some(AppliesTo::Person) => (CustomModel::Person, Some(AppliesTo::Person)),
+            _ => (CustomModel::Company, Some(AppliesTo::Company)),
+        }
+    } else {
+        (model, None)
+    };
     let field_type = FieldType::from_db(&r.get::<_, String>(5)?);
     let options: String = r.get(7)?;
     let options: Vec<FieldOption> =
@@ -79,11 +88,7 @@ fn row_to_field(r: &rusqlite::Row) -> rusqlite::Result<CustomField> {
         status,
         created_at: parse_ts(&r.get::<_, String>(13)?)?,
         updated_at: parse_ts(&r.get::<_, String>(14)?)?,
-        applies_to: if model == CustomModel::Customer {
-            AppliesTo::from_db(&r.get::<_, String>(15)?)
-        } else {
-            AppliesTo::Both
-        },
+        applies_to,
     })
 }
 
@@ -117,18 +122,18 @@ fn customer_kinds(
 /// Ob das Feld für den Datensatz gilt: Kundenfelder je nach Art (Firma/Person), alle übrigen
 /// immer. Ein unbekannter Datensatz gilt als passend.
 fn field_applies(field: &CustomField, kind: Option<CustomerKind>) -> bool {
-    kind.is_none_or(|k| field.applies_to.applies(k))
+    kind.is_none_or(|k| field.applies_to.is_none_or(|a| a.applies(k)))
 }
 
 /// Art des Datensatzes, falls er ein Kontakt ist.
 fn record_kind(conn: &Connection, model: CustomModel, id: Uuid) -> Result<Option<CustomerKind>> {
-    if model != CustomModel::Customer {
+    if !model.is_customer() {
         return Ok(None);
     }
     Ok(customer_kinds(conn, Some(id))?.remove(&id))
 }
 
-pub(super) fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet<String>> {
+pub(crate) fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet<String>> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
     let names = stmt
         .query_map([], |r| r.get::<_, String>(1))?
@@ -173,12 +178,25 @@ pub(crate) fn verify_schema(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// SQL-Bedingung und Werte für die Felder eines Modells in `custom_fields` (Firma und Kontakt
+/// über die feste Art); die Platzhalter beginnen bei `?{first}`.
+fn model_clause(model: CustomModel, first: usize) -> (String, Vec<String>) {
+    let mut sql = format!("model = ?{first}");
+    let mut args = vec![model.storage().as_db().to_string()];
+    if let Some(a) = model.fixed_applies_to() {
+        sql.push_str(&format!(" AND applies_to = ?{}", first + 1));
+        args.push(a.as_db().to_string());
+    }
+    (sql, args)
+}
+
 pub(crate) fn load_fields(conn: &Connection, model: CustomModel) -> Result<Vec<CustomField>> {
+    let (cond, args) = model_clause(model, 1);
     let mut stmt = conn.prepare(&format!(
-        "SELECT {FIELD_COLUMNS} FROM custom_fields WHERE model = ?1 ORDER BY position, created_at"
+        "SELECT {FIELD_COLUMNS} FROM custom_fields WHERE {cond} ORDER BY position, created_at"
     ))?;
     let mut fields = stmt
-        .query_map([model.as_db()], row_to_field)?
+        .query_map(params_from_iter(args), row_to_field)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let columns = existing_columns(conn, model.ext_table())?;
     for f in &mut fields {
@@ -189,7 +207,7 @@ pub(crate) fn load_fields(conn: &Connection, model: CustomModel) -> Result<Vec<C
     Ok(fields)
 }
 
-pub(super) fn load_field(conn: &Connection, id: Uuid) -> Result<CustomField> {
+pub(crate) fn load_field(conn: &Connection, id: Uuid) -> Result<CustomField> {
     let f = conn
         .query_row(
             &format!("SELECT {FIELD_COLUMNS} FROM custom_fields WHERE id = ?1"),
@@ -250,13 +268,17 @@ fn key_taken(
     key: &str,
     except: Option<Uuid>,
 ) -> Result<bool> {
-    let n: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM custom_fields WHERE model = ?1 AND key = ?2 AND id <> ?3",
-        params![
-            model.as_db(),
-            key,
-            except.map(|i| i.to_string()).unwrap_or_default()
+    let (cond, mut args) = model_clause(model, 3);
+    args.splice(
+        0..0,
+        [
+            key.to_string(),
+            except.map(|i| i.to_string()).unwrap_or_default(),
         ],
+    );
+    let n: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM custom_fields WHERE key = ?1 AND id <> ?2 AND {cond}"),
+        params_from_iter(args),
         |r| r.get(0),
     )?;
     Ok(n > 0)
@@ -358,17 +380,12 @@ pub(super) fn update_field_in(
             ),
         ));
     }
-    let applies_to = match patch.applies_to {
-        Some(a) if before.model == CustomModel::Customer => a,
-        _ => before.applies_to,
-    };
     let kind = if label != before.label || key != before.key {
         Some(RevisionKind::FieldRenamed)
     } else if options != before.options {
         Some(RevisionKind::OptionsChanged)
     } else if patch.required != before.required
         || patch.show_on_documents != before.show_on_documents
-        || applies_to != before.applies_to
     {
         Some(RevisionKind::FieldChanged)
     } else {
@@ -380,7 +397,7 @@ pub(super) fn update_field_in(
     guard_option_removal(tx, &before, &options)?;
     tx.execute(
         "UPDATE custom_fields SET label = ?2, key = ?3, required = ?4, options = ?5, \
-         show_on_documents = ?6, updated_at = ?7, applies_to = ?8 WHERE id = ?1",
+         show_on_documents = ?6, updated_at = ?7 WHERE id = ?1",
         params![
             id.to_string(),
             label,
@@ -388,8 +405,7 @@ pub(super) fn update_field_in(
             patch.required,
             serde_json::to_string(&options)?,
             patch.show_on_documents,
-            ts(now()),
-            applies_to.as_db()
+            ts(now())
         ],
     )?;
     if key != before.key {
@@ -495,7 +511,16 @@ impl CustomFieldService<'_> {
         load_fields(&self.core.conn(), model)
     }
 
+    /// Legt ein Feld an. Die gemeinsame Sicht `Customer` legt je nach `input.applies_to` ein
+    /// Kontakt- oder (ohne Angabe) ein Firmenfeld an.
     pub fn create_field(&self, model: CustomModel, input: FieldInput) -> Result<CustomField> {
+        let model = match model {
+            CustomModel::Customer if input.applies_to == Some(AppliesTo::Person) => {
+                CustomModel::Person
+            }
+            CustomModel::Customer => CustomModel::Company,
+            m => m,
+        };
         let label = input.label.trim().to_string();
         if label.is_empty() {
             return Err(CoreError::invalid("label", "Beschriftung fehlt"));
@@ -522,10 +547,8 @@ impl CustomFieldService<'_> {
             Vec::new()
         };
         validate_select_options(input.field_type, &options)?;
-        let applies_to = match input.applies_to {
-            Some(a) if model == CustomModel::Customer => a,
-            _ => AppliesTo::Both,
-        };
+        // Spalte `applies_to` ist NOT NULL; außerhalb von Firma/Kontakt ohne Bedeutung.
+        let applies_to = model.fixed_applies_to().map_or("both", AppliesTo::as_db);
         let link_model = if input.field_type == FieldType::Link {
             Some(
                 input
@@ -538,9 +561,10 @@ impl CustomFieldService<'_> {
 
         let conn = self.core.conn();
         let tx = conn.unchecked_transaction()?;
+        let (cond, args) = model_clause(model, 1);
         let count: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM custom_fields WHERE model = ?1",
-            [model.as_db()],
+            &format!("SELECT COUNT(*) FROM custom_fields WHERE {cond}"),
+            params_from_iter(&args),
             |r| r.get(0),
         )?;
         if count as usize >= MAX_FIELDS_PER_MODEL {
@@ -555,8 +579,8 @@ impl CustomFieldService<'_> {
         let id = Uuid::now_v7();
         let column = format!("f_{}", id.simple());
         let position: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(position), 0) + 1 FROM custom_fields WHERE model = ?1",
-            [model.as_db()],
+            &format!("SELECT COALESCE(MAX(position), 0) + 1 FROM custom_fields WHERE {cond}"),
+            params_from_iter(&args),
             |r| r.get(0),
         )?;
         // Spaltenname und -typ stammen aus fester Erzeugung, nie aus Nutzereingaben.
@@ -573,7 +597,7 @@ impl CustomFieldService<'_> {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)",
             params![
                 id.to_string(),
-                model.as_db(),
+                model.storage().as_db(),
                 column,
                 key,
                 label,
@@ -584,7 +608,7 @@ impl CustomFieldService<'_> {
                 input.show_on_documents,
                 position,
                 t,
-                applies_to.as_db()
+                applies_to
             ],
         )?;
         let field = load_field(&tx, id)?;
@@ -690,6 +714,8 @@ pub(super) fn is_url(s: &str) -> bool {
 
 fn link_target_exists(conn: &Connection, model: CustomModel, id: Uuid) -> Result<bool> {
     let live = match model {
+        CustomModel::Company => " AND deleted_at IS NULL AND kind = 'company'",
+        CustomModel::Person => " AND deleted_at IS NULL AND kind = 'person'",
         CustomModel::Customer | CustomModel::Article => " AND deleted_at IS NULL",
         _ => "",
     };
@@ -1053,9 +1079,7 @@ pub(crate) fn read_values(
             .collect::<rusqlite::Result<Vec<_>>>()?,
     };
     // Kontakte: nur Werte der Felder, die zur Art (Firma/Person) passen.
-    let kinds = if model == CustomModel::Customer
-        && fields.iter().any(|f| f.applies_to != AppliesTo::Both)
-    {
+    let kinds = if model.is_customer() && fields.iter().any(|f| f.applies_to.is_some()) {
         Some(customer_kinds(conn, only)?)
     } else {
         None
@@ -1079,7 +1103,7 @@ pub(crate) fn read_values(
 
 fn link_display(conn: &Connection, model: CustomModel, id: Uuid) -> Option<String> {
     let sql = match model {
-        CustomModel::Customer => {
+        CustomModel::Customer | CustomModel::Company | CustomModel::Person => {
             "SELECT COALESCE(NULLIF(company_name, ''), contact_name) FROM customers \
              WHERE id = ?1 AND deleted_at IS NULL"
         }
@@ -1269,16 +1293,19 @@ impl CustomFieldService<'_> {
             clauses.push(sql);
             args.extend(a);
             // Felder nur für Firmen oder Personen treffen nur Kontakte dieser Art.
-            match field.applies_to {
-                AppliesTo::Both => {}
-                a => {
-                    clauses.push("m.kind = ?".into());
-                    args.push(Value::Text(a.as_db().into()));
-                }
+            if let Some(a) = field.applies_to {
+                clauses.push("m.kind = ?".into());
+                args.push(Value::Text(a.as_db().into()));
             }
         }
+        // Firma und Kontakt: nur Datensätze dieser Art.
+        if let Some(a) = model.fixed_applies_to() {
+            clauses.push("m.kind = ?".into());
+            args.push(Value::Text(a.as_db().into()));
+        }
         let live = match model {
-            CustomModel::Customer | CustomModel::Article => "m.deleted_at IS NULL",
+            CustomModel::Article => "m.deleted_at IS NULL",
+            m if m.is_customer() => "m.deleted_at IS NULL",
             _ => "1",
         };
         let mut sql = format!(

@@ -100,6 +100,19 @@ pub fn resolve(text: &str, values: &PlaceholderValues) -> std::result::Result<St
     Ok(lines.join("\n"))
 }
 
+/// Trägt einen Platzhalter ein. Firma und Kontakt dürfen denselben Schlüssel haben (je eigenes
+/// Feld); ein Datensatz hat nur Werte im Feld seiner Art, also gewinnt ein vorhandener Wert.
+fn put(map: &mut BTreeMap<String, Option<String>>, key: String, text: Option<String>) {
+    match text {
+        Some(t) => {
+            map.insert(key, Some(t));
+        }
+        None => {
+            map.entry(key).or_insert(None);
+        }
+    }
+}
+
 /// Werte aktiver Felder der genannten Modelle. Ohne Datensatz (`None`) sind alle Felder
 /// des Modells leer, zum Beispiel wenn kein Projekt gewählt ist.
 pub fn placeholder_values(
@@ -123,7 +136,11 @@ pub fn placeholder_values(
                 .get(&f.id.to_string())
                 .map(|v| format_value(conn, &f, v, currency))
                 .filter(|s| !s.trim().is_empty());
-            map.insert(format!("{}.{}", model.placeholder_prefix(), f.key), text);
+            put(
+                &mut map,
+                format!("{}.{}", model.placeholder_prefix(), f.key),
+                text,
+            );
         }
     }
     Ok(PlaceholderValues(map))
@@ -153,7 +170,7 @@ pub fn attention_values(
             .get(&f.id.to_string())
             .map(|v| format_value(conn, &f, v, currency))
             .filter(|s| !s.trim().is_empty());
-        map.insert(format!("{ATTENTION_PREFIX}.{}", f.key), text);
+        put(&mut map, format!("{ATTENTION_PREFIX}.{}", f.key), text);
     }
     let person = match attention {
         Some(id) => Some(crate::services::customer::load_customer(conn, id)?),

@@ -16,7 +16,7 @@ export const recordHref = (c: Pick<Customer, "id" | "kind">) => (c.kind === "per
 
 /** Eigene Felder, die zur Art passen. */
 export const fieldsFor = (fields: CustomField[], kind: CustomerKind) =>
-  fields.filter((f) => f.model !== "customer" || f.appliesTo === "both" || f.appliesTo === kind)
+  fields.filter((f) => f.appliesTo == null || f.appliesTo === kind)
 
 /** Anzeigename: Person „Vorname Nachname“, Firma ihr Name. */
 export const nameOf = (c: Pick<Customer, "kind" | "companyName" | "contactName" | "firstName" | "lastName">) =>

@@ -15,7 +15,6 @@ export const MODELS: { value: CustomModel; label: string }[] = [
 export const APPLIES_TO: { value: AppliesTo; label: string }[] = [
   { value: "company", label: "Firmen" },
   { value: "person", label: "Kontakte" },
-  { value: "both", label: "Firmen und Kontakte" },
 ]
 
 export const modelLabel = (m: CustomModel) => MODELS.find((x) => x.value === m)?.label ?? m

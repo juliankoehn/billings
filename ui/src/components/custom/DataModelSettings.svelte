@@ -22,12 +22,15 @@
   import { MODELS, TYPE_LABEL } from "./labels"
   import RevisionList from "./RevisionList.svelte"
 
+  const PEOPLE_FIELDS = [
+    "Art", "Kundennummer", "Firma", "Vorname", "Nachname", "Position", "Straße und Hausnummer", "PLZ", "Ort", "Land",
+    "E-Mail", "Telefon", "Mobil",
+    "USt-IdNr.", "Leitweg-ID", "Notiz", "Steuerfall", "Zahlungsziel", "Zahlungsarten", "E-Rechnungsformat",
+  ]
   const SYSTEM_FIELDS: Record<CustomModel, string[]> = {
-    customer: [
-      "Art", "Kundennummer", "Firma", "Vorname", "Nachname", "Position", "Straße und Hausnummer", "PLZ", "Ort", "Land",
-      "E-Mail", "Telefon", "Mobil",
-      "USt-IdNr.", "Leitweg-ID", "Notiz", "Steuerfall", "Zahlungsziel", "Zahlungsarten", "E-Rechnungsformat",
-    ],
+    customer: PEOPLE_FIELDS,
+    company: PEOPLE_FIELDS,
+    person: PEOPLE_FIELDS,
     article: ["Bezeichnung", "Beschreibung", "Einheit", "Einzelpreis", "Steuersatz"],
     project: [
       "Empfänger", "Name", "Projektnummer", "Status", "Notizen", "Budget", "Budget in Stunden", "Abrechnungstakt",
@@ -240,7 +243,7 @@
                       <span class="main">
                         <span class="label">{f.label}</span>
                         <span class="meta">
-                          {TYPE_LABEL[f.fieldType]} · <code>{f.key}</code>{f.required ? " · Pflicht" : ""}{f.showOnDocuments ? " · auf Dokumenten" : ""}{f.model === "customer" && f.appliesTo !== "both" ? (f.appliesTo === "company" ? " · nur Firmen" : " · nur Kontakte") : ""}
+                          {TYPE_LABEL[f.fieldType]} · <code>{f.key}</code>{f.required ? " · Pflicht" : ""}{f.showOnDocuments ? " · auf Dokumenten" : ""}{f.appliesTo ? (f.appliesTo === "company" ? " · nur Firmen" : " · nur Kontakte") : ""}
                         </span>
                         {#if f.status === "damaged" || f.status === "unsupported"}
                           <span class="note"><span class="badge">{STATUS_NOTE[f.status].badge}</span> {STATUS_NOTE[f.status].text}</span>

@@ -118,7 +118,8 @@ fn migrated() -> (tempfile::TempDir, Connection) {
     )
     .unwrap();
 
-    billings_core::db::migrate(&mut conn).unwrap();
+    // Nur bis 011: Migration 012 trennt die „beide“-Felder (eigener Test).
+    billings_core::db::migrate_to(&mut conn, 11).unwrap();
     (dir, conn)
 }
 
@@ -353,12 +354,12 @@ fn split_name_cases() {
 }
 
 #[test]
-fn fresh_database_reaches_version_11() {
+fn fresh_database_reaches_latest_version() {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::open(dir.path()).unwrap();
     let conn = Connection::open(core.db_path()).unwrap();
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 11);
+    assert_eq!(v, 12);
 }

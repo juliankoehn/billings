@@ -10,6 +10,7 @@ export type FieldInput = { label: string,
  */
 key: string | null, fieldType: FieldType, required: boolean, options: Array<FieldOption>, linkModel: CustomModel | null, showOnDocuments: boolean, 
 /**
- * Nur Modell Kunde; `None` = beide Arten.
+ * Nur für die gemeinsame Sicht `Customer` (ältere Aufrufer): wählt Firma oder Kontakt;
+ * `None` = Firma. Bei `Company`/`Person` ohne Bedeutung.
  */
 appliesTo?: AppliesTo | null, };

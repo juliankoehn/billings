@@ -59,7 +59,10 @@ enum DocText {
 /// Ob Platzhalter eines Modells in Texten dieser Dokumentart vorkommen dürfen.
 fn applies(model: CustomModel, doc: DocText) -> bool {
     match model {
-        CustomModel::Customer | CustomModel::Project => true,
+        CustomModel::Customer
+        | CustomModel::Company
+        | CustomModel::Person
+        | CustomModel::Project => true,
         CustomModel::Invoice => doc == DocText::Invoice,
         CustomModel::Offer => matches!(doc, DocText::Offer | DocText::Confirmation),
         CustomModel::Article => false,
@@ -521,7 +524,7 @@ pub(super) fn undo_blockers(
         let reason = if !undoable_kind(rev.kind) {
             Some(NOT_UNDOABLE)
         } else if rev.kind == RevisionKind::FieldReordered {
-            if models_seen.contains(&rev.model) {
+            if models_seen.contains(&rev.model.storage()) {
                 Some(NOT_LATEST)
             } else {
                 let fields = fields_of(conn, &mut current, rev.model)?;
@@ -532,7 +535,8 @@ pub(super) fn undo_blockers(
                     .and_then(|v| serde_json::from_value(v).ok());
                 (after.as_ref() != Some(&now)).then_some(ORDER_CHANGED_SINCE)
             }
-        } else if touched_fields.contains(&rev.field_id) || reordered.contains(&rev.model) {
+        } else if touched_fields.contains(&rev.field_id) || reordered.contains(&rev.model.storage())
+        {
             Some(NOT_LATEST)
         } else {
             let fields = fields_of(conn, &mut current, rev.model)?;
@@ -547,9 +551,10 @@ pub(super) fn undo_blockers(
             (!same).then_some(FIELD_CHANGED_SINCE)
         };
         out.push(reason);
-        models_seen.insert(rev.model);
+        // Firma, Kontakt und ihre gemeinsame Sicht teilen sich Felder: zusammen betrachtet.
+        models_seen.insert(rev.model.storage());
         if rev.kind == RevisionKind::FieldReordered {
-            reordered.insert(rev.model);
+            reordered.insert(rev.model.storage());
         } else {
             touched_fields.insert(rev.field_id);
         }
@@ -836,7 +841,7 @@ impl CustomFieldService<'_> {
                         required: before.required,
                         options: before.options,
                         show_on_documents: before.show_on_documents,
-                        applies_to: Some(before.applies_to),
+                        applies_to: None,
                     },
                 )?;
             }

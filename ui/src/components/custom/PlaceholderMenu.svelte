@@ -7,6 +7,8 @@
 
   export const PREFIX: Record<CustomModel, string> = {
     customer: "kunde",
+    company: "kunde",
+    person: "kunde",
     article: "artikel",
     project: "projekt",
     offer: "angebot",

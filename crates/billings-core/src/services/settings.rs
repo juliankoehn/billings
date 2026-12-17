@@ -160,6 +160,9 @@ impl SettingsService<'_> {
         let stored = load_settings(&conn)?;
         settings.design.letterhead_first = stored.design.letterhead_first;
         settings.design.letterhead_following = stored.design.letterhead_following;
+        // Die Statusautomatik ändert sich nur über `StatusService`.
+        settings.status_after_first_invoice_company = stored.status_after_first_invoice_company;
+        settings.status_after_first_invoice_person = stored.status_after_first_invoice_person;
         save_settings(&conn, settings)
     }
 

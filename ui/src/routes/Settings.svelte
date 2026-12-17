@@ -17,6 +17,7 @@
   import { onMount } from "svelte"
   import DesignPanel from "../components/design/DesignPanel.svelte"
   import ContactsIntegration from "../components/ContactsIntegration.svelte"
+  import DataModelSettings from "../components/custom/DataModelSettings.svelte"
   import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
@@ -54,7 +55,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault()
-    if (!settings || tab === "integrations") return
+    if (!settings || tab === "integrations" || tab === "datamodel") return
     saving = true
     errors.clear()
     try {
@@ -91,6 +92,7 @@
         <TabsTab value="numbers">Nummernkreise</TabsTab>
         <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
+        <TabsTab value="datamodel">Datenmodell</TabsTab>
         <TabsTab value="integrations">Integrationen</TabsTab>
         <TabsTab value="info">Info</TabsTab>
       </TabsList>
@@ -306,6 +308,10 @@
         <Button type="button" onclick={() => api.appOpenDataDir()}>Datenordner öffnen</Button>
       </TabsPanel>
 
+      <TabsPanel value="datamodel">
+        <DataModelSettings />
+      </TabsPanel>
+
       <TabsPanel value="integrations">
         <ContactsIntegration />
       </TabsPanel>
@@ -323,7 +329,7 @@
       </TabsPanel>
     </Tabs>
 
-    {#if tab !== "payment" && tab !== "data" && tab !== "integrations" && tab !== "design" && tab !== "info"}
+    {#if tab !== "payment" && tab !== "data" && tab !== "datamodel" && tab !== "integrations" && tab !== "design" && tab !== "info"}
       <div class="actions">
         <Button type="submit" data-variant="solid" disabled={saving}>Speichern</Button>
       </div>

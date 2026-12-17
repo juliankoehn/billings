@@ -36,7 +36,7 @@ test("route_opens_integrations_tab", async () => {
   await open()
   expect(screen.getByRole("tab", { name: "Integrationen" })).toHaveAttribute("aria-selected", "true")
   const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-  expect(tabs.indexOf("Integrationen")).toBe(tabs.indexOf("Daten") + 1)
+  expect(tabs.indexOf("Integrationen")).toBe(tabs.indexOf("Datenmodell") + 1)
   expect(tabs.indexOf("Info")).toBe(tabs.indexOf("Integrationen") + 1)
 })
 

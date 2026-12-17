@@ -3,7 +3,7 @@
 
 use billings_core::contact::{
     Availability, Contact, ContactError, ContactRef, ContactSource, ContactSummary, LabeledEmail,
-    PostalAddress,
+    LabeledPhone, PostalAddress,
 };
 use block2::RcBlock;
 use objc2::rc::Retained;
@@ -12,8 +12,8 @@ use objc2::{AnyThread, Message};
 use objc2_contacts::{
     CNAuthorizationStatus, CNContact, CNContactEmailAddressesKey, CNContactFamilyNameKey,
     CNContactFetchRequest, CNContactGivenNameKey, CNContactIdentifierKey,
-    CNContactOrganizationNameKey, CNContactPostalAddressesKey, CNContactStore, CNEntityType,
-    CNKeyDescriptor,
+    CNContactOrganizationNameKey, CNContactPhoneNumbersKey, CNContactPostalAddressesKey,
+    CNContactStore, CNContactType, CNContactTypeKey, CNEntityType, CNKeyDescriptor,
 };
 use objc2_foundation::{NSArray, NSBundle, NSError, NSString};
 use std::ptr::NonNull;
@@ -38,6 +38,9 @@ pub struct RawContact {
     pub organization: String,
     pub addresses: Vec<(Option<String>, RawAddress)>,
     pub emails: Vec<(Option<String>, String)>,
+    pub phones: Vec<(Option<String>, String)>,
+    /// `CNContactType.organization`: „Als Firma anzeigen“.
+    pub is_organization: bool,
 }
 
 /// `_$!<Work>!$_` -> `work`; freie Bezeichnungen bleiben (kleingeschrieben) erhalten.
@@ -82,6 +85,15 @@ pub fn map_contact(raw: RawContact) -> Contact {
                 address,
             })
             .collect(),
+        phones: raw
+            .phones
+            .into_iter()
+            .map(|(label, number)| LabeledPhone {
+                label: normalize_label(label.as_deref()),
+                number,
+            })
+            .collect(),
+        is_company: raw.is_organization,
     }
 }
 
@@ -100,7 +112,7 @@ fn usage_description_present() -> bool {
 
 fn keys() -> Retained<NSArray<ProtocolObject<dyn CNKeyDescriptor>>> {
     // SAFETY: die Schlüssel sind statische NSString-Konstanten des Frameworks.
-    let all: [&NSString; 6] = unsafe {
+    let all: [&NSString; 8] = unsafe {
         [
             CNContactIdentifierKey,
             CNContactGivenNameKey,
@@ -108,6 +120,8 @@ fn keys() -> Retained<NSArray<ProtocolObject<dyn CNKeyDescriptor>>> {
             CNContactOrganizationNameKey,
             CNContactPostalAddressesKey,
             CNContactEmailAddressesKey,
+            CNContactPhoneNumbersKey,
+            CNContactTypeKey,
         ]
     };
     let objs: Vec<_> = all
@@ -147,6 +161,17 @@ fn raw_from(c: &CNContact) -> RawContact {
                 .iter()
                 .map(|lv| (lv.label().map(|l| l.to_string()), lv.value().to_string()))
                 .collect(),
+            phones: c
+                .phoneNumbers()
+                .iter()
+                .map(|lv| {
+                    (
+                        lv.label().map(|l| l.to_string()),
+                        lv.value().stringValue().to_string(),
+                    )
+                })
+                .collect(),
+            is_organization: c.contactType() == CNContactType::Organization,
         }
     }
 }
@@ -327,6 +352,11 @@ mod tests {
                 (Some("_$!<Work>!$_".into()), "a@b.de".into()),
                 (None, "c@d.de".into()),
             ],
+            phones: vec![
+                (Some("_$!<Mobile>!$_".into()), "+49 170 1".into()),
+                (Some("_$!<Work>!$_".into()), "+49 431 2".into()),
+            ],
+            is_organization: false,
         }
     }
 
@@ -355,6 +385,8 @@ mod tests {
             organization: "Nur Firma".into(),
             addresses: vec![],
             emails: vec![],
+            phones: vec![],
+            is_organization: false,
         });
         assert!(c.addresses.is_empty() && c.emails.is_empty());
         let f = c.fields(&c.default_choice());
@@ -362,6 +394,20 @@ mod tests {
             (f.company_name.as_str(), f.street.as_str(), f.email.as_str()),
             ("Nur Firma", "", "")
         );
+    }
+
+    #[test]
+    fn map_contact_reads_phones_and_type() {
+        let c = map_contact(raw());
+        assert_eq!(c.phones[0].label, "mobile");
+        assert_eq!(c.fields(&c.default_choice()).phone, "+49 431 2");
+        assert!(!c.is_company);
+        let org = map_contact(RawContact {
+            is_organization: true,
+            ..raw()
+        });
+        assert!(org.is_company);
+        assert!(org.fields(&org.default_choice()).is_company);
     }
 
     #[test]

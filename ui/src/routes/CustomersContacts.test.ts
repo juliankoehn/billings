@@ -15,6 +15,8 @@ const contact = (id: string, org: string, city: string, extraAddress = false): C
     ...(extraAddress ? [{ label: "home", street: "Privatweg 1", postalCode: "24105", city: "Kiel", country: "DE" }] : []),
   ],
   emails: [{ label: "work", address: "büro@example.org" }],
+  phones: [],
+  isCompany: false,
 })
 
 function start(hash: string, api = createFakeApi({ contacts: [contact("c-1", "Beispiel GmbH", "Kiel")] })) {

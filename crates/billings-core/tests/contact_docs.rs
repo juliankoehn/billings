@@ -50,6 +50,8 @@ fn docs_example_adapter_compiles_and_passes_contract() {
         organization: "Beispiel GmbH".into(),
         addresses: vec![],
         emails: vec![],
+        phones: vec![],
+        is_company: false,
     };
     assert_contact_source_contract(&SingleContact(known.clone()), &known);
 }

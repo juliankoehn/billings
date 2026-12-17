@@ -12,6 +12,8 @@ const card = (id: string, org: string, source: string): Contact => ({
   organization: org,
   addresses: [{ label: "work", street: "Werkstraße 2", postalCode: "24103", city: "Kiel", country: "DE" }],
   emails: [{ label: "work", address: `${id}@example.org` }],
+  phones: [],
+  isCompany: false,
 })
 
 const extras = {

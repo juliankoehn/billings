@@ -33,6 +33,8 @@ pub fn sample() -> Contact {
             mail("home", "privat@example.org"),
             mail("work", "büro@example.org"),
         ],
+        phones: vec![],
+        is_company: false,
     }
 }
 
@@ -43,7 +45,8 @@ fn default_choice_prefers_work_address_and_email() {
         c.default_choice(),
         LinkChoice {
             address_index: 1,
-            email_index: 1
+            email_index: 1,
+            ..Default::default()
         }
     );
     let f = c.fields(&c.default_choice());
@@ -65,6 +68,7 @@ fn choice_out_of_range_falls_back_to_default() {
     let f = c.fields(&LinkChoice {
         address_index: 9,
         email_index: 9,
+        ..Default::default()
     });
     assert_eq!(f.street, "Werkstraße 2");
     assert_eq!(f.email, "büro@example.org");

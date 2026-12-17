@@ -135,5 +135,8 @@ pub fn contact_sample(id: &str, org: &str, city: &str) -> Contact {
             label: "work".into(),
             address: "büro@example.org".into(),
         }],
+        phones: vec![],
+        // Mit Organisation eine Firmenkarte (wie Apples „Als Firma anzeigen“), sonst eine Person.
+        is_company: !org.is_empty(),
     }
 }

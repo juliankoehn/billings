@@ -305,24 +305,34 @@ fn next_customer_number(conn: &Connection) -> Result<String> {
     Ok(number)
 }
 
-/// Setzt die Kontaktfelder direkt (Adressbuch-Abgleich); umgeht die Sperre bewusst.
+/// Setzt die vom Adressbuch geführten Felder direkt (Adressbuch-Abgleich); umgeht die Sperre
+/// bewusst. Was geführt wird, hängt von der Art ab: Personen bekommen Vor- und Nachname (aus
+/// `first_name`/`last_name`, sonst aus `contact_name` geteilt) und ihre Adresse nur ohne Firma;
+/// `contact_name` bleibt abgeleitet.
 pub(crate) fn apply_contact_fields(
     conn: &Connection,
     id: Uuid,
     f: &crate::contact::ContactFields,
 ) -> Result<()> {
+    let current = load_customer(conn, id)?;
+    let i = super::contact::apply_fields(CustomerInput::from(&current), f);
+    let t = |s: &str| s.trim().to_string();
     conn.execute(
-        "UPDATE customers SET company_name=?2, contact_name=?3, street=?4, postal_code=?5, city=?6,
-         country=?7, email=?8, updated_at=?9 WHERE id=?1",
+        "UPDATE customers SET company_name=?2, contact_name=?3, first_name=?4, last_name=?5,
+         street=?6, postal_code=?7, city=?8, country=?9, email=?10, phone=?11, updated_at=?12
+         WHERE id=?1",
         params![
             id.to_string(),
-            f.company_name,
-            f.contact_name,
-            f.street,
-            f.postal_code,
-            f.city,
-            f.country.trim().to_ascii_uppercase(),
-            f.email,
+            t(&i.company_name),
+            i.contact_name,
+            i.first_name,
+            i.last_name,
+            t(&i.street),
+            t(&i.postal_code),
+            t(&i.city),
+            i.country.trim().to_ascii_uppercase(),
+            t(&i.email),
+            t(&i.phone),
             ts(now())
         ],
     )?;

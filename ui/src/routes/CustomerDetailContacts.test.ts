@@ -11,6 +11,8 @@ const contact: Contact = {
   organization: "Beispiel GmbH",
   addresses: [{ label: "work", street: "Werkstraße 2", postalCode: "24103", city: "Kiel", country: "DE" }],
   emails: [{ label: "work", address: "büro@example.org" }],
+  phones: [],
+  isCompany: false,
 }
 const extras = {
   vatId: "", leitwegId: "", note: "", taxMode: "domestic" as const,

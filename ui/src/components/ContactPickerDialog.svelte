@@ -85,7 +85,7 @@
     }
   }
 
-  const reasonLabels = { email: "gleiche E-Mail", nameAndPostalCode: "gleicher Name und PLZ" } as const
+  const reasonLabels = { email: "gleiche E-Mail", nameAndPostalCode: "gleicher Name und PLZ", nameAndCompany: "gleicher Name und Firma" } as const
 
   async function continueDuplicates() {
     if (!picked) return

@@ -149,15 +149,26 @@ function contactFields(c: Contact, choice: LinkChoice): ContactFields {
   const ai = choice.addressIndex < c.addresses.length ? choice.addressIndex : work(c.addresses.map((a) => a.label))
   const ei = choice.emailIndex < c.emails.length ? choice.emailIndex : work(c.emails.map((e) => e.label))
   const a = c.addresses[ai]
+  const phones = c.phones ?? []
   return {
     companyName: c.organization.trim(),
     contactName: `${c.givenName.trim()} ${c.familyName.trim()}`.trim(),
+    firstName: c.givenName.trim(),
+    lastName: c.familyName.trim(),
     street: a?.street.trim() ?? "",
     postalCode: a?.postalCode.trim() ?? "",
     city: a?.city.trim() ?? "",
     country: a?.country.trim().toUpperCase() ?? "",
     email: c.emails[ei]?.address.trim() ?? "",
+    phone: phones[work(phones.map((p) => p.label))]?.number.trim() ?? "",
+    isCompany: (c.isCompany ?? false) || (!c.givenName.trim() && !c.familyName.trim() && !!c.organization.trim()),
   }
+}
+
+/** Die Felder, die der Fake bisher an Kunden schreibt (Personen/Firmen-Abbildung folgt mit der Oberfläche). */
+function customerFields(f: ContactFields) {
+  const { companyName, contactName, street, postalCode, city, country, email } = f
+  return { companyName, contactName, street, postalCode, city, country, email }
 }
 
 interface FakeLink {
@@ -629,7 +640,7 @@ export function createFakeApi(
         throw validation("externalId", "Kontakt ist bereits mit einem Kunden verknüpft")
       const fields = contactFields(c, choice)
       const customer = createCustomer({
-        customerNumber: "", kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "", ...extra, ...fields,
+        customerNumber: "", kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "", ...extra, ...customerFields(fields),
       })
       links.set(customer.id, { externalId, choice, base: fields })
       return structuredClone(customer)
@@ -638,7 +649,7 @@ export function createFakeApi(
       const c = contactStore.get(externalId)
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
       const fields = contactFields(c, choice)
-      const updated = { ...customers.get(customerId)!, ...fields }
+      const updated = { ...customers.get(customerId)!, ...customerFields(fields) }
       customers.set(customerId, updated)
       links.set(customerId, { externalId, choice, base: fields })
       return structuredClone(updated)

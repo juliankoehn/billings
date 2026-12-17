@@ -192,17 +192,17 @@ fn link_keeping_respects_unique_contact() {
 fn name_match_uses_display_name_on_both_sides() {
     let t = common::core();
     let svc = t.core.contacts();
-    // Kontakt-Firma gegen Kunde ohne Firma, dessen Ansprechpartner so heißt.
-    let person = mk(&t, |i| {
+    // Firmenkarte gegen Person gleichen Namens: Firmen werden nur mit Firmen verglichen.
+    mk(&t, |i| {
         i.company_name = String::new();
         i.contact_name = "X".into();
         i.postal_code = "50667".into();
     });
-    let m = svc
-        .matches(&contact("X", "50667", &[]), LinkChoice::default())
-        .unwrap();
-    assert_eq!(m.len(), 1);
-    assert_eq!(m[0].customer_id, person.id);
+    assert!(
+        svc.matches(&contact("X", "50667", &[]), LinkChoice::default())
+            .unwrap()
+            .is_empty()
+    );
 
     // Reiner Personenkontakt gegen Kunde mit Firma: kein Treffer über den Ansprechpartner.
     let t = common::core();

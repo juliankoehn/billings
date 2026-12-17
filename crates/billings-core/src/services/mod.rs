@@ -2,6 +2,7 @@ pub mod article;
 pub mod confirmation;
 pub mod contact;
 pub mod contact_account;
+pub mod custom_fields;
 pub mod customer;
 pub mod design;
 pub mod installment;
@@ -139,5 +140,11 @@ impl Core {
 
     pub fn offers(&self) -> offer::OfferService<'_> {
         offer::OfferService { core: self }
+    }
+}
+
+impl Core {
+    pub fn custom_fields(&self) -> custom_fields::CustomFieldService<'_> {
+        custom_fields::CustomFieldService { core: self }
     }
 }

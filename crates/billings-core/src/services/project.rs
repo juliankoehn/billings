@@ -100,8 +100,13 @@ fn pick_color(id: Uuid) -> String {
     PROJECT_COLORS[(id.as_u128() % PROJECT_COLORS.len() as u128) as usize].to_string()
 }
 
-fn validate(conn: &Connection, input: &ProjectInput) -> Result<()> {
-    load_customer(conn, input.customer_id)?;
+/// `current`: bisheriger Kunde; ein unveränderter Kunde wird nicht erneut als Empfänger geprüft.
+fn validate(conn: &Connection, input: &ProjectInput, current: Option<Uuid>) -> Result<()> {
+    if current == Some(input.customer_id) {
+        load_customer(conn, input.customer_id)?;
+    } else {
+        super::customer::check_recipient(conn, input.customer_id, None)?;
+    }
     let mut issues = Vec::new();
     if input.name.trim().is_empty() {
         issues.push(ValidationIssue::new("name", "Name fehlt"));
@@ -241,7 +246,7 @@ impl ProjectService<'_> {
 
     pub fn create(&self, input: ProjectInput) -> Result<Project> {
         let mut conn = self.core.conn();
-        validate(&conn, &input)?;
+        validate(&conn, &input, None)?;
         let id = Uuid::now_v7();
         let color = if input.color.is_empty() {
             pick_color(id)
@@ -292,7 +297,7 @@ impl ProjectService<'_> {
     pub fn update(&self, id: Uuid, input: ProjectInput) -> Result<Project> {
         let mut conn = self.core.conn();
         let current = load_project(&conn, id)?;
-        validate(&conn, &input)?;
+        validate(&conn, &input, Some(current.customer_id))?;
         if current.customer_id != input.customer_id {
             if count(
                 &conn,

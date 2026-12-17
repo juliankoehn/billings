@@ -30,6 +30,7 @@ fn field_opts(
                 options,
                 link_model: None,
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap()
@@ -50,6 +51,7 @@ fn patch_of(f: &CustomField) -> FieldPatch {
         required: f.required,
         options: f.options.clone(),
         show_on_documents: f.show_on_documents,
+        applies_to: None,
     }
 }
 

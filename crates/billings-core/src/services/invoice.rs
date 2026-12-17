@@ -1,9 +1,11 @@
 use super::Core;
 use super::custom_fields::{copy_values, snapshot_fields, write_values};
-use super::customer::load_customer;
+use super::customer::{
+    attention_if_valid, check_recipient, document_buyer, load_customer, settle_recipient,
+};
 use super::settings::load_settings;
 use crate::calc::{LineCalcInput, compute_totals};
-use crate::custom_text::{PlaceholderValues, placeholder_values, resolve};
+use crate::custom_text::{PlaceholderValues, document_values, resolve};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::CustomModel;
 use crate::model::invoice::*;
@@ -38,7 +40,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report, offer_id";
+    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report, offer_id, attention_id";
 
 struct Header {
     inv: Invoice,
@@ -63,6 +65,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             cancels_id: opt_uuid(4)?,
             cancelled_by_id: opt_uuid(5)?,
             customer_id: parse_uuid(&r.get::<_, String>(6)?)?,
+            attention_id: opt_uuid(26)?,
             invoice_date,
             service_time,
             payment_days,
@@ -384,7 +387,7 @@ pub(crate) fn attach_custom(
     }
     let records = custom_records(inv);
     snap.custom_fields = snapshot_fields(conn, &records, &snap.currency)?;
-    let values = placeholder_values(conn, &records, &snap.currency)?;
+    let values = document_values(conn, &records, inv.attention_id, &snap.currency)?;
     let unknown = resolve_texts(&values, &mut snap.intro_text, &mut snap.closing_text);
     if strict && !unknown.is_empty() {
         return Err(CoreError::Validation(unknown_placeholder_issues(&unknown)));
@@ -580,8 +583,9 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
     let t = ts(now());
     conn.execute(
         "INSERT INTO invoices (id, status, kind, cancels_id, customer_id, invoice_date, service_time, payment_days,
-         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id, time_report)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16)",
+         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id, time_report,
+         attention_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17)",
         params![
             n.id.to_string(),
             n.status.as_str(),
@@ -598,7 +602,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
             t,
             serde_json::to_string(&n.input.payment_method_ids)?,
             n.input.project_id.map(|p| p.to_string()),
-            n.input.time_report
+            n.input.time_report,
+            n.input.attention_id.map(|a| a.to_string())
         ],
     )?;
     insert_lines(conn, n.id, &n.input.lines)
@@ -691,7 +696,7 @@ impl InvoiceService<'_> {
             if let Some(file) = &inv.pdf_file {
                 return Ok(std::fs::read(self.core.data_dir().join(file))?);
             }
-            let customer = load_customer(&conn, inv.customer_id)?;
+            let customer = document_buyer(&conn, inv.customer_id, inv.attention_id)?;
             (inv, customer, load_settings(&conn)?)
         };
         let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
@@ -753,7 +758,7 @@ impl InvoiceService<'_> {
             match &inv.snapshot {
                 Some(s) => (s.clone(), false, settings),
                 None => {
-                    let customer = load_customer(&conn, inv.customer_id)?;
+                    let customer = document_buyer(&conn, inv.customer_id, inv.attention_id)?;
                     let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
                     attach_project(&conn, &inv, &mut snap)?;
                     attach_time_report(&conn, &inv, &mut snap)?;
@@ -823,11 +828,13 @@ impl InvoiceService<'_> {
 
     pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Invoice> {
         let conn = self.core.conn();
+        check_recipient(&conn, customer_id, None)?;
         let customer = load_customer(&conn, customer_id)?;
         let settings = load_settings(&conn)?;
         let Period { from, to } = previous_full_month(today);
         let input = DraftInput {
             customer_id,
+            attention_id: None,
             invoice_date: today,
             service_time: ServiceTime::Period { from, to },
             payment_days: customer
@@ -878,7 +885,12 @@ impl InvoiceService<'_> {
                 "Der Entwurf wurde inzwischen geändert – bitte neu laden",
             ));
         }
-        load_customer(&conn, input.customer_id)?;
+        input.attention_id = settle_recipient(
+            &conn,
+            (current.customer_id, current.attention_id),
+            input.customer_id,
+            input.attention_id,
+        )?;
         check_project(
             &conn,
             input.customer_id,
@@ -900,7 +912,7 @@ impl InvoiceService<'_> {
         tx.execute(
             "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
              order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11, project_id=?12,
-             time_report=?13, billing_increment=?14 WHERE id=?1",
+             time_report=?13, billing_increment=?14, attention_id=?15 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -915,7 +927,8 @@ impl InvoiceService<'_> {
                 serde_json::to_string(&input.payment_method_ids)?,
                 input.project_id.map(|p| p.to_string()),
                 input.time_report,
-                increment
+                increment,
+                input.attention_id.map(|a| a.to_string())
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
@@ -973,6 +986,7 @@ impl InvoiceService<'_> {
         };
         let input = DraftInput {
             customer_id: src.customer_id,
+            attention_id: attention_if_valid(&conn, src.customer_id, src.attention_id)?,
             invoice_date: today,
             service_time,
             payment_days: customer

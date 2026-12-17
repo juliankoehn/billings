@@ -2,10 +2,11 @@ use super::Core;
 use super::custom_lifecycle::{guard_option_removal, rewrite_placeholders, undo_blockers};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::{
-    CustomField, CustomModel, CustomValue, CustomValues, FieldFilter, FieldInput, FieldOption,
-    FieldPatch, FieldStatus, FieldType, FilterOp, ListView, Revision, RevisionKind, SnapshotField,
-    derive_key, is_valid_key, parse_decimal_input,
+    AppliesTo, CustomField, CustomModel, CustomValue, CustomValues, FieldFilter, FieldInput,
+    FieldOption, FieldPatch, FieldStatus, FieldType, FilterOp, ListView, Revision, RevisionKind,
+    SnapshotField, derive_key, is_valid_key, parse_decimal_input,
 };
+use crate::model::customer::CustomerKind;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money};
 use rusqlite::types::Value;
@@ -26,7 +27,7 @@ const UNSUPPORTED_MSG: &str =
 const DAMAGED_MSG: &str = "Die Spalte des Felds fehlt; das Feld lässt sich nur noch löschen";
 
 const FIELD_COLUMNS: &str = "id, model, column_name, key, label, field_type, required, options, \
-     link_model, show_on_documents, position, archived_at, damaged, created_at, updated_at";
+     link_model, show_on_documents, position, archived_at, damaged, created_at, updated_at, applies_to";
 
 pub(super) fn corrupt(msg: impl Into<String>) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
@@ -78,7 +79,53 @@ fn row_to_field(r: &rusqlite::Row) -> rusqlite::Result<CustomField> {
         status,
         created_at: parse_ts(&r.get::<_, String>(13)?)?,
         updated_at: parse_ts(&r.get::<_, String>(14)?)?,
+        applies_to: if model == CustomModel::Customer {
+            AppliesTo::from_db(&r.get::<_, String>(15)?)
+        } else {
+            AppliesTo::Both
+        },
     })
+}
+
+/// Art je Kontakt (`customers`); `only` beschränkt auf einen Datensatz.
+fn customer_kinds(
+    conn: &Connection,
+    only: Option<Uuid>,
+) -> Result<std::collections::HashMap<Uuid, CustomerKind>> {
+    let mut sql = String::from("SELECT id, kind FROM customers");
+    if only.is_some() {
+        sql.push_str(" WHERE id = ?1");
+    }
+    let mut stmt = conn.prepare(&sql)?;
+    let map_row = |r: &rusqlite::Row| -> rusqlite::Result<(Uuid, CustomerKind)> {
+        Ok((
+            parse_uuid(&r.get::<_, String>(0)?)?,
+            CustomerKind::parse(&r.get::<_, String>(1)?),
+        ))
+    };
+    let rows = match only {
+        Some(id) => stmt
+            .query_map([id.to_string()], map_row)?
+            .collect::<rusqlite::Result<_>>()?,
+        None => stmt
+            .query_map([], map_row)?
+            .collect::<rusqlite::Result<_>>()?,
+    };
+    Ok(rows)
+}
+
+/// Ob das Feld für den Datensatz gilt: Kundenfelder je nach Art (Firma/Person), alle übrigen
+/// immer. Ein unbekannter Datensatz gilt als passend.
+fn field_applies(field: &CustomField, kind: Option<CustomerKind>) -> bool {
+    kind.is_none_or(|k| field.applies_to.applies(k))
+}
+
+/// Art des Datensatzes, falls er ein Kontakt ist.
+fn record_kind(conn: &Connection, model: CustomModel, id: Uuid) -> Result<Option<CustomerKind>> {
+    if model != CustomModel::Customer {
+        return Ok(None);
+    }
+    Ok(customer_kinds(conn, Some(id))?.remove(&id))
 }
 
 pub(super) fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet<String>> {
@@ -292,12 +339,17 @@ pub(super) fn update_field_in(
     if key != before.key && key_taken(tx, before.model, &key, Some(id))? {
         return Err(CoreError::invalid("key", "Schlüssel ist bereits vergeben"));
     }
+    let applies_to = match patch.applies_to {
+        Some(a) if before.model == CustomModel::Customer => a,
+        _ => before.applies_to,
+    };
     let kind = if label != before.label || key != before.key {
         Some(RevisionKind::FieldRenamed)
     } else if options != before.options {
         Some(RevisionKind::OptionsChanged)
     } else if patch.required != before.required
         || patch.show_on_documents != before.show_on_documents
+        || applies_to != before.applies_to
     {
         Some(RevisionKind::FieldChanged)
     } else {
@@ -309,7 +361,7 @@ pub(super) fn update_field_in(
     guard_option_removal(tx, &before, &options)?;
     tx.execute(
         "UPDATE custom_fields SET label = ?2, key = ?3, required = ?4, options = ?5, \
-         show_on_documents = ?6, updated_at = ?7 WHERE id = ?1",
+         show_on_documents = ?6, updated_at = ?7, applies_to = ?8 WHERE id = ?1",
         params![
             id.to_string(),
             label,
@@ -317,7 +369,8 @@ pub(super) fn update_field_in(
             patch.required,
             serde_json::to_string(&options)?,
             patch.show_on_documents,
-            ts(now())
+            ts(now()),
+            applies_to.as_db()
         ],
     )?;
     if key != before.key {
@@ -450,6 +503,10 @@ impl CustomFieldService<'_> {
             Vec::new()
         };
         validate_select_options(input.field_type, &options)?;
+        let applies_to = match input.applies_to {
+            Some(a) if model == CustomModel::Customer => a,
+            _ => AppliesTo::Both,
+        };
         let link_model = if input.field_type == FieldType::Link {
             Some(
                 input
@@ -493,8 +550,8 @@ impl CustomFieldService<'_> {
         let t = ts(now());
         tx.execute(
             "INSERT INTO custom_fields (id, model, column_name, key, label, field_type, required, \
-             options, link_model, show_on_documents, position, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12)",
+             options, link_model, show_on_documents, position, created_at, updated_at, applies_to) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?12, ?13)",
             params![
                 id.to_string(),
                 model.as_db(),
@@ -507,7 +564,8 @@ impl CustomFieldService<'_> {
                 link_model.map(|m| m.as_db()),
                 input.show_on_documents,
                 position,
-                t
+                t,
+                applies_to.as_db()
             ],
         )?;
         let field = load_field(&tx, id)?;
@@ -711,13 +769,24 @@ pub(crate) fn write_values(
     enforce_required: bool,
 ) -> Result<()> {
     ensure_writable(conn, model, record_id)?;
-    let fields = load_fields(conn, model)?;
+    // Felder, die nicht zur Art des Kontakts passen, werden weder geprüft noch geschrieben;
+    // Werte für sie werden ignoriert und gespeicherte bleiben erhalten.
+    let kind = record_kind(conn, model, record_id)?;
+    let fields: Vec<CustomField> = load_fields(conn, model)?
+        .into_iter()
+        .filter(|f| field_applies(f, kind))
+        .collect();
+    let all_ids: HashSet<String> = load_fields(conn, model)?
+        .iter()
+        .map(|f| f.id.to_string())
+        .collect();
     let mut issues = Vec::new();
     for key in values.keys() {
         let field = Uuid::parse_str(key)
             .ok()
             .and_then(|id| fields.iter().find(|f| f.id == id));
         match field {
+            None if all_ids.contains(key) => {}
             Some(f) if f.status == FieldStatus::Active => {}
             Some(f) if f.status == FieldStatus::Unsupported => {
                 issues.push(field_issue(f, UNSUPPORTED_MSG));
@@ -813,9 +882,10 @@ pub(crate) fn required_issues(
     let values = read_values(conn, model, Some(record_id))?
         .remove(&record_id)
         .unwrap_or_default();
+    let kind = record_kind(conn, model, record_id)?;
     Ok(load_fields(conn, model)?
         .into_iter()
-        .filter(|f| f.status == FieldStatus::Active && f.required)
+        .filter(|f| f.status == FieldStatus::Active && f.required && field_applies(f, kind))
         .filter(|f| !values.contains_key(&f.id.to_string()))
         .map(|f| {
             ValidationIssue::new(
@@ -963,7 +1033,24 @@ pub(crate) fn read_values(
             .query_map([], map_row)?
             .collect::<rusqlite::Result<Vec<_>>>()?,
     };
-    for (id, vals) in rows {
+    // Kontakte: nur Werte der Felder, die zur Art (Firma/Person) passen.
+    let kinds = if model == CustomModel::Customer
+        && fields.iter().any(|f| f.applies_to != AppliesTo::Both)
+    {
+        Some(customer_kinds(conn, only)?)
+    } else {
+        None
+    };
+    for (id, mut vals) in rows {
+        if let Some(kinds) = &kinds {
+            let kind = kinds.get(&id).copied();
+            vals.retain(|fid, _| {
+                fields
+                    .iter()
+                    .find(|f| f.id.to_string() == *fid)
+                    .is_none_or(|f| field_applies(f, kind))
+            });
+        }
         if !vals.is_empty() {
             out.insert(id, vals);
         }
@@ -1155,6 +1242,14 @@ impl CustomFieldService<'_> {
             let (sql, a) = filter_clause(field, &f.op, &col)?;
             clauses.push(sql);
             args.extend(a);
+            // Felder nur für Firmen oder Personen treffen nur Kontakte dieser Art.
+            match field.applies_to {
+                AppliesTo::Both => {}
+                a => {
+                    clauses.push("m.kind = ?".into());
+                    args.push(Value::Text(a.as_db().into()));
+                }
+            }
         }
         let live = match model {
             CustomModel::Customer | CustomModel::Article => "m.deleted_at IS NULL",

@@ -3,11 +3,13 @@
 
 use super::Core;
 use super::custom_fields::snapshot_fields;
-use super::customer::load_customer;
+use super::customer::document_buyer;
 use super::invoice::{resolve_texts, unknown_placeholder_issues};
 use super::offer::{OfferService, load_offer};
 use super::settings::load_settings;
-use crate::custom_text::{PlaceholderValues, placeholder_values};
+use crate::custom_text::{
+    PlaceholderValues, attention_values, document_values, placeholder_values,
+};
 use crate::error::{CoreError, Result};
 use crate::model::custom::CustomModel;
 use crate::model::customer::Customer;
@@ -20,7 +22,7 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
-/// Kunde wie beim Annehmen eingefroren, sonst der aktuelle.
+/// Empfänger wie beim Annehmen eingefroren, sonst der aktuelle samt Ansprechpartner.
 pub(crate) fn offer_customer(conn: &Connection, offer: &Offer) -> Result<Customer> {
     let snapshot: Option<String> = conn
         .query_row(
@@ -32,7 +34,7 @@ pub(crate) fn offer_customer(conn: &Connection, offer: &Offer) -> Result<Custome
         .flatten();
     match snapshot {
         Some(json) => Ok(serde_json::from_str::<OfferSnapshot>(&json)?.customer),
-        None => load_customer(conn, offer.customer_id),
+        None => document_buyer(conn, offer.customer_id, offer.attention_id),
     }
 }
 
@@ -108,11 +110,14 @@ pub(crate) fn attach_offer_custom(
                 );
             }
             snap.custom_fields = frozen.custom_fields;
+            // Der Ansprechpartner ist nicht eingefroren: er wird wie bei der Annahme gesetzt
+            // aus seinem aktuellen Stand gelesen.
+            map.extend(attention_values(conn, offer.attention_id, &snap.currency)?.0);
             PlaceholderValues(map)
         }
         None => {
             snap.custom_fields = snapshot_fields(conn, &records, &snap.currency)?;
-            placeholder_values(conn, &records, &snap.currency)?
+            document_values(conn, &records, offer.attention_id, &snap.currency)?
         }
     };
     let unknown = resolve_texts(&values, &mut snap.intro_text, &mut snap.closing_text);
@@ -162,6 +167,7 @@ pub(crate) fn offer_snapshot(
         cancels_id: None,
         cancelled_by_id: None,
         customer_id: offer.customer_id,
+        attention_id: offer.attention_id,
         invoice_date: text.date,
         service_time: ServiceTime::Date { date: text.date },
         payment_days: 0,

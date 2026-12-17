@@ -188,6 +188,7 @@ impl DesignService<'_> {
             cancels_id: None,
             cancelled_by_id: None,
             customer_id: customer.id,
+            attention_id: None,
             invoice_date: today,
             service_time: ServiceTime::Date { date: today },
             payment_days,

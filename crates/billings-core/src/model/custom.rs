@@ -6,6 +6,13 @@ use std::str::FromStr;
 use ts_rs::TS;
 use uuid::Uuid;
 
+/// Platzhalter-Präfix des Ansprechpartners eines Dokuments.
+pub const ATTENTION_PREFIX: &str = "ansprechpartner";
+
+/// Feste Platzhalter des Ansprechpartners (`{ansprechpartner.name}` …) neben seinen eigenen
+/// Feldern.
+pub const ATTENTION_KEYS: [&str; 4] = ["name", "email", "telefon", "position"];
+
 /// Modelle, die eigene Felder tragen können.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -67,6 +74,18 @@ impl CustomModel {
         }
     }
 
+    /// Alle Platzhalter-Präfixe, deren eigene Felder aus diesem Modell stammen: Kundenfelder
+    /// gibt es auch für den Ansprechpartner (`{ansprechpartner.x}`).
+    pub fn placeholder_prefixes(self) -> &'static [&'static str] {
+        match self {
+            CustomModel::Customer => &["kunde", ATTENTION_PREFIX],
+            CustomModel::Article => &["artikel"],
+            CustomModel::Project => &["projekt"],
+            CustomModel::Offer => &["angebot"],
+            CustomModel::Invoice => &["rechnung"],
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             CustomModel::Customer => "Kontakt",
@@ -90,6 +109,47 @@ impl CustomModel {
 
     pub(crate) fn from_db(s: &str) -> Option<Self> {
         CustomModel::ALL.into_iter().find(|m| m.as_db() == s)
+    }
+}
+
+/// Für welche Art von Kontakt ein Feld gilt; nur beim Modell Kunde bedeutsam, sonst `Both`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum AppliesTo {
+    Company,
+    Person,
+    #[default]
+    Both,
+}
+
+impl AppliesTo {
+    pub(crate) fn as_db(self) -> &'static str {
+        match self {
+            AppliesTo::Company => "company",
+            AppliesTo::Person => "person",
+            AppliesTo::Both => "both",
+        }
+    }
+
+    /// Unbekannte Werte gelten für beide Arten.
+    pub(crate) fn from_db(s: &str) -> Self {
+        match s {
+            "company" => AppliesTo::Company,
+            "person" => AppliesTo::Person,
+            _ => AppliesTo::Both,
+        }
+    }
+
+    /// Gilt das Feld für einen Datensatz dieser Art?
+    pub fn applies(self, kind: crate::model::customer::CustomerKind) -> bool {
+        use crate::model::customer::CustomerKind;
+        matches!(
+            (self, kind),
+            (AppliesTo::Both, _)
+                | (AppliesTo::Company, CustomerKind::Company)
+                | (AppliesTo::Person, CustomerKind::Person)
+        )
     }
 }
 
@@ -188,6 +248,9 @@ pub struct CustomField {
     pub status: FieldStatus,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Firma, Person oder beide (nur Modell Kunde); fehlt in älteren Revisionen.
+    #[serde(default)]
+    pub applies_to: AppliesTo,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -202,6 +265,10 @@ pub struct FieldInput {
     pub options: Vec<FieldOption>,
     pub link_model: Option<CustomModel>,
     pub show_on_documents: bool,
+    /// Nur Modell Kunde; `None` = beide Arten.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub applies_to: Option<AppliesTo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -213,6 +280,10 @@ pub struct FieldPatch {
     pub required: bool,
     pub options: Vec<FieldOption>,
     pub show_on_documents: bool,
+    /// Nur Modell Kunde; `None` lässt den Wert unverändert.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub applies_to: Option<AppliesTo>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

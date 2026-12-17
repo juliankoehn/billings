@@ -45,6 +45,7 @@ fn field_full(
                 options: Vec::new(),
                 link_model,
                 show_on_documents,
+                applies_to: None,
             },
         )
         .unwrap()
@@ -262,6 +263,7 @@ fn issued_invoice_unchanged_after_rename_archive_delete() {
             required: false,
             options: Vec::new(),
             show_on_documents: true,
+            applies_to: None,
         },
     )
     .unwrap();
@@ -450,6 +452,7 @@ fn cancellation_copies_frozen_fields() {
             required: false,
             options: Vec::new(),
             show_on_documents: true,
+            applies_to: None,
         },
     )
     .unwrap();

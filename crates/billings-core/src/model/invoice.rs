@@ -108,6 +108,10 @@ pub struct LineInput {
 #[ts(export)]
 pub struct DraftInput {
     pub customer_id: Uuid,
+    /// Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub attention_id: Option<Uuid>,
     pub invoice_date: NaiveDate,
     pub service_time: ServiceTime,
     pub payment_days: u32,
@@ -318,6 +322,10 @@ pub struct Invoice {
     pub cancels_id: Option<Uuid>,
     pub cancelled_by_id: Option<Uuid>,
     pub customer_id: Uuid,
+    /// Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub attention_id: Option<Uuid>,
     pub invoice_date: NaiveDate,
     pub service_time: ServiceTime,
     pub payment_days: u32,

@@ -1,7 +1,7 @@
 use super::Core;
 use super::custom_fields::{atomic, write_values};
 use super::settings::{load_settings, save_settings};
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::CustomModel;
 use crate::model::customer::{
     Customer, CustomerFilter, CustomerInput, CustomerKind, full_name, split_name,
@@ -85,6 +85,131 @@ pub(crate) fn load_customer(conn: &Connection, id: Uuid) -> Result<Customer> {
         [id.to_string()],
         from_row,
     )?)
+}
+
+/// Empfänger eines Dokuments, wie er gedruckt und eingefroren wird. Ist er eine Firma mit
+/// Ansprechpartner, trägt `contact_name` dessen Namen (zweite Namenszeile, E-Rechnung
+/// `DefinedTradeContact`) und `email` dessen E-Mail, falls vorhanden.
+pub(crate) fn document_buyer(
+    conn: &Connection,
+    recipient: Uuid,
+    attention: Option<Uuid>,
+) -> Result<Customer> {
+    let mut buyer = load_customer(conn, recipient)?;
+    if buyer.kind == CustomerKind::Company
+        && let Some(id) = attention
+    {
+        let person = load_customer(conn, id)?;
+        buyer.contact_name = person.display_name();
+        if !person.email.trim().is_empty() {
+            buyer.email = person.email.trim().to_string();
+        }
+    }
+    Ok(buyer)
+}
+
+/// Ob `attention` ein nicht gelöschter Kontakt der Firma `recipient` ist.
+fn belongs_to(conn: &Connection, recipient: Uuid, attention: Uuid) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT p.kind = 'person' AND p.deleted_at IS NULL AND p.company_id = ?1
+                    AND c.kind = 'company'
+             FROM customers p JOIN customers c ON c.id = ?1 WHERE p.id = ?2",
+            params![recipient.to_string(), attention.to_string()],
+            |r| r.get::<_, bool>(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
+/// Ansprechpartner, sofern er (noch) zur Firma `recipient` gehört, sonst `None`. Für geerbte
+/// oder nach einem Empfängerwechsel übernommene Ansprechpartner.
+pub(crate) fn attention_if_valid(
+    conn: &Connection,
+    recipient: Uuid,
+    attention: Option<Uuid>,
+) -> Result<Option<Uuid>> {
+    match attention {
+        Some(a) if belongs_to(conn, recipient, a)? => Ok(Some(a)),
+        _ => Ok(None),
+    }
+}
+
+/// Empfänger dürfen Firmen und Personen ohne Firma sein; ein Ansprechpartner muss eine Person
+/// der Empfänger-Firma sein.
+pub(crate) fn check_recipient(
+    conn: &Connection,
+    recipient: Uuid,
+    attention: Option<Uuid>,
+) -> Result<()> {
+    let customer = load_customer(conn, recipient)?;
+    if !customer.is_billable() {
+        let company = customer
+            .company_id
+            .and_then(|c| load_customer(conn, c).ok())
+            .map(|c| c.display_name())
+            .unwrap_or_default();
+        return Err(CoreError::invalid(
+            "customerId",
+            format!(
+                "{} gehört zur Firma {company} – die Firma als Empfänger und die Person als Ansprechpartner wählen",
+                customer.display_name()
+            ),
+        ));
+    }
+    if let Some(a) = attention
+        && !belongs_to(conn, recipient, a)?
+    {
+        return Err(CoreError::invalid(
+            "attentionId",
+            "Ansprechpartner gehört nicht zur Empfänger-Firma",
+        ));
+    }
+    Ok(())
+}
+
+/// Prüft Empfänger und Ansprechpartner beim Ändern eines Dokuments und gibt den zu
+/// speichernden Ansprechpartner zurück. Wechselt der Empfänger, bleibt der Ansprechpartner nur,
+/// wenn er zur neuen Firma gehört. Unveränderte Angaben werden nicht erneut geprüft: ein
+/// inzwischen von der Firma gelöster Ansprechpartner sperrt den Entwurf nicht.
+pub(crate) fn settle_recipient(
+    conn: &Connection,
+    current: (Uuid, Option<Uuid>),
+    recipient: Uuid,
+    attention: Option<Uuid>,
+) -> Result<Option<Uuid>> {
+    if recipient != current.0 {
+        let attention = attention_if_valid(conn, recipient, attention)?;
+        check_recipient(conn, recipient, attention)?;
+        return Ok(attention);
+    }
+    load_customer(conn, recipient)?;
+    if attention != current.1 {
+        check_recipient(conn, recipient, attention)?;
+    }
+    Ok(attention)
+}
+
+/// Ein Privatkunde (Person ohne Firma) braucht eine vollständige Anschrift, sobald ein
+/// Dokument das Haus verlässt oder eingefroren wird.
+pub(crate) fn address_issue(customer: &Customer) -> Option<ValidationIssue> {
+    (customer.kind == CustomerKind::Person && !customer.has_address()).then(|| {
+        ValidationIssue::new(
+            "customerId",
+            format!(
+                "Adresse von {} fehlt – bitte beim Kontakt ergänzen",
+                customer.display_name()
+            ),
+        )
+    })
+}
+
+/// Wie [`address_issue`], als Fehler.
+pub(crate) fn require_address(customer: &Customer) -> Result<()> {
+    match address_issue(customer) {
+        Some(issue) => Err(CoreError::Validation(vec![issue])),
+        None => Ok(()),
+    }
 }
 
 fn normalized(mut input: CustomerInput) -> CustomerInput {
@@ -411,6 +536,17 @@ impl CustomerService<'_> {
             }
             conn.execute(
                 "UPDATE customers SET deleted_at = ?2 WHERE id = ?1",
+                params![id.to_string(), t],
+            )?;
+            // Noch bearbeitbare Dokumente verlieren den gelöschten Ansprechpartner.
+            conn.execute(
+                "UPDATE invoices SET attention_id = NULL, updated_at = ?2
+                 WHERE attention_id = ?1 AND status = 'draft'",
+                params![id.to_string(), t],
+            )?;
+            conn.execute(
+                "UPDATE offers SET attention_id = NULL, updated_at = ?2
+                 WHERE attention_id = ?1 AND status IN ('draft', 'open')",
                 params![id.to_string(), t],
             )?;
             Ok(())

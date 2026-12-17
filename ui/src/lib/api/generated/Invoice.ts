@@ -7,7 +7,11 @@ import type { Line } from "./Line";
 import type { ServiceTime } from "./ServiceTime";
 import type { Totals } from "./Totals";
 
-export type Invoice = { id: string, status: InvoiceStatus, kind: InvoiceKind, number: string | null, cancelsId: string | null, cancelledById: string | null, customerId: string, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, dueDate: string, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<Line>, totals: Totals, paymentMethodIds: Array<string>, customerName: string, projectId: string | null, projectName: string | null, timeReport: boolean, 
+export type Invoice = { id: string, status: InvoiceStatus, kind: InvoiceKind, number: string | null, cancelsId: string | null, cancelledById: string | null, customerId: string, 
+/**
+ * Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+ */
+attentionId?: string | null, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, dueDate: string, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<Line>, totals: Totals, paymentMethodIds: Array<string>, customerName: string, projectId: string | null, projectName: string | null, timeReport: boolean, 
 /**
  * Angebot, aus dem die Rechnung erstellt wurde.
  */

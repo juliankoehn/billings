@@ -25,6 +25,7 @@ fn field(t: &TestCore, model: CustomModel, label: &str, required: bool) -> Custo
                 options: Vec::new(),
                 link_model: None,
                 show_on_documents: true,
+                applies_to: None,
             },
         )
         .unwrap()
@@ -286,6 +287,7 @@ fn accept_freezes_custom_fields() {
             required: false,
             options: Vec::new(),
             show_on_documents: true,
+            applies_to: None,
         },
     )
     .unwrap();
@@ -508,6 +510,7 @@ fn patch_of(f: &CustomField) -> FieldPatch {
         required: f.required,
         options: f.options.clone(),
         show_on_documents: f.show_on_documents,
+        applies_to: None,
     }
 }
 

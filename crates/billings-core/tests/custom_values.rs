@@ -38,6 +38,7 @@ fn field_with(
                 options,
                 link_model,
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap()

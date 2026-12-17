@@ -1,11 +1,14 @@
 use super::Core;
 use super::custom_fields::{copy_values, required_issues, snapshot_fields, write_values};
-use super::customer::load_customer;
+use super::customer::{
+    address_issue, attention_if_valid, check_recipient, document_buyer, load_customer,
+    require_address, settle_recipient,
+};
 use super::invoice::{resolve_texts, unknown_placeholder_issues};
 use super::offer_pdf::offer_custom_records;
 use super::settings::load_settings;
 use crate::calc::{LineCalcInput, Totals, compute_totals};
-use crate::custom_text::placeholder_values;
+use crate::custom_text::document_values;
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::CustomModel;
 use crate::model::customer::Customer;
@@ -24,7 +27,7 @@ pub struct OfferService<'a> {
 }
 
 const COLUMNS: &str = "id, number, status, customer_id, project_id, offer_date, valid_until, title, \
-    intro_text, closing_text, snapshot, accepted_at, created_at, updated_at";
+    intro_text, closing_text, snapshot, accepted_at, created_at, updated_at, attention_id";
 
 fn conv<E: std::error::Error + Send + Sync + 'static>(e: E) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
@@ -59,6 +62,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             state: OfferState::Draft,
             customer_id: parse_uuid(&r.get::<_, String>(3)?)?,
             customer_name: String::new(),
+            attention_id: opt_uuid(r, 14)?,
             project_id: opt_uuid(r, 4)?,
             project_name: None,
             offer_date: date(r, 5)?,
@@ -417,13 +421,13 @@ impl OfferService<'_> {
 
     pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Offer> {
         let conn = self.core.conn();
-        load_customer(&conn, customer_id)?;
+        check_recipient(&conn, customer_id, None)?;
         let settings = load_settings(&conn)?;
         let id = Uuid::now_v7();
         let t = ts(now());
         conn.execute(
             &format!(
-                "INSERT INTO offers ({COLUMNS}) VALUES (?1, NULL, 'draft', ?2, NULL, ?3, ?4, '', ?5, ?6, NULL, NULL, ?7, ?7)"
+                "INSERT INTO offers ({COLUMNS}) VALUES (?1, NULL, 'draft', ?2, NULL, ?3, ?4, '', ?5, ?6, NULL, NULL, ?7, ?7, NULL)"
             ),
             params![
                 id.to_string(),
@@ -438,7 +442,7 @@ impl OfferService<'_> {
         load_offer(&conn, id, today)
     }
 
-    pub fn update_draft(&self, id: Uuid, input: OfferInput) -> Result<Offer> {
+    pub fn update_draft(&self, id: Uuid, mut input: OfferInput) -> Result<Offer> {
         let mut conn = self.core.conn();
         let current = load_offer(&conn, id, today_local())?;
         if !matches!(current.status, OfferStatus::Draft | OfferStatus::Open) {
@@ -456,11 +460,17 @@ impl OfferService<'_> {
                 "Das Angebot wurde inzwischen geändert – bitte neu laden",
             ));
         }
+        input.attention_id = settle_recipient(
+            &conn,
+            (current.customer_id, current.attention_id),
+            input.customer_id,
+            input.attention_id,
+        )?;
         validate(&conn, &input, current.project_id)?;
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE offers SET customer_id=?2, project_id=?3, offer_date=?4, valid_until=?5, title=?6,
-             intro_text=?7, closing_text=?8, updated_at=?9 WHERE id=?1",
+             intro_text=?7, closing_text=?8, updated_at=?9, attention_id=?10 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -470,7 +480,8 @@ impl OfferService<'_> {
                 input.title.trim(),
                 input.intro_text,
                 input.closing_text,
-                ts(now())
+                ts(now()),
+                input.attention_id.map(|a| a.to_string())
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
@@ -567,7 +578,12 @@ fn resolved_offer_texts(
     offer: &Offer,
 ) -> Result<(Vec<ValidationIssue>, String, String)> {
     let mut issues = required_issues(conn, CustomModel::Offer, offer.id)?;
-    let values = placeholder_values(conn, &offer_custom_records(offer), "EUR")?;
+    let values = document_values(
+        conn,
+        &offer_custom_records(offer),
+        offer.attention_id,
+        "EUR",
+    )?;
     let (mut intro, mut closing) = (offer.intro_text.clone(), offer.closing_text.clone());
     let unknown = resolve_texts(&values, &mut intro, &mut closing);
     issues.extend(unknown_placeholder_issues(&unknown));
@@ -592,6 +608,7 @@ impl OfferService<'_> {
             .map(|(i, _)| ValidationIssue::new(format!("lines.{i}.title"), "Bezeichnung fehlt"))
             .collect();
         let mut issues = titles;
+        issues.extend(address_issue(&load_customer(&conn, offer.customer_id)?));
         issues.extend(custom_issues(&conn, &offer)?);
         if !issues.is_empty() {
             return Err(CoreError::Validation(issues));
@@ -652,7 +669,9 @@ impl OfferService<'_> {
         if !issues.is_empty() {
             return Err(CoreError::Validation(issues));
         }
-        let customer = load_customer(&conn, offer.customer_id)?;
+        require_address(&load_customer(&conn, offer.customer_id)?)?;
+        // Eingefroren wird der Empfänger samt Ansprechpartner, wie er gedruckt wird.
+        let customer = document_buyer(&conn, offer.customer_id, offer.attention_id)?;
         let settings = load_settings(&conn)?;
         let mut lines = offer.lines.clone();
         for l in lines.iter_mut() {
@@ -743,9 +762,11 @@ impl OfferService<'_> {
 
     pub fn duplicate(&self, id: Uuid, today: NaiveDate) -> Result<Offer> {
         let src = self.get(id)?;
+        let attention = attention_if_valid(&self.core.conn(), src.customer_id, src.attention_id)?;
         let draft = self.create_draft(src.customer_id, today)?;
         let input = OfferInput {
             customer_id: src.customer_id,
+            attention_id: attention,
             project_id: src.project_id,
             offer_date: draft.offer_date,
             valid_until: draft.valid_until,
@@ -886,6 +907,9 @@ impl OfferService<'_> {
         adjust: impl FnOnce(&mut DraftInput),
     ) -> Result<Invoice> {
         let invoices = self.core.invoices();
+        // Der Ansprechpartner des Angebots, sofern er noch zur Firma gehört.
+        let attention =
+            attention_if_valid(&self.core.conn(), offer.customer_id, offer.attention_id)?;
         let draft = invoices.create_draft(offer.customer_id, today)?;
         let claimed = {
             let conn = self.core.conn();
@@ -915,6 +939,7 @@ impl OfferService<'_> {
             let current = invoices.get(draft.id)?;
             let mut input = DraftInput {
                 customer_id: current.customer_id,
+                attention_id: attention,
                 invoice_date: current.invoice_date,
                 service_time: current.service_time.clone(),
                 payment_days: current.payment_days,

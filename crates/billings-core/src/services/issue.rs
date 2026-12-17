@@ -1,12 +1,12 @@
 use super::custom_fields::required_issues;
-use super::customer::load_customer;
+use super::customer::{address_issue, document_buyer, load_customer};
 use super::invoice::{
     InvoiceService, NewInvoice, calc_inputs, custom_records, insert_invoice, load_invoice,
     load_logo, require_draft, resolve_texts, unknown_placeholder_issues,
 };
 use super::settings::{load_sequence, load_settings};
 use crate::calc::compute_totals;
-use crate::custom_text::placeholder_values;
+use crate::custom_text::document_values;
 use crate::einvoice::{Profile, cii_xml};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::CustomModel;
@@ -107,6 +107,7 @@ fn mandatory_issues(
             "Für Positionen mit 0 % fehlt der Hinweis auf die Steuerbefreiung (Einstellungen → Steuer)",
         ));
     }
+    issues.extend(address_issue(customer));
     if let Err(CoreError::Validation(v)) = CustomerInput::from(customer).validate() {
         issues.extend(
             v.into_iter()
@@ -163,7 +164,7 @@ fn last_issued_date(conn: &Connection) -> Result<Option<NaiveDate>> {
 fn custom_issues(conn: &Connection, inv: &Invoice) -> Result<Vec<ValidationIssue>> {
     let mut issues = required_issues(conn, CustomModel::Invoice, inv.id)?;
     // Nur die Schlüssel zählen; die Währung beeinflusst lediglich die Formatierung.
-    let placeholders = placeholder_values(conn, &custom_records(inv), "EUR")?;
+    let placeholders = document_values(conn, &custom_records(inv), inv.attention_id, "EUR")?;
     let (mut intro, mut closing) = (inv.intro_text.clone(), inv.closing_text.clone());
     let unknown = resolve_texts(&placeholders, &mut intro, &mut closing);
     issues.extend(unknown_placeholder_issues(&unknown));
@@ -256,7 +257,7 @@ impl InvoiceService<'_> {
         if !c.issues.is_empty() {
             return Err(CoreError::Validation(c.issues));
         }
-        let customer = load_customer(&tx, inv.customer_id)?;
+        let customer = document_buyer(&tx, inv.customer_id, inv.attention_id)?;
         let settings = load_settings(&tx)?;
         let file = self.finalize(&tx, &inv, &customer, &settings, None)?;
         // Durch Abschläge vollständig beglichen: nichts mehr offen.
@@ -373,6 +374,7 @@ impl InvoiceService<'_> {
         super::installment::check_installment_cancellable(&tx, &orig)?;
         let input = DraftInput {
             customer_id: orig.customer_id,
+            attention_id: orig.attention_id,
             invoice_date: today,
             service_time: snap.service_time.clone(),
             payment_days: 0,

@@ -3,7 +3,11 @@ import type { CustomValue } from "./CustomValue";
 import type { OfferLineInput } from "./OfferLineInput";
 import type { PaymentPlanItem } from "./PaymentPlanItem";
 
-export type OfferInput = { customerId: string, projectId: string | null, offerDate: string, validUntil: string, title: string, introText: string, closingText: string, lines: Array<OfferLineInput>, paymentPlan: Array<PaymentPlanItem>, 
+export type OfferInput = { customerId: string, 
+/**
+ * Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+ */
+attentionId?: string | null, projectId: string | null, offerDate: string, validUntil: string, title: string, introText: string, closingText: string, lines: Array<OfferLineInput>, paymentPlan: Array<PaymentPlanItem>, 
 /**
  * Stand, auf dem die Eingabe beruht; weicht er ab, wurde das Angebot inzwischen geändert.
  */

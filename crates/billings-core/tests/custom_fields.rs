@@ -15,6 +15,7 @@ fn input(label: &str, field_type: FieldType) -> FieldInput {
         options: Vec::new(),
         link_model: None,
         show_on_documents: false,
+        applies_to: None,
     }
 }
 
@@ -147,6 +148,7 @@ fn rename_changes_only_metadata() {
                 required: false,
                 options: Vec::new(),
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap();
@@ -173,6 +175,7 @@ fn unchanged_update_writes_no_revision() {
             required: f.required,
             options: f.options.clone(),
             show_on_documents: f.show_on_documents,
+            applies_to: None,
         },
     )
     .unwrap();

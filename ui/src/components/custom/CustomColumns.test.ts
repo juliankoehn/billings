@@ -164,7 +164,7 @@ test.each([
 })
 
 describe("formatCell", () => {
-  const base = { id: "f", model: "customer", column: "f_x", key: "x", label: "X", required: false, linkModel: null, showOnDocuments: false, position: 0, status: "active", createdAt: "", updatedAt: "" } as const
+  const base = { id: "f", model: "customer", column: "f_x", key: "x", label: "X", required: false, linkModel: null, showOnDocuments: false, position: 0, status: "active", createdAt: "", updatedAt: "", appliesTo: "both" } as const
   test("formats_by_type", () => {
     expect(formatCell({ ...base, fieldType: "number", options: [] }, { type: "number", value: "1234.5" }, {})).toBe("1.234,5")
     expect(formatCell({ ...base, fieldType: "date", options: [] }, { type: "date", value: "2026-12-17" }, {})).toBe("17.12.2026")

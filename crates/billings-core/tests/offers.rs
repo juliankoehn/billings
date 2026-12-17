@@ -41,6 +41,7 @@ fn input_of(o: &billings_core::model::offer::Offer, lines: Vec<OfferLineInput>) 
         lines,
         payment_plan: Vec::new(),
         expected_updated_at: None,
+        attention_id: None,
         custom: None,
     }
 }

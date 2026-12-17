@@ -323,6 +323,7 @@ impl TimeService<'_> {
         lines.extend(new_lines);
         let update = DraftInput {
             customer_id: draft.customer_id,
+            attention_id: draft.attention_id,
             invoice_date: draft.invoice_date,
             service_time: draft.service_time.clone(),
             payment_days: draft.payment_days,

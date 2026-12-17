@@ -80,6 +80,8 @@ impl OfferService<'_> {
                 "Nur angenommene Angebote können bestätigt werden",
             ));
         }
+        // Gedruckt wird der eingefrorene Empfänger: er braucht eine Anschrift.
+        super::customer::require_address(&super::offer_pdf::offer_customer(&conn, &offer)?)?;
         let offer_number = offer.number.clone().unwrap_or_default();
         let intro = fill(&input.intro_text, &offer_number, offer.offer_date);
         let closing = fill(&input.closing_text, &offer_number, offer.offer_date);

@@ -28,6 +28,7 @@ fn field_of(
                 options,
                 link_model,
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap()
@@ -249,6 +250,7 @@ fn unknown_type_reads_as_unsupported() {
                 required: false,
                 options: Vec::new(),
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap_err();

@@ -3,7 +3,11 @@ import type { CustomValue } from "./CustomValue";
 import type { LineInput } from "./LineInput";
 import type { ServiceTime } from "./ServiceTime";
 
-export type DraftInput = { customerId: string, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<LineInput>, paymentMethodIds: Array<string>, projectId: string | null, 
+export type DraftInput = { customerId: string, 
+/**
+ * Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+ */
+attentionId?: string | null, invoiceDate: string, serviceTime: ServiceTime, paymentDays: number, buyerReference: string, orderReference: string, introText: string, closingText: string, lines: Array<LineInput>, paymentMethodIds: Array<string>, projectId: string | null, 
 /**
  * Stundennachweis an die Rechnung hängen.
  */

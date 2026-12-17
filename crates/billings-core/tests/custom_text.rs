@@ -86,6 +86,7 @@ fn no_project_means_empty_project_fields() {
                 options: Vec::new(),
                 link_model: None,
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap();
@@ -116,6 +117,7 @@ fn values_are_formatted_and_archived_fields_unknown() {
                 options: Vec::new(),
                 link_model: None,
                 show_on_documents: false,
+                applies_to: None,
             },
         )
         .unwrap();

@@ -1,7 +1,8 @@
-//! Platzhalter für eigene Felder in Dokumenttexten (`{kunde.kostenstelle}`).
+//! Platzhalter für eigene Felder in Dokumenttexten (`{kunde.kostenstelle}`) und für den
+//! Ansprechpartner (`{ansprechpartner.name}`).
 
 use crate::error::Result;
-use crate::model::custom::{CustomModel, FieldStatus};
+use crate::model::custom::{ATTENTION_KEYS, ATTENTION_PREFIX, CustomModel, FieldStatus};
 use crate::services::custom_fields::{format_value, load_fields, read_values};
 use rusqlite::Connection;
 use std::collections::BTreeMap;
@@ -11,10 +12,18 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PlaceholderValues(pub BTreeMap<String, Option<String>>);
 
-const PREFIXES: [&str; 5] = ["kunde", "artikel", "projekt", "angebot", "rechnung"];
+/// Alle Präfixe; der UI-Scanner (`PlaceholderMenu.svelte`) folgt demselben Muster.
+pub const PREFIXES: [&str; 6] = [
+    "kunde",
+    "artikel",
+    "projekt",
+    "angebot",
+    "rechnung",
+    ATTENTION_PREFIX,
+];
 
 /// Länge des Platzhalters ab `s[0] == '{'`, falls `s` mit einem beginnt; sonst `None`.
-/// Muster: `{(kunde|artikel|projekt|angebot|rechnung).[a-z][a-z0-9_]{0,39}}`.
+/// Muster: `{(kunde|artikel|projekt|angebot|rechnung|ansprechpartner).[a-z][a-z0-9_]{0,39}}`.
 fn token_len(s: &str) -> Option<usize> {
     let rest = s.strip_prefix('{')?;
     let prefix = PREFIXES.iter().find(|p| rest.starts_with(**p))?;
@@ -118,4 +127,64 @@ pub fn placeholder_values(
         }
     }
     Ok(PlaceholderValues(map))
+}
+
+/// Platzhalter des Ansprechpartners: die festen Schlüssel (`name`, `email`, `telefon`,
+/// `position`) und die aktiven Kundenfelder unter `ansprechpartner.`. Ohne Ansprechpartner
+/// sind alle bekannt, aber leer (die Zeile entfällt). Feste Schlüssel gehen vor gleichnamigen
+/// eigenen Feldern.
+pub fn attention_values(
+    conn: &Connection,
+    attention: Option<Uuid>,
+    currency: &str,
+) -> Result<PlaceholderValues> {
+    let mut map = BTreeMap::new();
+    let fields = load_fields(conn, CustomModel::Customer)?
+        .into_iter()
+        .filter(|f| f.status == FieldStatus::Active);
+    let values = match attention {
+        Some(id) => read_values(conn, CustomModel::Customer, Some(id))?
+            .remove(&id)
+            .unwrap_or_default(),
+        None => Default::default(),
+    };
+    for f in fields {
+        let text = values
+            .get(&f.id.to_string())
+            .map(|v| format_value(conn, &f, v, currency))
+            .filter(|s| !s.trim().is_empty());
+        map.insert(format!("{ATTENTION_PREFIX}.{}", f.key), text);
+    }
+    let person = match attention {
+        Some(id) => Some(crate::services::customer::load_customer(conn, id)?),
+        None => None,
+    };
+    for key in ATTENTION_KEYS {
+        let value = person.as_ref().map(|p| match key {
+            "name" => p.display_name(),
+            "email" => p.email.clone(),
+            "telefon" if p.phone.trim().is_empty() => p.mobile.clone(),
+            "telefon" => p.phone.clone(),
+            _ => p.position.clone(),
+        });
+        map.insert(
+            format!("{ATTENTION_PREFIX}.{key}"),
+            value.filter(|v| !v.trim().is_empty()),
+        );
+    }
+    Ok(PlaceholderValues(map))
+}
+
+/// Werte eines Dokuments: eigene Felder der genannten Datensätze und der Ansprechpartner.
+pub fn document_values(
+    conn: &Connection,
+    models: &[(CustomModel, Option<Uuid>)],
+    attention: Option<Uuid>,
+    currency: &str,
+) -> Result<PlaceholderValues> {
+    let mut values = placeholder_values(conn, models, currency)?;
+    values
+        .0
+        .extend(attention_values(conn, attention, currency)?.0);
+    Ok(values)
 }

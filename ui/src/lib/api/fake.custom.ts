@@ -266,6 +266,7 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
         required: input.required, options, linkModel: input.fieldType === "link" ? input.linkModel : null,
         showOnDocuments: input.showOnDocuments, position: existing.length, status: "active",
         createdAt: now(), updatedAt: now(),
+        appliesTo: model === "customer" ? (input.appliesTo ?? "both") : "both",
       }
       fields.set(f.id, f)
       record("fieldCreated", f, null, f)
@@ -288,6 +289,7 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
         if (n > 0) throw invalid("options", `Option „${removed.label}“ wird von ${n} Datensätzen verwendet – blende sie stattdessen aus`)
       }
       Object.assign(f, { label, key: patch.key, required: patch.required, options, showOnDocuments: patch.showOnDocuments })
+      if (f.model === "customer" && patch.appliesTo) f.appliesTo = patch.appliesTo
       if (before.key !== patch.key) onKeyChange?.(f.model, before.key, patch.key)
       touch(f)
       const kind: Revision["kind"] =

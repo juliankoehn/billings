@@ -8,8 +8,9 @@ use super::custom_fields::{
 use super::settings::load_settings;
 use crate::error::{CoreError, Result};
 use crate::model::custom::{
-    ConversionFailure, CustomField, CustomModel, CustomValue, FieldOption, FieldPatch, FieldStatus,
-    FieldType, FieldUsage, Revision, RevisionKind, TypeChangePreview, parse_decimal_input,
+    ATTENTION_KEYS, ATTENTION_PREFIX, ConversionFailure, CustomField, CustomModel, CustomValue,
+    FieldOption, FieldPatch, FieldStatus, FieldType, FieldUsage, Revision, RevisionKind,
+    TypeChangePreview, parse_decimal_input,
 };
 use crate::model::settings::Settings;
 use crate::model::{now, ts};
@@ -95,8 +96,15 @@ fn settings_texts(s: &mut Settings) -> [(&'static str, DocText, &mut String); 5]
     ]
 }
 
-fn placeholder(model: CustomModel, key: &str) -> String {
-    format!("{{{}.{key}}}", model.placeholder_prefix())
+/// Alle Platzhalter eines Felds: Kundenfelder auch als `{ansprechpartner.x}`, außer der
+/// Schlüssel ist ein fester Ansprechpartner-Wert (der geht vor).
+fn field_placeholders(model: CustomModel, key: &str) -> Vec<String> {
+    model
+        .placeholder_prefixes()
+        .iter()
+        .filter(|p| **p != ATTENTION_PREFIX || !ATTENTION_KEYS.contains(&key))
+        .map(|p| format!("{{{p}.{key}}}"))
+        .collect()
 }
 
 /// Ersetzt `{prefix.alt}` durch `{prefix.neu}` in den Vorgabetexten der Einstellungen und in
@@ -108,13 +116,22 @@ pub(super) fn rewrite_placeholders(
     old_key: &str,
     new_key: &str,
 ) -> Result<()> {
-    let old = placeholder(model, old_key);
-    let new = placeholder(model, new_key);
+    let old = field_placeholders(model, old_key);
+    let new = field_placeholders(model, new_key);
+    // `kunde` steht immer vorn; `ansprechpartner` nur, wenn alter und neuer Schlüssel ein
+    // eigenes Feld meinen (nicht einen festen Ansprechpartner-Wert).
+    for (old, new) in old.iter().zip(&new) {
+        rewrite_one(tx, model, old, new)?;
+    }
+    Ok(())
+}
+
+fn rewrite_one(tx: &Transaction, model: CustomModel, old: &str, new: &str) -> Result<()> {
     let mut settings = load_settings(tx)?;
     let mut changed = false;
     for (_, doc, text) in settings_texts(&mut settings) {
-        if applies(model, doc) && text.contains(&old) {
-            *text = text.replace(&old, &new);
+        if applies(model, doc) && text.contains(old) {
+            *text = text.replace(old, new);
             changed = true;
         }
     }
@@ -474,6 +491,7 @@ fn same_state(a: &CustomField, b: &CustomField) -> bool {
         && a.link_model == b.link_model
         && a.show_on_documents == b.show_on_documents
         && a.status == b.status
+        && a.applies_to == b.applies_to
 }
 
 /// Grund, warum eine Revision nicht zurückgenommen werden kann (`None` = möglich), für
@@ -583,11 +601,16 @@ impl CustomFieldService<'_> {
                 |r| r.get(0),
             )?
         };
-        let ph = placeholder(model, &field.key);
+        let phs = field_placeholders(model, &field.key);
+        let ph = phs[0].clone();
+        // Zweiter Platzhalter (Ansprechpartner), sonst derselbe noch einmal.
+        let ph2 = phs.get(1).cloned().unwrap_or_else(|| ph.clone());
         let mut settings = load_settings(&conn)?;
         let templates = settings_texts(&mut settings)
             .into_iter()
-            .filter(|(_, doc, text)| applies(model, *doc) && text.contains(&ph))
+            .filter(|(_, doc, text)| {
+                applies(model, *doc) && phs.iter().any(|p| text.contains(p.as_str()))
+            })
             .map(|(label, _, _)| label.to_string())
             .collect();
         let mut drafts = Vec::new();
@@ -603,11 +626,12 @@ impl CustomFieldService<'_> {
                 "SELECT d.number, COALESCE(NULLIF(c.company_name, ''), c.contact_name, '') \
                  FROM {table} d LEFT JOIN customers c ON c.id = d.customer_id \
                  WHERE d.status IN ({editable}) \
-                 AND (instr(d.intro_text, ?1) > 0 OR instr(d.closing_text, ?1) > 0) \
+                 AND (instr(d.intro_text, ?1) > 0 OR instr(d.closing_text, ?1) > 0 \
+                      OR instr(d.intro_text, ?2) > 0 OR instr(d.closing_text, ?2) > 0) \
                  ORDER BY d.created_at, d.id"
             ))?;
             let names = stmt
-                .query_map([&ph], |r| {
+                .query_map([&ph, &ph2], |r| {
                     Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -802,6 +826,7 @@ impl CustomFieldService<'_> {
                         required: before.required,
                         options: before.options,
                         show_on_documents: before.show_on_documents,
+                        applies_to: Some(before.applies_to),
                     },
                 )?;
             }

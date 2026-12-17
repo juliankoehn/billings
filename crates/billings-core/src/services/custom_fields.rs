@@ -789,7 +789,7 @@ pub(super) fn from_stored(field: &CustomField, v: Value) -> Option<CustomValue> 
 }
 
 /// Liest die Werte aktiver Felder; `only` beschränkt auf einen Datensatz.
-fn read_values(
+pub(crate) fn read_values(
     conn: &Connection,
     model: CustomModel,
     only: Option<Uuid>,

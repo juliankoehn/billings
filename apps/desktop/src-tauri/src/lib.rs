@@ -3,6 +3,7 @@ mod commands;
 mod contacts;
 #[cfg(target_os = "macos")]
 mod contacts_mac;
+mod custom_fields;
 mod environment;
 mod integrations;
 mod secrets;
@@ -43,6 +44,23 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            custom_fields::custom_fields_list,
+            custom_fields::custom_field_create,
+            custom_fields::custom_field_update,
+            custom_fields::custom_fields_reorder,
+            custom_fields::custom_field_archive,
+            custom_fields::custom_field_restore,
+            custom_fields::custom_field_usage,
+            custom_fields::custom_field_delete,
+            custom_fields::custom_field_type_preview,
+            custom_fields::custom_field_change_type,
+            custom_fields::custom_revisions,
+            custom_fields::custom_revision_undo,
+            custom_fields::custom_values,
+            custom_fields::custom_values_all,
+            custom_fields::custom_filter,
+            custom_fields::list_view_get,
+            custom_fields::list_view_save,
             commands::app_version,
             commands::app_update_allowed,
             commands::app_open_data_dir,

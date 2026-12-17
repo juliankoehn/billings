@@ -133,6 +133,40 @@ describe("fake crm tags and change log", () => {
     expect((await api.tagUpdate(b2b.id, "Geschäftskunde", "green")).label).toBe("Geschäftskunde")
   })
 
+  it("sets only the status and logs it", async () => {
+    const api = createFakeApi()
+    const [, interested] = await api.crmStatuses("company")
+    const [personLead] = await api.crmStatuses("person")
+    const acme = await api.customersCreate(company("ACME"))
+    await api.customersUpdate(acme.id, company("ACME", { customerNumber: acme.customerNumber, city: "Köln" }))
+    const after = await api.customersSetStatus(acme.id, interested.id)
+    expect(after).toMatchObject({ statusId: interested.id, city: "Köln" })
+    await api.customersSetStatus(acme.id, interested.id)
+    const log = (await api.customersChanges(acme.id)).map((c) => [c.field, c.oldValue, c.newValue, c.source])
+    expect(log.slice(0, 2)).toEqual([
+      ["status", "Lead", "Interessent", "manual"],
+      ["city", "Berlin", "Köln", "manual"],
+    ])
+    await expect(api.customersSetStatus(acme.id, personLead.id)).rejects.toMatchObject({ code: "validation" })
+    await expect(api.customersSetStatus("nope", interested.id)).rejects.toMatchObject({ code: "notFound" })
+  })
+
+  it("equal timestamps survive paging with the cursor", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    for (const t of ["a", "b", "c", "d", "e"])
+      await api.notesCreate({ title: t, body: "", notedAt: "2020-01-01T12:00:00Z", links: [{ entity: "customer", entityId: acme.id }] })
+    const all = (await api.timelineForCustomer(acme.id, false)).entries
+    const paged = []
+    let cursor: string | null | undefined
+    do {
+      const p = await api.timelineForCustomer(acme.id, false, 2, cursor)
+      paged.push(...p.entries)
+      cursor = p.nextCursor
+    } while (cursor)
+    expect(paged).toEqual(all)
+  })
+
   it("filters customers by status and tags", async () => {
     const api = createFakeApi()
     const [lead, interested] = await api.crmStatuses("company")
@@ -192,7 +226,7 @@ describe("fake notes and timeline", () => {
     await api.offersFinalize(offer.id)
     await api.offersAccept(offer.id, [])
 
-    const own = await api.timelineForCustomer(acme.id, false)
+    const own = (await api.timelineForCustomer(acme.id, false)).entries
     const kinds = own.map((e) => e.kind)
     expect(kinds).not.toContain("note")
     expect(kinds).toEqual(expect.arrayContaining(["invoiceIssued", "invoicePaid", "invoiceCancelled", "offerCreated", "offerAccepted", "change"]))
@@ -202,15 +236,17 @@ describe("fake notes and timeline", () => {
     const ats = own.map((e) => e.at)
     expect([...ats].sort().reverse()).toEqual(ats)
 
-    const all = await api.timelineForCustomer(acme.id, true)
+    const all = (await api.timelineForCustomer(acme.id, true)).entries
     const n = all.find((e) => e.kind === "note")!
     expect(n).toMatchObject({ noteId: note.id, customerId: anna.id, title: "Erstgespräch" })
     expect(all.some((e) => e.kind === "change" && e.customerId === anna.id)).toBe(true)
 
     const page = await api.timelineForCustomer(acme.id, true, 2)
-    expect(page).toEqual(all.slice(0, 2))
-    const next = await api.timelineForCustomer(acme.id, true, 50, page[1].at)
-    expect(next.every((e) => e.at < page[1].at)).toBe(true)
+    expect(page.entries).toEqual(all.slice(0, 2))
+    expect(page.nextCursor).toEqual(expect.any(String))
+    const next = await api.timelineForCustomer(acme.id, true, 50, page.nextCursor)
+    expect(next.entries).toEqual(all.slice(2))
+    expect(next.nextCursor).toBeNull()
   })
 
   it("shows documents to a contact person who is the attention", async () => {
@@ -223,7 +259,7 @@ describe("fake notes and timeline", () => {
       lines: [{ articleId: null, title: "Beratung", description: "", quantity: "1", unitCode: "HUR", unitPrice: "100.00", taxRate: "19", timeEntryIds: [], offerLineId: null }],
     } as never)
     await api.invoicesIssue(draft.id)
-    const entries = await api.timelineForCustomer(anna.id, false)
+    const { entries } = await api.timelineForCustomer(anna.id, false)
     expect(entries.find((e) => e.kind === "invoiceIssued")).toMatchObject({ invoiceId: draft.id, customerId: anna.id })
   })
 })

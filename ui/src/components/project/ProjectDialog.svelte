@@ -65,6 +65,9 @@
   let customFields = $state<CustomField[] | null>(null)
   let customValues = $state<CustomValues>({})
 
+  /** Ansprechpersonen gehören zur Empfänger-Firma: Wechselt der Empfänger, entfallen sie. */
+  const recipientChanged = $derived(!!project && customer !== project.customerId)
+  const dropsContacts = $derived(recipientChanged && (project?.contacts.length ?? 0) > 0)
   const hourProducts = $derived(catalog.filter((a) => a.unitCode === "HUR" && !rates.some((r) => r.articleId === a.id)))
   const toInput = (v: string | null) => (v ?? "").replace(".", ",")
 
@@ -157,6 +160,7 @@
         billingIncrementMinutes: Number(increment), billable, startDate, endDate, includeTimeReport,
         rates: rates.map((r, i) => ({ articleId: r.articleId, hourlyRate: rateValues[i] ?? null })),
         custom: customFields ? $state.snapshot(customValues) : undefined,
+        contacts: project && !recipientChanged ? project.contacts.map((c) => ({ personId: c.personId, role: c.role })) : [],
       }
       const saved = project ? await api.projectsUpdate(project.id, input) : await api.projectsCreate(input)
       toast(project ? "Projekt gespeichert" : "Projekt angelegt")
@@ -178,8 +182,11 @@
     <DialogTitle>{project ? "Projekt bearbeiten" : "Neues Projekt"}</DialogTitle>
     <DialogDescription>Budget, Laufzeit und Leistungen. Rechnungen und Zeit ordnest du danach zu.</DialogDescription>
     <form onsubmit={save} class="dialog-form">
-      {#if !project && !customerId}
+      {#if project || !customerId}
         <RecipientPicker bind:customerId={customer} withAttention={false} error={err("customerId")} class="wide" />
+        {#if dropsContacts}
+          <p class="hint wide" role="note">Neuer Empfänger: Die Ansprechpersonen werden beim Speichern entfernt.</p>
+        {/if}
       {/if}
       <TextField label="Name" bind:value={name} error={err("name")} placeholder="z. B. Website-Relaunch" />
       <TextField label="Projektnummer" bind:value={number} placeholder={project ? "" : "automatisch"} description={project ? "Steht auf der Rechnung und in der E-Rechnung." : "Leer lassen: nächste Nummer aus dem Nummernkreis."} />

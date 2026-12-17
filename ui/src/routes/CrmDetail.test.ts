@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/svelte"
+import { fireEvent, render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
@@ -49,6 +49,25 @@ test("status picker shows the current status and a change appears in the timelin
     expect(first).toHaveTextContent("Kunde")
     expect(first).toHaveTextContent("manuell")
   })
+})
+
+test("setting the status sends only the status and keeps changes made meanwhile", async () => {
+  const api = createFakeApi()
+  const acme = await api.customersCreate(company("ACME GmbH"))
+  const update = vi.spyOn(api, "customersUpdate")
+  start(`#/companies/${acme.id}`, api)
+  const user = userEvent.setup()
+  const trigger = await screen.findByRole("button", { name: "Status: Lead" })
+  // Änderung aus einem anderen Fenster, nachdem die Seite geladen ist.
+  await api.customersUpdate(acme.id, company("ACME GmbH", { customerNumber: acme.customerNumber, city: "Köln" }))
+  update.mockClear()
+  await user.click(trigger)
+  await user.click(await screen.findByRole("menuitem", { name: "Kunde" }))
+  expect(await screen.findByRole("button", { name: "Status: Kunde" })).toBeInTheDocument()
+  expect(update).not.toHaveBeenCalled()
+  expect((await api.customersGet(acme.id)).city).toBe("Köln")
+  const log = await api.customersChanges(acme.id)
+  expect(log.filter((c) => c.field === "city").map((c) => c.newValue)).toEqual(["Köln"])
 })
 
 test("archived current status stays visible but is not offered", async () => {
@@ -151,7 +170,29 @@ test("timeline filter chips and document entries link to the invoice", async () 
   await vi.waitFor(async () => expect((await entries()).length).toBeGreaterThanOrEqual(3))
 })
 
-test("“Mehr laden” loads older entries with before", async () => {
+test("“Mehr laden” after a backdated note continues from the last server page", async () => {
+  const api = createFakeApi()
+  const acme = await api.customersCreate(company("ACME GmbH"))
+  for (let i = 1; i <= 24; i++)
+    await api.notesCreate({
+      title: `Notiz ${i}`, body: "", notedAt: `2026-01-${String(i).padStart(2, "0")}T12:00:00Z`,
+      links: [{ entity: "customer", entityId: acme.id }],
+    })
+  start(`#/companies/${acme.id}`, api)
+  const user = userEvent.setup()
+  await vi.waitFor(async () => expect(await entries()).toHaveLength(20))
+  await user.type(screen.getByRole("textbox", { name: "Titel (optional)" }), "Alt")
+  await fireEvent.input(screen.getByLabelText("Datum"), { target: { value: "2020-01-01T10:00" } })
+  await user.click(screen.getByRole("button", { name: "Notiz speichern" }))
+  await vi.waitFor(async () => expect(await entries()).toHaveLength(21))
+  expect((await entries()).at(-1)).toHaveTextContent("Alt")
+  await user.click(screen.getByRole("button", { name: "Mehr laden" }))
+  await vi.waitFor(async () => expect(await entries()).toHaveLength(26))
+  const titles = (await entries()).map((e) => e.querySelector("a")?.textContent ?? "")
+  expect(titles.slice(-6)).toEqual(["Notiz 5", "Notiz 4", "Notiz 3", "Notiz 2", "Notiz 1", "Alt"])
+})
+
+test("“Mehr laden” loads older entries with the cursor", async () => {
   const api = createFakeApi()
   const acme = await api.customersCreate(company("ACME GmbH"))
   for (let i = 1; i <= 24; i++)

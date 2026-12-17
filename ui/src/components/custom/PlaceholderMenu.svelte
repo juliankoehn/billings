@@ -43,12 +43,26 @@
   type Item = { token: string; label: string }
   type Group = { id: string; label: string; items: Item[] }
 
+  /**
+   * Ein Eintrag je Platzhalter: Firmen- und Kontaktfeld mit gleichem Schlüssel teilen sich
+   * `{kunde.…}`; dann gilt die Beschriftung des Firmenfelds.
+   */
+  function uniqueItems(fields: CustomField[], token: (f: CustomField) => string): Item[] {
+    const byToken = new Map<string, CustomField>()
+    for (const f of fields) {
+      const t = token(f)
+      const seen = byToken.get(t)
+      if (!seen || (seen.appliesTo !== "company" && f.appliesTo === "company")) byToken.set(t, f)
+    }
+    return [...byToken].map(([t, f]) => ({ token: t, label: f.label }))
+  }
+
   /** Menügruppen je Modell, dazu der Ansprechpartner aus festen Werten und Kontaktfeldern. */
   export function placeholderGroups(models: CustomModel[], lists: CustomField[][]): { groups: Group[]; known: Set<string> } {
     const groups: Group[] = models.map((model, i) => ({
       id: model,
       label: model === "customer" ? "Empfänger" : modelLabel(model),
-      items: lists[i].map((f) => ({ token: tokenOf(f), label: f.label })),
+      items: uniqueItems(lists[i], tokenOf),
     }))
     const known = new Set(groups.flatMap((g) => g.items.map((i) => i.token)))
     const customer = lists[models.indexOf("customer")] ?? []
@@ -62,9 +76,10 @@
       label: "Ansprechpartner",
       items: [
         ...ATTENTION_FIXED.map((f) => ({ token: attention(f.key), label: f.label })),
-        ...customer
-          .filter((f) => f.appliesTo !== "company" && !fixedKeys.has(f.key))
-          .map((f) => ({ token: attention(f.key), label: f.label })),
+        ...uniqueItems(
+          customer.filter((f) => f.appliesTo !== "company" && !fixedKeys.has(f.key)),
+          (f) => attention(f.key),
+        ),
       ],
     })
     return { groups, known }

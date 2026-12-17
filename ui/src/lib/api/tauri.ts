@@ -165,14 +165,15 @@ export function createTauriApi(): BillingsApi {
     tagArchive: (id) => call("tag_archive", { id }),
     tagUnarchive: (id) => call("tag_unarchive", { id }),
     customersSetTags: (customerId, tagIds) => call("customers_set_tags", { customerId, tagIds }),
+    customersSetStatus: (customerId, statusId) => call("customers_set_status", { customerId, statusId }),
     customersChanges: (customerId) => call("customers_changes", { customerId }),
     notesList: (filter) => call("notes_list", { filter }),
     notesGet: (id) => call("notes_get", { id }),
     notesCreate: (input) => call("notes_create", { input }),
     notesUpdate: (id, input) => call("notes_update", { id, input }),
     notesDelete: (id) => call("notes_delete", { id }),
-    timelineForCustomer: (customerId, includeContacts, limit, before) =>
-      call("timeline_for_customer", { customerId, includeContacts, limit: limit ?? null, before: before ?? null }),
+    timelineForCustomer: (customerId, includeContacts, limit, cursor) =>
+      call("timeline_for_customer", { customerId, includeContacts, limit: limit ?? null, cursor: cursor ?? null }),
     savedViews: (list) => call("saved_views_list", { list }),
     savedViewSave: (id, input) => call("saved_view_save", { id, input }),
     savedViewRename: (id, name) => call("saved_view_rename", { id, name }),

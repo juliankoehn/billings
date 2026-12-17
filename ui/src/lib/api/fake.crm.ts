@@ -20,6 +20,7 @@ import type { SavedViewInput } from "./generated/SavedViewInput"
 import type { Settings } from "./generated/Settings"
 import type { Tag } from "./generated/Tag"
 import type { TimelineEntry } from "./generated/TimelineEntry"
+import type { TimelinePage } from "./generated/TimelinePage"
 
 // In-memory Nachbildung von Status, Tags, Protokoll, Notizen, Zeitleiste und gespeicherten
 // Ansichten des Core, nur für UI-Tests. Fehlertexte wie im Core.
@@ -265,7 +266,7 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
   // --- Zeitleiste ---------------------------------------------------------------------
   const iso = (s: string) => new Date(s.length === 10 ? `${s}T00:00:00Z` : s).toISOString()
   const stampOf = (key: string, fallback: string) => stamps.get(key) ?? iso(fallback)
-  const timeline = (customerId: string, includeContacts: boolean, limit = 50, before?: string): TimelineEntry[] => {
+  const timeline = (customerId: string, includeContacts: boolean, limit = 50, cursor?: string | null): TimelinePage => {
     const subject = customers.get(customerId)
     if (!subject) throw notFound()
     const members = [customerId]
@@ -311,11 +312,24 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     }
     const sourceId = (e: TimelineEntry) =>
       e.kind === "note" ? e.noteId : e.kind === "change" ? e.changeId : "invoiceId" in e ? e.invoiceId : e.offerId
+    // Wie im Core: Zeit absteigend, dann Art, dann Quell-ID; der Cursor ist der Schlüssel des
+    // letzten Eintrags der vorigen Seite (exklusiv).
+    type Key = [number, string, string]
+    const keyOf = (e: TimelineEntry): Key => [Date.parse(e.at), e.kind, sourceId(e)]
+    const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0)
+    const order = (a: Key, b: Key) => b[0] - a[0] || cmp(a[1], b[1]) || cmp(a[2], b[2])
+    let after: Key | null = null
+    if (cursor) {
+      const [at, kind, src, ...rest] = cursor.split("|")
+      if (!src || rest.length || Number.isNaN(Date.parse(at))) throw invalid("cursor", "Ungültiger Seitenzeiger")
+      after = [Date.parse(at), kind, src]
+    }
     const max = Math.min(200, Math.max(1, limit))
-    return out
-      .filter((e) => !before || Date.parse(e.at) < Date.parse(before))
-      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || a.kind.localeCompare(b.kind) || sourceId(a).localeCompare(sourceId(b)))
-      .slice(0, max)
+    const sorted = out.filter((e) => !after || order(after, keyOf(e)) < 0).sort((a, b) => order(keyOf(a), keyOf(b)))
+    const entries = sorted.slice(0, max)
+    const last = entries.at(-1)
+    const nextCursor = sorted.length > max && last ? `${last.at}|${last.kind}|${sourceId(last)}` : null
+    return { entries, nextCursor }
   }
 
   const api = {
@@ -414,6 +428,16 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
       recordChanges(before, next, "manual")
       return structuredClone(next)
     },
+    async customersSetStatus(customerId: string, statusId: string): Promise<Customer> {
+      const before = customers.get(customerId)
+      if (!before) throw notFound()
+      const status = settleStatus(before.kind, statusId, before.statusId)
+      if (status === before.statusId) return structuredClone(before)
+      const next = { ...before, statusId: status }
+      customers.set(customerId, next)
+      recordChanges(before, next, "manual")
+      return structuredClone(next)
+    },
     async customersChanges(customerId: string): Promise<Change[]> {
       return changes.filter((c) => c.customerId === customerId).reverse().map((c) => structuredClone(c))
     },
@@ -447,8 +471,8 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     async notesDelete(noteId: string): Promise<void> {
       note(noteId).deleted = true
     },
-    async timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, before?: string): Promise<TimelineEntry[]> {
-      return structuredClone(timeline(customerId, includeContacts, limit, before))
+    async timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, cursor?: string | null): Promise<TimelinePage> {
+      return structuredClone(timeline(customerId, includeContacts, limit, cursor))
     },
     async savedViews(list: string): Promise<SavedView[]> {
       if (!LIST_MODEL[list]) throw invalid("list", "Unbekannte Liste")

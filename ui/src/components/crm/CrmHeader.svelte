@@ -4,7 +4,6 @@
   import type { CrmStatus } from "../../lib/api/generated/CrmStatus"
   import type { Customer } from "../../lib/api/generated/Customer"
   import type { Tag } from "../../lib/api/generated/Tag"
-  import { inputOf } from "../../lib/crm"
   import StatusPicker from "./StatusPicker.svelte"
   import TagPicker from "./TagPicker.svelte"
 
@@ -34,7 +33,7 @@
     }
   }
 
-  const setStatus = (statusId: string) => run(() => api.customersUpdate(record.id, { ...inputOf(record), statusId }))
+  const setStatus = (statusId: string) => run(() => api.customersSetStatus(record.id, statusId))
   const setTags = (tagIds: string[]) => run(() => api.customersSetTags(record.id, tagIds))
 
   async function createTag(label: string, color: Tag["color"]) {

@@ -69,7 +69,7 @@ import type { NoteInput } from "./generated/NoteInput"
 import type { SavedView } from "./generated/SavedView"
 import type { SavedViewInput } from "./generated/SavedViewInput"
 import type { Tag } from "./generated/Tag"
-import type { TimelineEntry } from "./generated/TimelineEntry"
+import type { TimelinePage } from "./generated/TimelinePage"
 
 /** Werte eigener Felder, nach Feld-ID. */
 export type CustomValues = { [fieldId: string]: CustomValue }
@@ -215,6 +215,8 @@ export interface BillingsApi {
   tagUnarchive(id: string): Promise<Tag>
   /** Ersetzt die Tags einer Firma oder eines Kontakts. */
   customersSetTags(customerId: string, tagIds: string[]): Promise<Customer>
+  /** Setzt nur den Status einer Firma oder eines Kontakts (übrige Felder bleiben). */
+  customersSetStatus(customerId: string, statusId: string): Promise<Customer>
   /** Änderungsprotokoll, neueste zuerst. */
   customersChanges(customerId: string): Promise<Change[]>
   notesList(filter: NoteFilter): Promise<Note[]>
@@ -222,8 +224,8 @@ export interface BillingsApi {
   notesCreate(input: NoteInput): Promise<Note>
   notesUpdate(id: string, input: NoteInput): Promise<Note>
   notesDelete(id: string): Promise<void>
-  /** Zeitleiste, neueste zuerst; `before` exklusiv (ISO-Zeitstempel), `limit` Vorgabe 50. */
-  timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, before?: string): Promise<TimelineEntry[]>
+  /** Zeitleiste, neueste zuerst; `cursor` = `nextCursor` der vorigen Seite, `limit` Vorgabe 50. */
+  timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, cursor?: string | null): Promise<TimelinePage>
   /** Gespeicherte Ansichten einer Liste (ohne Standardansicht). */
   savedViews(list: string): Promise<SavedView[]>
   /** `id = null` legt an, sonst ersetzen. */

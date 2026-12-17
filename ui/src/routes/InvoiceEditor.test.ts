@@ -275,3 +275,23 @@ test("attention_placeholders_are_known", async () => {
   expect(await screen.findByText("Unbekanntes Feld: {ansprechpartner.tippfehler}")).toBeInTheDocument()
   void api
 })
+
+test("placeholder_menu_lists_a_split_pair_once_with_the_company_label", async () => {
+  const { api, inv } = await invoiceWithFields("Hallo")
+  const base = { fieldType: "text" as const, required: false, options: [], linkModel: null, showOnDocuments: false }
+  await api.customFieldCreate("customer", { ...base, label: "Region Kontakt", key: "region", appliesTo: "person" })
+  await api.customFieldCreate("customer", { ...base, label: "Region", key: "region", appliesTo: "company" })
+  window.location.hash = `#/invoices/${inv.id}`
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await screen.findByRole("textbox", { name: "Einleitungstext" })
+  await user.click(await screen.findByRole("button", { name: "Feld einfügen: Einleitungstext" }))
+  const menu = await screen.findByRole("menu")
+  const recipient = within(menu).getByRole("group", { name: "Empfänger" })
+  const items = within(recipient).getAllByRole("menuitem").filter((i) => i.textContent?.includes("{kunde.region}"))
+  expect(items).toHaveLength(1)
+  expect(items[0]).toHaveTextContent("Region {kunde.region}")
+  expect(items[0]).not.toHaveTextContent("Region Kontakt")
+  const attention = within(menu).getByRole("group", { name: "Ansprechpartner" })
+  expect(within(attention).getAllByRole("menuitem").filter((i) => i.textContent?.includes("{ansprechpartner.region}"))).toHaveLength(1)
+})

@@ -40,13 +40,17 @@
 
   const shown = $derived(entries.filter((e) => matchesFilter(e, filter)))
 
+  /** Cursor der zuletzt vom Server gelieferten Seite (nie aus lokal eingefügten Notizen). */
+  let cursor = $state<string | null>(null)
+
   async function load() {
     busy = true
     error = null
     try {
       const page = await api.timelineForCustomer(customerId, includeContacts, PAGE)
-      entries = page
-      hasMore = page.length === PAGE
+      entries = page.entries
+      cursor = page.nextCursor
+      hasMore = page.nextCursor !== null
     } catch (e) {
       error = toApiError(e).message
     } finally {
@@ -55,13 +59,15 @@
   }
 
   async function more() {
-    const last = entries.at(-1)
-    if (!last) return
+    if (!cursor) return
     busy = true
     try {
-      const page = await api.timelineForCustomer(customerId, includeContacts, PAGE, last.at)
-      entries = [...entries, ...page]
-      hasMore = page.length === PAGE
+      const page = await api.timelineForCustomer(customerId, includeContacts, PAGE, cursor)
+      // Lokal eingefügte Notizen können auf der neuen Seite erneut kommen.
+      const known = new Set(entries.map(keyOf))
+      entries = [...entries, ...page.entries.filter((e) => !known.has(keyOf(e)))].sort(newestFirst)
+      cursor = page.nextCursor
+      hasMore = page.nextCursor !== null
     } catch (e) {
       error = toApiError(e).message
     } finally {
@@ -69,9 +75,11 @@
     }
   }
 
+  const newestFirst = (a: TimelineEntry, b: TimelineEntry) => Date.parse(b.at) - Date.parse(a.at)
+
   function added(note: Note) {
     const entry: TimelineEntry = { kind: "note", at: note.notedAt, customerId, noteId: note.id, title: note.title, body: note.body }
-    entries = [entry, ...entries].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    entries = [entry, ...entries].sort(newestFirst)
   }
 
   onMount(async () => {

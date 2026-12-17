@@ -1,6 +1,4 @@
 import type { ChangeSource } from "./api/generated/ChangeSource"
-import type { Customer } from "./api/generated/Customer"
-import type { CustomerInput } from "./api/generated/CustomerInput"
 import type { CustomField } from "./api/generated/CustomField"
 import type { TimelineEntry } from "./api/generated/TimelineEntry"
 
@@ -69,14 +67,6 @@ export const paragraphs = (text: string) =>
     .split(/\r?\n\s*\r?\n/)
     .map((p) => p.trim())
     .filter(Boolean)
-
-export const inputOf = (c: Customer): CustomerInput => ({
-  customerNumber: c.customerNumber, companyName: c.companyName, contactName: c.contactName, street: c.street,
-  postalCode: c.postalCode, city: c.city, country: c.country, email: c.email, vatId: c.vatId, leitwegId: c.leitwegId,
-  note: c.note, taxMode: c.taxMode, paymentDays: c.paymentDays, paymentMethodIds: c.paymentMethodIds,
-  eInvoiceFormat: c.eInvoiceFormat, kind: c.kind, companyId: c.companyId, firstName: c.firstName, lastName: c.lastName,
-  position: c.position, phone: c.phone, mobile: c.mobile, statusId: c.statusId,
-})
 
 /** Wert für `<input type="datetime-local">` in lokaler Zeit. */
 export function toLocalInput(d: Date): string {

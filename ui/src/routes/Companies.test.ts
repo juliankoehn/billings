@@ -27,15 +27,15 @@ async function withContacts() {
   return { api, acme, beta }
 }
 
-test("navigation shows Firmen and Kontakte instead of Kunden", async () => {
+test("navigation groups Firmen and Kontakte in the CRM menu", async () => {
   start("#/companies")
   const nav = screen.getByRole("navigation", { name: "Hauptnavigation" })
-  const links = within(nav).getAllByRole("link").map((l) => l.textContent?.trim())
-  expect(links).toEqual(expect.arrayContaining(["Projekte", "Firmen", "Kontakte", "Produkte", "Einstellungen"]))
-  expect(links.indexOf("Firmen")).toBe(links.indexOf("Projekte") + 1)
-  expect(links.indexOf("Kontakte")).toBe(links.indexOf("Firmen") + 1)
+  const trigger = within(nav).getByRole("button", { name: "CRM" })
+  expect(trigger).toHaveAttribute("aria-current", "true")
   expect(within(nav).queryByRole("link", { name: "Kunden" })).not.toBeInTheDocument()
-  expect(within(nav).getByRole("link", { name: "Firmen" })).toHaveAttribute("aria-current", "page")
+  await userEvent.click(trigger)
+  expect(await within(nav).findByRole("link", { name: "Firmen" })).toHaveAttribute("aria-current", "page")
+  expect(within(nav).getByRole("link", { name: "Kontakte" })).toBeInTheDocument()
   expect(await screen.findByRole("heading", { level: 1, name: "Firmen" })).toBeInTheDocument()
 })
 

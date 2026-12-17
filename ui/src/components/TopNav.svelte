@@ -15,40 +15,61 @@
   import WindowControls from "./WindowControls.svelte"
 
   const router = useRouter()
-  const documents = [
-    { href: "#/invoices", label: "Rechnungen", match: ["invoices", "invoice"] },
-    { href: "#/offers", label: "Angebote", match: ["offers", "offer"] },
+  type Entry = { href: string; label: string; match: string[] }
+  type Group = { value: string; label: string; entries: Entry[] }
+  const before: Group[] = [
+    {
+      value: "documents",
+      label: "Vorgänge",
+      entries: [
+        { href: "#/invoices", label: "Rechnungen", match: ["invoices", "invoice"] },
+        { href: "#/offers", label: "Angebote", match: ["offers", "offer"] },
+      ],
+    },
   ]
-  const items = [
-    { href: "#/projects", label: "Projekte", match: ["projects", "project"] },
-    { href: "#/companies", label: "Firmen", match: ["companies", "company", "companyNew"] },
-    { href: "#/contacts", label: "Kontakte", match: ["contacts", "contact", "contactNew"] },
+  const projects: Entry = { href: "#/projects", label: "Projekte", match: ["projects", "project"] }
+  const crm: Group = {
+    value: "crm",
+    label: "CRM",
+    entries: [
+      { href: "#/companies", label: "Firmen", match: ["companies", "company", "companyNew"] },
+      { href: "#/contacts", label: "Kontakte", match: ["contacts", "contact", "contactNew"] },
+    ],
+  }
+  const after: Entry[] = [
     { href: "#/products", label: "Produkte", match: ["products"] },
     { href: "#/settings", label: "Einstellungen", match: ["settings"] },
   ]
   const isCurrent = (match: string[]) => match.includes(router.route.name)
-  const documentsActive = $derived(documents.some((d) => isCurrent(d.match)))
+  const groupActive = (g: Group) => g.entries.some((e) => isCurrent(e.match))
 </script>
+
+{#snippet group(g: Group)}
+  <NavigationMenuItem value={g.value}>
+    <NavigationMenuTrigger aria-current={groupActive(g) ? "true" : undefined}>{g.label}</NavigationMenuTrigger>
+    <NavigationMenuContent>
+      <ul>
+        {#each g.entries as e (e.href)}
+          <li><NavigationMenuLink href={e.href} current={isCurrent(e.match)}>{e.label}</NavigationMenuLink></li>
+        {/each}
+      </ul>
+    </NavigationMenuContent>
+  </NavigationMenuItem>
+{/snippet}
+{#snippet link(item: Entry)}
+  <NavigationMenuItem>
+    <NavigationMenuLink href={item.href} current={isCurrent(item.match)}>{item.label}</NavigationMenuLink>
+  </NavigationMenuItem>
+{/snippet}
 
 <header class="band" data-tauri-drag-region data-frame={isDesktop ? (isMac ? "mac" : "custom") : undefined}>
   <a class="mark" href="#/invoices"><span class="r" aria-hidden="true">R</span>Billings</a>
   <NavigationMenu aria-label="Hauptnavigation" class="nav">
     <NavigationMenuList>
-      <NavigationMenuItem value="documents">
-        <NavigationMenuTrigger aria-current={documentsActive ? "true" : undefined}>Vorgänge</NavigationMenuTrigger>
-        <NavigationMenuContent>
-          <ul>
-            {#each documents as doc (doc.href)}
-              <li><NavigationMenuLink href={doc.href} current={isCurrent(doc.match)}>{doc.label}</NavigationMenuLink></li>
-            {/each}
-          </ul>
-        </NavigationMenuContent>
-      </NavigationMenuItem>
-      {#each items as item (item.href)}
-        <NavigationMenuItem>
-          <NavigationMenuLink href={item.href} current={isCurrent(item.match)}>{item.label}</NavigationMenuLink>
-        </NavigationMenuItem>
-      {/each}
+      {#each before as g (g.value)}{@render group(g)}{/each}
+      {@render link(projects)}
+      {@render group(crm)}
+      {#each after as item (item.href)}{@render link(item)}{/each}
     </NavigationMenuList>
     <NavigationMenuViewport sideOffset={6} />
   </NavigationMenu>

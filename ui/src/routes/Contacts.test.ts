@@ -39,7 +39,7 @@ test("contact list shows name, company link, position, email and phone", async (
   expect(within(row).getByText("030 1234")).toBeInTheDocument()
   expect(within(table).queryByRole("link", { name: /^ACME GmbH$/ })).toBeInTheDocument()
   expect(within(table).getByRole("link", { name: "Max Muster" })).toBeInTheDocument()
-  expect(screen.getByRole("navigation", { name: "Hauptnavigation" }).querySelector('[aria-current="page"]')).toHaveTextContent("Kontakte")
+  expect(screen.getByRole("navigation", { name: "Hauptnavigation" }).querySelector('[aria-current="true"]')).toHaveTextContent("CRM")
 })
 
 test("filter shows only contacts without company", async () => {

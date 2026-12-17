@@ -7,9 +7,10 @@ test("navigates between sections", async () => {
   window.location.hash = ""
   render(App, { props: { api: createFakeApi() } })
   expect(await screen.findByRole("heading", { level: 1, name: "Vorgänge" })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole("link", { name: "Firmen" }))
+  await userEvent.click(screen.getByRole("button", { name: "CRM" }))
+  await userEvent.click(await screen.findByRole("link", { name: "Firmen" }))
   expect(await screen.findByRole("heading", { level: 1, name: "Firmen" })).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "Firmen" })).toHaveAttribute("aria-current", "page")
+  expect(screen.getByRole("button", { name: "CRM" })).toHaveAttribute("aria-current", "true")
   expect(screen.getByRole("button", { name: "Vorgänge" })).not.toHaveAttribute("aria-current")
 })
 

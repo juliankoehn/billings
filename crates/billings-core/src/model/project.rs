@@ -1,3 +1,4 @@
+use crate::model::custom::CustomValues;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -104,6 +105,10 @@ pub struct ProjectInput {
     pub include_time_report: bool,
     #[serde(default)]
     pub rates: Vec<ProjectRateInput>,
+    /// `None`: eigene Werte unverändert lassen; `Some`: vollständiger Ersatz.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub custom: Option<CustomValues>,
 }
 
 impl Default for ProjectInput {
@@ -123,6 +128,7 @@ impl Default for ProjectInput {
             color: String::new(),
             include_time_report: true,
             rates: Vec::new(),
+            custom: None,
         }
     }
 }

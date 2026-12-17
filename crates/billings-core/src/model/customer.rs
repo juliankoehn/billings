@@ -1,4 +1,5 @@
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomValues;
 use crate::tax::TaxMode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -85,6 +86,9 @@ pub struct CustomerInput {
     pub payment_days: Option<u32>,
     pub payment_method_ids: Option<Vec<Uuid>>,
     pub e_invoice_format: EInvoiceFormat,
+    /// `None`: eigene Werte unverändert lassen; `Some`: vollständiger Ersatz.
+    #[ts(optional = nullable)]
+    pub custom: Option<CustomValues>,
 }
 
 impl From<&Customer> for CustomerInput {
@@ -105,6 +109,7 @@ impl From<&Customer> for CustomerInput {
             payment_days: c.payment_days,
             payment_method_ids: c.payment_method_ids.clone(),
             e_invoice_format: c.e_invoice_format,
+            custom: None,
         }
     }
 }

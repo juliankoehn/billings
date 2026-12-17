@@ -10,6 +10,7 @@ fn input(title: &str) -> ArticleInput {
         unit_code: "HUR".into(),
         unit_price: dec!(95),
         tax_rate: dec!(19),
+        custom: None,
     }
 }
 

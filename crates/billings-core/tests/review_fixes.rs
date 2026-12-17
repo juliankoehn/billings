@@ -26,6 +26,7 @@ fn article(t: &TestCore, title: &str) -> Uuid {
             unit_code: "HUR".into(),
             unit_price: dec!(95),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id
@@ -109,6 +110,7 @@ fn input_of(t: &TestCore, id: Uuid) -> ProjectInput {
                 hourly_rate: r.hourly_rate,
             })
             .collect(),
+        custom: None,
     }
 }
 

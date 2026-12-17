@@ -1,6 +1,8 @@
 use super::Core;
+use super::custom_fields::{atomic, write_values};
 use super::settings::{load_settings, save_settings};
 use crate::error::Result;
+use crate::model::custom::CustomModel;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::numbering::format_number;
@@ -178,7 +180,8 @@ impl CustomerService<'_> {
             settings.next_customer_number = n;
             save_settings(conn, settings)?;
         }
-        conn.execute(
+        atomic(conn, || {
+            conn.execute(
             &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17)"),
             params![
                 id.to_string(),
@@ -199,7 +202,12 @@ impl CustomerService<'_> {
                 input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?,
                 input.e_invoice_format.as_str()
             ],
-        )?;
+            )?;
+            if let Some(values) = &input.custom {
+                write_values(conn, CustomModel::Customer, id, values, true)?;
+            }
+            Ok(())
+        })?;
         load_customer(conn, id)
     }
 
@@ -211,7 +219,8 @@ impl CustomerService<'_> {
         if super::contact::is_linked(&conn, id, self.core.machine_id())? {
             super::contact::ensure_contact_fields_unchanged(&current, &input)?;
         }
-        conn.execute(
+        atomic(&conn, || {
+            conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
              city=?7, country=?8, email=?9, vat_id=?10, leitweg_id=?11, note=?12, tax_mode=?13, payment_days=?14,
              updated_at=?15, payment_methods=?16, e_invoice_format=?17 WHERE id=?1",
@@ -234,7 +243,12 @@ impl CustomerService<'_> {
                 input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?,
                 input.e_invoice_format.as_str()
             ],
-        )?;
+            )?;
+            if let Some(values) = &input.custom {
+                write_values(&conn, CustomModel::Customer, id, values, true)?;
+            }
+            Ok(())
+        })?;
         load_customer(&conn, id)
     }
 

@@ -276,6 +276,15 @@ impl ProjectService<'_> {
             ],
         )?;
         write_rates(&tx, id, &input)?;
+        if let Some(values) = &input.custom {
+            super::custom_fields::write_values(
+                &tx,
+                crate::model::custom::CustomModel::Project,
+                id,
+                values,
+                true,
+            )?;
+        }
         tx.commit()?;
         load_project(&conn, id)
     }
@@ -366,6 +375,15 @@ impl ProjectService<'_> {
             ],
         )?;
         write_rates(&tx, id, &input)?;
+        if let Some(values) = &input.custom {
+            super::custom_fields::write_values(
+                &tx,
+                crate::model::custom::CustomModel::Project,
+                id,
+                values,
+                true,
+            )?;
+        }
         tx.commit()?;
         load_project(&conn, id)
     }

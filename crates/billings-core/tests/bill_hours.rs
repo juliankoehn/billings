@@ -27,6 +27,7 @@ fn article(t: &TestCore, title: &str, price: Decimal) -> Uuid {
             unit_code: "HUR".into(),
             unit_price: price,
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id

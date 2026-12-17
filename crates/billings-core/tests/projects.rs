@@ -31,6 +31,7 @@ fn hour_article(t: &TestCore, title: &str, price: rust_decimal::Decimal) -> Uuid
             unit_code: "HUR".into(),
             unit_price: price,
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id
@@ -86,6 +87,7 @@ fn validation() {
             unit_code: "DAY".into(),
             unit_price: dec!(800),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap();
     let hour = hour_article(&t, "Entwicklung", dec!(95));
@@ -232,6 +234,7 @@ fn rates_from_catalog() {
                 unit_code: changed.unit_code,
                 unit_price: changed.unit_price,
                 tax_rate: changed.tax_rate,
+                custom: None,
             },
         )
         .unwrap();

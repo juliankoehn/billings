@@ -48,6 +48,7 @@ fn customer_input(c: &Customer) -> CustomerInput {
         payment_days: c.payment_days,
         payment_method_ids: c.payment_method_ids.clone(),
         e_invoice_format: c.e_invoice_format,
+        custom: None,
     }
 }
 

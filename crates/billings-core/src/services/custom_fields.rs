@@ -1,12 +1,15 @@
 use super::Core;
-use crate::error::{CoreError, Result};
+use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::{
-    CustomField, CustomModel, FieldInput, FieldOption, FieldPatch, FieldStatus, FieldType,
-    Revision, RevisionKind, derive_key, is_valid_key,
+    CustomField, CustomModel, CustomValue, CustomValues, FieldInput, FieldOption, FieldPatch,
+    FieldStatus, FieldType, Revision, RevisionKind, derive_key, is_valid_key,
 };
 use crate::model::{now, parse_ts, parse_uuid, ts};
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use std::collections::HashSet;
+use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money};
+use rusqlite::types::Value;
+use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
+use rust_decimal::Decimal;
+use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
 pub const MAX_FIELDS_PER_MODEL: usize = 100;
@@ -442,6 +445,19 @@ impl CustomFieldService<'_> {
         Ok(rows)
     }
 
+    /// Eigene Werte eines Datensatzes (nur aktive Felder; nicht gesetzte fehlen).
+    pub fn values(&self, model: CustomModel, record_id: Uuid) -> Result<CustomValues> {
+        let conn = self.core.conn();
+        Ok(read_values(&conn, model, Some(record_id))?
+            .remove(&record_id)
+            .unwrap_or_default())
+    }
+
+    /// Eigene Werte aller Datensätze eines Modells; Datensätze ohne Werte fehlen.
+    pub fn all_values(&self, model: CustomModel) -> Result<BTreeMap<Uuid, CustomValues>> {
+        read_values(&self.core.conn(), model, None)
+    }
+
     /// Zähler, der mit jeder Modelländerung steigt; Oberflächen laden daran Felder neu.
     pub fn schema_version(&self) -> Result<u32> {
         Ok(self.core.conn().query_row(
@@ -449,5 +465,326 @@ impl CustomFieldService<'_> {
             [],
             |r| r.get(0),
         )?)
+    }
+}
+
+fn field_issue(field: &CustomField, message: impl Into<String>) -> ValidationIssue {
+    ValidationIssue::new(format!("custom.{}", field.id), message)
+}
+
+/// Führt `f` atomar aus (auch innerhalb einer äußeren Transaktion): bei einem Fehler bleibt
+/// alles, was `f` geschrieben hat, ungeschehen.
+pub(crate) fn atomic<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    conn.execute_batch("SAVEPOINT custom_values")?;
+    match f() {
+        Ok(v) => {
+            conn.execute_batch("RELEASE custom_values")?;
+            Ok(v)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK TO custom_values; RELEASE custom_values");
+            Err(e)
+        }
+    }
+}
+
+fn is_email(s: &str) -> bool {
+    match s.split_once('@') {
+        Some((local, domain)) => {
+            !local.is_empty()
+                && !domain.is_empty()
+                && !domain.contains('@')
+                && !s.chars().any(char::is_whitespace)
+        }
+        None => false,
+    }
+}
+
+fn is_url(s: &str) -> bool {
+    let lower = s.to_ascii_lowercase();
+    ["http://", "https://"]
+        .iter()
+        .any(|p| lower.starts_with(p) && lower.len() > p.len())
+}
+
+fn link_target_exists(conn: &Connection, model: CustomModel, id: Uuid) -> Result<bool> {
+    let live = match model {
+        CustomModel::Customer | CustomModel::Article => " AND deleted_at IS NULL",
+        _ => "",
+    };
+    let n: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM {} WHERE id = ?1{live}", model.table()),
+        [id.to_string()],
+        |r| r.get(0),
+    )?;
+    Ok(n > 0)
+}
+
+/// Prüft einen Wert gegen das Feld und gibt die Speicherform zurück; `None` = leer.
+fn to_stored(conn: &Connection, field: &CustomField, value: &CustomValue) -> Result<Option<Value>> {
+    let bad = |m: &str| Err(CoreError::Validation(vec![field_issue(field, m)]));
+    let known = |id: &str| field.options.iter().any(|o| o.id == id);
+    Ok(match (field.field_type, value) {
+        (FieldType::Text | FieldType::LongText | FieldType::Phone, CustomValue::Text(s)) => {
+            Some(s.trim())
+                .filter(|s| !s.is_empty())
+                .map(|s| Value::Text(s.into()))
+        }
+        (FieldType::Email, CustomValue::Text(s)) => match s.trim() {
+            "" => None,
+            s if is_email(s) => Some(Value::Text(s.into())),
+            _ => return bad("Ungültige E-Mail-Adresse"),
+        },
+        (FieldType::Url, CustomValue::Text(s)) => match s.trim() {
+            "" => None,
+            s if is_url(s) => Some(Value::Text(s.into())),
+            _ => return bad("Adresse muss mit http:// oder https:// beginnen"),
+        },
+        (FieldType::Number, CustomValue::Number(d)) => Some(Value::Text(d.normalize().to_string())),
+        (FieldType::Amount, CustomValue::Number(d)) => {
+            Some(Value::Text(crate::money::round2(*d).to_string()))
+        }
+        (FieldType::Number | FieldType::Amount, CustomValue::Text(s)) if s.trim().is_empty() => {
+            None
+        }
+        (FieldType::Number | FieldType::Amount, CustomValue::Text(_)) => {
+            return bad("Keine gültige Zahl");
+        }
+        (FieldType::Date, CustomValue::Date(d)) => Some(Value::Text(d.to_string())),
+        (FieldType::Boolean, CustomValue::Bool(b)) => Some(Value::Integer(i64::from(*b))),
+        (FieldType::Select, CustomValue::Option(o)) => {
+            if !known(o) {
+                return bad("Unbekannte Option");
+            }
+            Some(Value::Text(o.clone()))
+        }
+        (FieldType::MultiSelect, CustomValue::Options(os)) => {
+            let mut seen: Vec<String> = Vec::new();
+            for o in os {
+                if !known(o) {
+                    return bad("Unbekannte Option");
+                }
+                if !seen.contains(o) {
+                    seen.push(o.clone());
+                }
+            }
+            if seen.is_empty() {
+                None
+            } else {
+                Some(Value::Text(serde_json::to_string(&seen)?))
+            }
+        }
+        (FieldType::Link, CustomValue::Link(id)) => {
+            let target = field.link_model.ok_or_else(|| {
+                CoreError::Validation(vec![field_issue(field, "Verknüpfungsziel fehlt")])
+            })?;
+            if !link_target_exists(conn, target, *id)? {
+                return bad("Verknüpfter Datensatz existiert nicht");
+            }
+            Some(Value::Text(id.to_string()))
+        }
+        _ => return bad("Wert passt nicht zum Feldtyp"),
+    })
+}
+
+/// Schreibt die eigenen Werte eines Datensatzes als vollständigen Ersatz: aktive Felder ohne
+/// Wert werden geleert. Archivierte, beschädigte und nicht unterstützte Felder bleiben
+/// unberührt; Werte für sie sind ein Fehler. Gehört in dieselbe Transaktion wie der
+/// Datensatz selbst.
+pub(crate) fn write_values(
+    conn: &Connection,
+    model: CustomModel,
+    record_id: Uuid,
+    values: &CustomValues,
+    enforce_required: bool,
+) -> Result<()> {
+    let fields = load_fields(conn, model)?;
+    let mut issues = Vec::new();
+    for key in values.keys() {
+        let field = Uuid::parse_str(key)
+            .ok()
+            .and_then(|id| fields.iter().find(|f| f.id == id));
+        match field {
+            Some(f) if f.status == FieldStatus::Active => {}
+            Some(f) => issues.push(field_issue(
+                f,
+                format!("Feld „{}“ ist nicht beschreibbar", f.label),
+            )),
+            None => issues.push(ValidationIssue::new(
+                format!("custom.{key}"),
+                "Unbekanntes Feld",
+            )),
+        }
+    }
+    let mut columns = Vec::new();
+    let mut stored = Vec::new();
+    for f in fields.iter().filter(|f| f.status == FieldStatus::Active) {
+        let value = match values.get(&f.id.to_string()) {
+            Some(v) => match to_stored(conn, f, v) {
+                Ok(v) => v,
+                Err(CoreError::Validation(i)) => {
+                    issues.extend(i);
+                    continue;
+                }
+                Err(e) => return Err(e),
+            },
+            None => None,
+        };
+        if enforce_required && f.required && value.is_none() {
+            issues.push(field_issue(f, format!("Pflichtfeld „{}“ fehlt", f.label)));
+        }
+        columns.push(f.column.clone());
+        stored.push(value.unwrap_or(Value::Null));
+    }
+    if !issues.is_empty() {
+        return Err(CoreError::Validation(issues));
+    }
+    let (table, id_col) = (model.ext_table(), model.id_column());
+    // Spaltennamen stammen ausschließlich aus `custom_fields.column`.
+    let sql = if columns.is_empty() {
+        format!("INSERT OR IGNORE INTO \"{table}\" (\"{id_col}\") VALUES (?1)")
+    } else {
+        let names: String = columns.iter().map(|c| format!(", \"{c}\"")).collect();
+        let marks: String = (0..columns.len())
+            .map(|i| format!(", ?{}", i + 2))
+            .collect();
+        let sets = columns
+            .iter()
+            .map(|c| format!("\"{c}\" = excluded.\"{c}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!(
+            "INSERT INTO \"{table}\" (\"{id_col}\"{names}) VALUES (?1{marks}) \
+             ON CONFLICT(\"{id_col}\") DO UPDATE SET {sets}"
+        )
+    };
+    let args = std::iter::once(Value::Text(record_id.to_string())).chain(stored);
+    conn.execute(&sql, params_from_iter(args))?;
+    Ok(())
+}
+
+fn from_stored(field: &CustomField, v: Value) -> Option<CustomValue> {
+    match (field.field_type, v) {
+        (_, Value::Null) => None,
+        (FieldType::Boolean, Value::Integer(i)) => Some(CustomValue::Bool(i != 0)),
+        (
+            FieldType::Text
+            | FieldType::LongText
+            | FieldType::Phone
+            | FieldType::Email
+            | FieldType::Url,
+            Value::Text(s),
+        ) => Some(CustomValue::Text(s)),
+        (FieldType::Number | FieldType::Amount, Value::Text(s)) => {
+            s.parse::<Decimal>().ok().map(CustomValue::Number)
+        }
+        (FieldType::Date, Value::Text(s)) => s.parse().ok().map(CustomValue::Date),
+        (FieldType::Select, Value::Text(s)) => Some(CustomValue::Option(s)),
+        (FieldType::MultiSelect, Value::Text(s)) => {
+            serde_json::from_str(&s).ok().map(CustomValue::Options)
+        }
+        (FieldType::Link, Value::Text(s)) => Uuid::parse_str(&s).ok().map(CustomValue::Link),
+        _ => None,
+    }
+}
+
+/// Liest die Werte aktiver Felder; `only` beschränkt auf einen Datensatz.
+fn read_values(
+    conn: &Connection,
+    model: CustomModel,
+    only: Option<Uuid>,
+) -> Result<BTreeMap<Uuid, CustomValues>> {
+    let fields: Vec<CustomField> = load_fields(conn, model)?
+        .into_iter()
+        .filter(|f| f.status == FieldStatus::Active)
+        .collect();
+    let mut out = BTreeMap::new();
+    if fields.is_empty() {
+        return Ok(out);
+    }
+    let names: String = fields
+        .iter()
+        .map(|f| format!(", \"{}\"", f.column))
+        .collect();
+    let (table, id_col) = (model.ext_table(), model.id_column());
+    let mut sql = format!("SELECT \"{id_col}\"{names} FROM \"{table}\"");
+    if only.is_some() {
+        sql.push_str(&format!(" WHERE \"{id_col}\" = ?1"));
+    }
+    let mut stmt = conn.prepare(&sql)?;
+    let map_row = |r: &rusqlite::Row| -> rusqlite::Result<(Uuid, CustomValues)> {
+        let id = parse_uuid(&r.get::<_, String>(0)?)?;
+        let mut vals = CustomValues::new();
+        for (i, f) in fields.iter().enumerate() {
+            if let Some(v) = from_stored(f, r.get::<_, Value>(i + 1)?) {
+                vals.insert(f.id.to_string(), v);
+            }
+        }
+        Ok((id, vals))
+    };
+    let rows = match only {
+        Some(id) => stmt
+            .query_map([id.to_string()], map_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?,
+        None => stmt
+            .query_map([], map_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?,
+    };
+    for (id, vals) in rows {
+        if !vals.is_empty() {
+            out.insert(id, vals);
+        }
+    }
+    Ok(out)
+}
+
+fn link_display(conn: &Connection, model: CustomModel, id: Uuid) -> Option<String> {
+    let sql = match model {
+        CustomModel::Customer => {
+            "SELECT COALESCE(NULLIF(company_name, ''), contact_name) FROM customers \
+             WHERE id = ?1 AND deleted_at IS NULL"
+        }
+        CustomModel::Article => "SELECT title FROM articles WHERE id = ?1 AND deleted_at IS NULL",
+        CustomModel::Project => "SELECT name FROM projects WHERE id = ?1",
+        CustomModel::Offer => {
+            "SELECT COALESCE(NULLIF(number, ''), title) FROM offers WHERE id = ?1"
+        }
+        CustomModel::Invoice => "SELECT COALESCE(number, '') FROM invoices WHERE id = ?1",
+    };
+    conn.query_row(sql, [id.to_string()], |r| r.get::<_, String>(0))
+        .optional()
+        .ok()
+        .flatten()
+}
+
+/// Anzeigetext eines Werts für Dokumente und Listen.
+pub fn format_value(
+    conn: &Connection,
+    field: &CustomField,
+    value: &CustomValue,
+    currency: &str,
+) -> String {
+    let label = |id: &String| {
+        field
+            .options
+            .iter()
+            .find(|o| &o.id == id)
+            .map_or_else(|| id.clone(), |o| o.label.clone())
+    };
+    match value {
+        CustomValue::Text(s) => s.clone(),
+        CustomValue::Number(d) if field.field_type == FieldType::Amount => {
+            format!("{} {currency}", fmt_money(*d))
+        }
+        CustomValue::Number(d) => fmt_decimal(*d),
+        CustomValue::Date(d) => fmt_date(*d),
+        CustomValue::Bool(true) => "Ja".into(),
+        CustomValue::Bool(false) => "Nein".into(),
+        CustomValue::Option(o) => label(o),
+        CustomValue::Options(os) => os.iter().map(label).collect::<Vec<_>>().join(", "),
+        CustomValue::Link(id) => field
+            .link_model
+            .and_then(|m| link_display(conn, m, *id))
+            .unwrap_or_else(|| "(gelöscht)".into()),
     }
 }

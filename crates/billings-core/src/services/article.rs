@@ -1,7 +1,9 @@
 use super::Core;
+use super::custom_fields::{atomic, write_values};
 use super::settings::load_settings;
 use crate::error::Result;
 use crate::model::article::{Article, ArticleInput};
+use crate::model::custom::CustomModel;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use rusqlite::{Connection, Row, params};
 use rust_decimal::Decimal;
@@ -61,18 +63,26 @@ impl ArticleService<'_> {
         let conn = self.core.conn();
         input.validate(&load_settings(&conn)?.tax_rates)?;
         let id = Uuid::now_v7();
-        conn.execute(
-            &format!("INSERT INTO articles ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)"),
-            params![
-                id.to_string(),
-                input.title.trim(),
-                input.description,
-                input.unit_code,
-                input.unit_price.normalize().to_string(),
-                input.tax_rate.normalize().to_string(),
-                ts(now())
-            ],
-        )?;
+        atomic(&conn, || {
+            conn.execute(
+                &format!(
+                    "INSERT INTO articles ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)"
+                ),
+                params![
+                    id.to_string(),
+                    input.title.trim(),
+                    input.description,
+                    input.unit_code,
+                    input.unit_price.normalize().to_string(),
+                    input.tax_rate.normalize().to_string(),
+                    ts(now())
+                ],
+            )?;
+            if let Some(values) = &input.custom {
+                write_values(&conn, CustomModel::Article, id, values, true)?;
+            }
+            Ok(())
+        })?;
         load(&conn, id)
     }
 
@@ -80,7 +90,8 @@ impl ArticleService<'_> {
         let conn = self.core.conn();
         load(&conn, id)?;
         input.validate(&load_settings(&conn)?.tax_rates)?;
-        conn.execute(
+        atomic(&conn, || {
+            conn.execute(
             "UPDATE articles SET title=?2, description=?3, unit_code=?4, unit_price=?5, tax_rate=?6, updated_at=?7 WHERE id=?1",
             params![
                 id.to_string(),
@@ -91,7 +102,12 @@ impl ArticleService<'_> {
                 input.tax_rate.normalize().to_string(),
                 ts(now())
             ],
-        )?;
+            )?;
+            if let Some(values) = &input.custom {
+                write_values(&conn, CustomModel::Article, id, values, true)?;
+            }
+            Ok(())
+        })?;
         load(&conn, id)
     }
 

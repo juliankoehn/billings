@@ -1,5 +1,8 @@
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::str::FromStr;
 use ts_rs::TS;
 use uuid::Uuid;
 
@@ -299,4 +302,80 @@ pub fn is_valid_key(key: &str) -> bool {
     key.len() <= 40
         && chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Wert eines eigenen Felds. Text, Langtext, E-Mail, Telefon und URL sind `Text`,
+/// Zahl und Betrag sind `Number`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(
+    tag = "type",
+    content = "value",
+    rename_all = "camelCase",
+    from = "WireValue"
+)]
+#[ts(export)]
+pub enum CustomValue {
+    Text(String),
+    Number(#[ts(type = "string")] Decimal),
+    Date(NaiveDate),
+    Bool(bool),
+    /// Options-ID.
+    Option(String),
+    /// Options-IDs.
+    Options(Vec<String>),
+    Link(Uuid),
+}
+
+/// Eigene Werte eines Datensatzes; Schlüssel ist die Feld-ID. Fehlender Schlüssel = leer.
+pub type CustomValues = BTreeMap<String, CustomValue>;
+
+/// Eingabeform von `CustomValue`: Zahlen dürfen auch als Text kommen.
+#[derive(Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+enum WireValue {
+    Text(String),
+    Number(WireNumber),
+    Date(NaiveDate),
+    Bool(bool),
+    Option(String),
+    Options(Vec<String>),
+    Link(Uuid),
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum WireNumber {
+    Num(Decimal),
+    Str(String),
+}
+
+/// Liest eine Zahl in deutscher oder technischer Schreibweise: Sobald ein Komma vorkommt,
+/// ist es das Dezimaltrennzeichen und Punkte sind Tausendertrennzeichen (`1.234,50`).
+pub fn parse_decimal_input(s: &str) -> Option<Decimal> {
+    let t: String = s.chars().filter(|c| !c.is_whitespace()).collect();
+    let t = if t.contains(',') {
+        t.replace('.', "").replace(',', ".")
+    } else {
+        t
+    };
+    Decimal::from_str(&t).ok()
+}
+
+impl From<WireValue> for CustomValue {
+    fn from(w: WireValue) -> Self {
+        match w {
+            WireValue::Text(s) => CustomValue::Text(s),
+            // Nicht lesbare Zahlen bleiben Text; beim Schreiben ergibt das einen Validierungsfehler.
+            WireValue::Number(WireNumber::Num(d)) => CustomValue::Number(d),
+            WireValue::Number(WireNumber::Str(s)) => match parse_decimal_input(&s) {
+                Some(d) => CustomValue::Number(d),
+                None => CustomValue::Text(s),
+            },
+            WireValue::Date(d) => CustomValue::Date(d),
+            WireValue::Bool(b) => CustomValue::Bool(b),
+            WireValue::Option(o) => CustomValue::Option(o),
+            WireValue::Options(o) => CustomValue::Options(o),
+            WireValue::Link(l) => CustomValue::Link(l),
+        }
+    }
 }

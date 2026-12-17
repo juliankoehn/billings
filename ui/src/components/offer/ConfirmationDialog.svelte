@@ -5,6 +5,7 @@
   import { Field, FieldLabel } from "@ui-sdk/svelte/field"
   import { todayIso } from "../../lib/format"
   import TextField from "../TextField.svelte"
+  import PlaceholderMenu from "../custom/PlaceholderMenu.svelte"
 
   interface Props {
     open: boolean
@@ -36,8 +37,12 @@
         <FieldLabel>Datum</FieldLabel>
         <DateInput locale="de-DE" bind:value={date} />
       </Field>
-      <TextField label="Einleitungstext" bind:value={introText} multiline class="wide" />
-      <TextField label="Schlusstext" bind:value={closingText} multiline class="wide" />
+      <PlaceholderMenu scope="offer" bind:value={introText} label="Einleitungstext" class="wide">
+        <TextField label="Einleitungstext" bind:value={introText} multiline />
+      </PlaceholderMenu>
+      <PlaceholderMenu scope="offer" bind:value={closingText} label="Schlusstext" class="wide">
+        <TextField label="Schlusstext" bind:value={closingText} multiline />
+      </PlaceholderMenu>
       <div class="dialog-actions wide">
         <DialogClose type="button">Abbrechen</DialogClose>
         <Button type="button" data-variant="solid" disabled={busy || !date} onclick={() => date && onconfirm({ date, introText, closingText })}>Auftragsbestätigung erstellen</Button>

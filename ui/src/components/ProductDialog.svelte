@@ -3,7 +3,10 @@
   import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
   import { Field, FieldLabel } from "@ui-sdk/svelte/field"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
-  import { useApi } from "../lib/api/client"
+  import { useApi, type CustomValues } from "../lib/api/client"
+  import type { CustomField } from "../lib/api/generated/CustomField"
+  import CustomFieldsSection from "./custom/CustomFieldsSection.svelte"
+  import { customErrors } from "./custom/values"
   import type { Article } from "../lib/api/generated/Article"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
@@ -28,6 +31,8 @@
   let taxRate = $state("19")
   let priceError = $state<string | undefined>()
   let saving = $state(false)
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
 
   $effect(() => {
     if (!open) return
@@ -38,6 +43,14 @@
     unitCode = product?.unitCode ?? "HUR"
     price = product ? product.unitPrice.replace(".", ",") : ""
     taxRate = product?.taxRate ?? settings.taxRates[0] ?? "19"
+    customFields = null
+    customValues = {}
+    const current = product?.id ?? null
+    void Promise.all([api.customFields("article"), current ? api.customValues("article", current) : {}]).then(([f, v]) => {
+      if (!open || (product?.id ?? null) !== current) return
+      customValues = v
+      customFields = f
+    })
   })
 
   async function save(event: SubmitEvent) {
@@ -47,7 +60,8 @@
     if (unitPrice === null) return
     saving = true
     try {
-      const input = { title, description, unitCode, unitPrice, taxRate }
+      const custom = customFields ? $state.snapshot(customValues) : undefined
+      const input = { title, description, unitCode, unitPrice, taxRate, custom }
       if (product) await api.articlesUpdate(product.id, input)
       else await api.articlesCreate(input)
       toast(product ? "Produkt gespeichert" : "Produkt angelegt")
@@ -88,6 +102,9 @@
         </Select>
       </Field>
       <TextField label="Beschreibung (optional)" bind:value={description} description="Erscheint unter der Bezeichnung auf der Rechnung." class="wide" />
+      {#if customFields}
+        <CustomFieldsSection model="article" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={product !== null} class="wide" />
+      {/if}
       <div class="dialog-actions wide">
         <DialogClose type="button">Abbrechen</DialogClose>
         <Button type="submit" data-variant="solid" disabled={saving}>{product ? "Speichern" : "Produkt anlegen"}</Button>

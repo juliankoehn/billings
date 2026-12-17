@@ -21,6 +21,7 @@
   import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
+  import PlaceholderMenu from "../components/custom/PlaceholderMenu.svelte"
   import { useApi } from "../lib/api/client"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
@@ -163,8 +164,12 @@
               </NumberInputGroup>
             </NumberInput>
           </Field>
-          <TextField label="Einleitungstext" bind:value={settings.introText} multiline class="wide" />
-          <TextField label="Schlusstext" bind:value={settings.closingText} multiline class="wide" />
+          <PlaceholderMenu scope="invoice" bind:value={settings.introText} label="Einleitungstext" class="wide">
+            <TextField label="Einleitungstext" bind:value={settings.introText} multiline />
+          </PlaceholderMenu>
+          <PlaceholderMenu scope="invoice" bind:value={settings.closingText} label="Schlusstext" class="wide">
+            <TextField label="Schlusstext" bind:value={settings.closingText} multiline />
+          </PlaceholderMenu>
         </div>
       </TabsPanel>
 
@@ -287,15 +292,20 @@
             <FieldDescription>Neue Angebote sind so lange gültig; im Angebot änderbar.</FieldDescription>
             {#if errors.for("offerValidDays")}<FieldError match>{errors.for("offerValidDays")}</FieldError>{/if}
           </Field>
-          <TextField label="Einleitungstext Angebot" bind:value={settings.offerIntroText} multiline class="wide" />
-          <TextField label="Schlusstext Angebot" bind:value={settings.offerClosingText} multiline class="wide" />
-          <TextField
-            label="Einleitungstext Auftragsbestätigung"
-            bind:value={settings.confirmationIntroText}
-            multiline
-            class="wide"
-            description={"{Nummer} und {Datum} werden durch Nummer und Datum des Angebots ersetzt."}
-          />
+          <PlaceholderMenu scope="offer" bind:value={settings.offerIntroText} label="Einleitungstext Angebot" class="wide">
+            <TextField label="Einleitungstext Angebot" bind:value={settings.offerIntroText} multiline />
+          </PlaceholderMenu>
+          <PlaceholderMenu scope="offer" bind:value={settings.offerClosingText} label="Schlusstext Angebot" class="wide">
+            <TextField label="Schlusstext Angebot" bind:value={settings.offerClosingText} multiline />
+          </PlaceholderMenu>
+          <PlaceholderMenu scope="offer" bind:value={settings.confirmationIntroText} label="Einleitungstext Auftragsbestätigung" class="wide">
+            <TextField
+              label="Einleitungstext Auftragsbestätigung"
+              bind:value={settings.confirmationIntroText}
+              multiline
+              description={"{Nummer} und {Datum} werden durch Nummer und Datum des Angebots ersetzt."}
+            />
+          </PlaceholderMenu>
         </div>
       </TabsPanel>
 

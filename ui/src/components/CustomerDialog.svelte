@@ -18,7 +18,10 @@
   import type { PaymentMethod } from "../lib/api/generated/PaymentMethod"
   import PaymentChoice from "./PaymentChoice.svelte"
   import TextField from "./TextField.svelte"
-  import { useApi } from "../lib/api/client"
+  import { useApi, type CustomValues } from "../lib/api/client"
+  import type { CustomField } from "../lib/api/generated/CustomField"
+  import CustomFieldsSection from "./custom/CustomFieldsSection.svelte"
+  import { customErrors } from "./custom/values"
   import type { CustomerInput } from "../lib/api/generated/CustomerInput"
   import type { EInvoiceFormat } from "../lib/api/generated/EInvoiceFormat"
   import type { TaxMode } from "../lib/api/generated/TaxMode"
@@ -47,6 +50,8 @@
   onMount(async () => (methods = (await api.settingsGet()).paymentMethods))
   let saving = $state(false)
   let linked = $state(false)
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
 
   $effect(() => {
     if (!open) return
@@ -54,11 +59,21 @@
     const current = id
     loaded = false
     linked = false
+    customFields = null
+    customValues = {}
     if (!current) {
       input = empty()
       loaded = true
+      void api.customFields("customer").then((f) => {
+        if (open && id === current) customFields = f
+      })
       return
     }
+    void Promise.all([api.customFields("customer"), api.customValues("customer", current)]).then(([f, v]) => {
+      if (!open || id !== current) return
+      customValues = v
+      customFields = f
+    })
     api.contactsLinkOf(current).then((l) => (linked = l !== null))
     api.customersGet(current).then(({ id: _, createdAt, updatedAt, ...rest }) => {
       input = rest
@@ -71,7 +86,8 @@
     saving = true
     errors.clear()
     try {
-      const data = $state.snapshot(input)
+      // Ohne geladenen Abschnitt bleibt `custom` weg; der Core lässt die Werte dann unverändert.
+      const data = { ...$state.snapshot(input), custom: customFields ? $state.snapshot(customValues) : undefined }
       if (id) await api.customersUpdate(id, data)
       else await api.customersCreate(data)
       toast(id ? "Kunde gespeichert" : "Kunde angelegt")
@@ -163,6 +179,9 @@
       <div class="wide"><PaymentChoice {methods} bind:selected={input.paymentMethodIds} legend="Zahlungswege für diesen Kunden" /></div>
     {/if}
     <TextField label="Notiz" bind:value={input.note} multiline class="wide" />
+    {#if customFields}
+      <CustomFieldsSection model="customer" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={id !== null} class="wide" />
+    {/if}
     <div class="dialog-actions wide">
       <DialogClose type="button">Abbrechen</DialogClose>
       <Button type="submit" data-variant="solid" disabled={saving}>{id ? "Speichern" : "Kunde anlegen"}</Button>

@@ -353,3 +353,22 @@ test("fully settled final invoice is paid on issue", async () => {
   const issued = await api.invoicesIssue(fin.id)
   expect(issued.status).toBe("paid")
 })
+
+test("offer_custom_values_editable_while_open_and_readonly_once_accepted", async () => {
+  const { api, acme } = await seedOffers()
+  const ref = await api.customFieldCreate("offer", {
+    label: "Ausschreibung", key: null, fieldType: "text", required: false, options: [], linkModel: null, showOnDocuments: false,
+  })
+  const o = await offerWith(api, acme.id, [offerItem("Konzept", "1", "100")])
+  await api.offersFinalize(o.id)
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  const own = await screen.findByRole("region", { name: "Weitere Angaben" })
+  await user.type(within(own).getByRole("textbox", { name: "Ausschreibung" }), "A-7")
+  await vi.waitFor(async () => expect(await api.customValues("offer", o.id)).toEqual({ [ref.id]: { type: "text", value: "A-7" } }), { timeout: 3000 })
+  await user.click(screen.getByRole("button", { name: "Angenommen…" }))
+  const dialog = await screen.findByRole("dialog")
+  await user.click(within(dialog).getByRole("button", { name: "Als angenommen markieren" }))
+  await vi.waitFor(() => expect(within(screen.getByRole("region", { name: "Weitere Angaben" })).queryByRole("textbox")).not.toBeInTheDocument())
+  expect(within(screen.getByRole("region", { name: "Weitere Angaben" })).getByText("A-7")).toBeInTheDocument()
+})

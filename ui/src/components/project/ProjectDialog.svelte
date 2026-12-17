@@ -9,7 +9,10 @@
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
-  import { useApi } from "../../lib/api/client"
+  import { useApi, type CustomValues } from "../../lib/api/client"
+  import type { CustomField } from "../../lib/api/generated/CustomField"
+  import CustomFieldsSection from "../custom/CustomFieldsSection.svelte"
+  import { customErrors } from "../custom/values"
   import type { Article } from "../../lib/api/generated/Article"
   import type { Customer } from "../../lib/api/generated/Customer"
   import type { Project } from "../../lib/api/generated/Project"
@@ -60,6 +63,8 @@
   let newTax = $state("19")
   let localErrors = $state<Record<string, string>>({})
   let saving = $state(false)
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
 
   const hourProducts = $derived(catalog.filter((a) => a.unitCode === "HUR" && !rates.some((r) => r.articleId === a.id)))
   const toInput = (v: string | null) => (v ?? "").replace(".", ",")
@@ -84,6 +89,14 @@
     rates = (project?.rates ?? []).map((r) => ({
       articleId: r.articleId, title: r.title, catalogPrice: r.catalogPrice, hourlyRate: toInput(r.hourlyRate),
     }))
+    customFields = null
+    customValues = {}
+    const current = project?.id ?? null
+    void Promise.all([api.customFields("project"), current ? api.customValues("project", current) : {}]).then(([f, v]) => {
+      if (!open || (project?.id ?? null) !== current) return
+      customValues = v
+      customFields = f
+    })
     void Promise.all([api.customersList(), api.articlesList(), api.settingsGet()]).then(([c, a, s]) => {
       customers = c
       catalog = a
@@ -145,6 +158,7 @@
         budgetAmount: amount ?? null, budgetHours: hours ?? null,
         billingIncrementMinutes: Number(increment), billable, startDate, endDate, includeTimeReport,
         rates: rates.map((r, i) => ({ articleId: r.articleId, hourlyRate: rateValues[i] ?? null })),
+        custom: customFields ? $state.snapshot(customValues) : undefined,
       }
       const saved = project ? await api.projectsUpdate(project.id, input) : await api.projectsCreate(input)
       toast(project ? "Projekt gespeichert" : "Projekt angelegt")
@@ -280,6 +294,9 @@
       </section>
 
       <TextField label="Notizen (intern)" bind:value={notes} multiline class="wide" />
+      {#if customFields}
+        <CustomFieldsSection model="project" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={project !== null} class="wide" />
+      {/if}
       <div class="dialog-actions wide">
         <DialogClose type="button">Abbrechen</DialogClose>
         <Button type="submit" data-variant="solid" disabled={saving}>{project ? "Speichern" : "Projekt anlegen"}</Button>

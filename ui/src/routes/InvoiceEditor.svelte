@@ -26,7 +26,11 @@
   import LineItems from "../components/LineItems.svelte"
   import type { LineDraft } from "../lib/lineDraft"
   import { invoiceKindLabel, isClaim } from "../lib/invoices"
-  import { toApiError, useApi } from "../lib/api/client"
+  import CustomFieldsSection from "../components/custom/CustomFieldsSection.svelte"
+  import PlaceholderMenu from "../components/custom/PlaceholderMenu.svelte"
+  import { customErrors } from "../components/custom/values"
+  import { toApiError, useApi, type CustomValues } from "../lib/api/client"
+  import type { CustomField } from "../lib/api/generated/CustomField"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { DraftInput } from "../lib/api/generated/DraftInput"
@@ -69,6 +73,8 @@
   let paymentMethodIds = $state<string[]>([])
   let projectId = $state<string | null>(null)
   let timeReport = $state(false)
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
   let nextKey = 1
   let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
@@ -130,7 +136,10 @@
   }
 
   onMount(async () => {
-    const [inv, list, s, prods] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet(), api.articlesList()])
+    // Ohne eigene Felder bleibt `custom` beim Speichern weg und die Werte unverändert.
+    const custom = Promise.all([api.customFields("invoice"), api.customValues("invoice", id)]).catch(() => null)
+    const [inv, list, s, prods, loaded] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet(), api.articlesList(), custom])
+    if (loaded) [customFields, customValues] = loaded
     customers = list.some((c) => c.id === inv.customerId) ? list : [...list, await api.customersGet(inv.customerId)]
     products = prods
     settings = s
@@ -176,6 +185,7 @@
       paymentMethodIds: [...paymentMethodIds],
       projectId,
       timeReport,
+      custom: customFields ? $state.snapshot(customValues) : undefined,
       lines: lines.map((l, i) => ({
         articleId: l.articleId,
         title: l.title,
@@ -214,6 +224,7 @@
       const err = toApiError(e)
       if (err.issueFor("updatedAt")) {
         load(await api.invoicesGet(id))
+        if (customFields) customValues = await api.customValues("invoice", id)
         dirty = false
         clearTimeout(timer)
         saveState = "idle"
@@ -229,7 +240,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport])
+    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport, customValues])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)
@@ -514,7 +525,9 @@
 
         {#if errors.for("serviceTime")}<p class="error" role="alert">{errors.for("serviceTime")}</p>{/if}
 
-        <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
+        <PlaceholderMenu scope="invoice" bind:value={introText} label="Einleitungstext" disabled={readOnly}>
+          <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
+        </PlaceholderMenu>
 
         <LineItems bind:lines {settings} {products} {readOnly} {nets} {parsed} {errors} newKey={() => nextKey++} />
 
@@ -541,10 +554,23 @@
           <TextField label="Ihre Referenz / Leitweg-ID" bind:value={buyerReference} disabled={readOnly} />
           <TextField label="Bestellnummer des Kunden" bind:value={orderReference} disabled={readOnly} />
         </div>
+        {#if customFields}
+          <CustomFieldsSection
+            model="invoice"
+            fields={customFields}
+            bind:values={customValues}
+            readonly={readOnly}
+            errors={customErrors(errors.all)}
+            existing
+            frozen={invoice.snapshot?.customFields ?? null}
+          />
+        {/if}
         <PaymentChoice methods={settings.paymentMethods} bind:selected={paymentMethodIds} legend="Zahlungswege auf dieser Rechnung" disabled={readOnly} />
         {#if errors.for("paymentMethods")}<p class="error" role="alert">{errors.for("paymentMethods")}</p>{/if}
 
-        <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+        <PlaceholderMenu scope="invoice" bind:value={closingText} label="Schlusstext" disabled={readOnly}>
+          <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+        </PlaceholderMenu>
         {#if hasTimeLines || timeReport}
           <div class="switch-row">
             <Switch bind:checked={timeReport} disabled={readOnly} aria-labelledby="time-report-label"><SwitchThumb /></Switch>

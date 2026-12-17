@@ -22,7 +22,11 @@
   import PaymentPlan from "../components/offer/PaymentPlan.svelte"
   import OfferBilling from "../components/offer/OfferBilling.svelte"
   import ConfirmationDialog from "../components/offer/ConfirmationDialog.svelte"
-  import { toApiError, useApi } from "../lib/api/client"
+  import CustomFieldsSection from "../components/custom/CustomFieldsSection.svelte"
+  import PlaceholderMenu from "../components/custom/PlaceholderMenu.svelte"
+  import { customErrors } from "../components/custom/values"
+  import { toApiError, useApi, type CustomValues } from "../lib/api/client"
+  import type { CustomField } from "../lib/api/generated/CustomField"
   import type { Article } from "../lib/api/generated/Article"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { InstallmentInput } from "../lib/api/generated/InstallmentInput"
@@ -61,6 +65,8 @@
   let introText = $state("")
   let closingText = $state("")
   let paymentPlan = $state<PaymentPlanItem[]>([])
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
   let lines = $state<LineDraft[]>([])
   let nets = $state<Record<number, string>>({})
   let nextKey = 1
@@ -99,7 +105,10 @@
   }
 
   onMount(async () => {
-    const [o, list, s, prods] = await Promise.all([api.offersGet(id), api.customersList(), api.settingsGet(), api.articlesList()])
+    // Ohne eigene Felder bleibt `custom` beim Speichern weg und die Werte unverändert.
+    const custom = Promise.all([api.customFields("offer"), api.customValues("offer", id)]).catch(() => null)
+    const [o, list, s, prods, loaded] = await Promise.all([api.offersGet(id), api.customersList(), api.settingsGet(), api.articlesList(), custom])
+    if (loaded) [customFields, customValues] = loaded
     customers = list.some((c) => c.id === o.customerId) ? list : [...list, await api.customersGet(o.customerId)]
     settings = s
     products = prods
@@ -125,6 +134,7 @@
     if (parsed.some((p, i) => lines[i].kind === "item" && (p.quantity === null || p.unitPrice === null))) return null
     return {
       customerId, projectId, offerDate, validUntil, title, introText, closingText,
+      custom: customFields ? $state.snapshot(customValues) : undefined,
       // Ganz leere Zeilen (gerade hinzugefügt) werden noch nicht gespeichert; alles andere prüft der Core.
       paymentPlan: paymentPlan
         .filter((p) => p.label.trim() || p.percent.trim())
@@ -160,6 +170,7 @@
     } catch (e) {
       if (toApiError(e).issueFor("updatedAt")) {
         load(await api.offersGet(id))
+        if (customFields) customValues = await api.customValues("offer", id)
         dirty = false
         clearTimeout(timer)
         saveState = "idle"
@@ -174,7 +185,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, projectId, offerDate, validUntil, title, introText, closingText, lines, paymentPlan])
+    JSON.stringify([customerId, projectId, offerDate, validUntil, title, introText, closingText, lines, paymentPlan, customValues])
     if (!untrack(() => ready) || !untrack(() => editable)) return
     dirty = true
     clearTimeout(timer)
@@ -443,7 +454,12 @@
           </Field>
         </div>
         <TextField label="Titel / Betreff" bind:value={title} disabled={!editable} placeholder="z. B. Relaunch der Website" />
-        <TextField label="Einleitungstext" bind:value={introText} multiline disabled={!editable} />
+        {#if customFields}
+          <CustomFieldsSection model="offer" fields={customFields} bind:values={customValues} readonly={!editable} errors={customErrors(errors.all)} existing />
+        {/if}
+        <PlaceholderMenu scope="offer" bind:value={introText} label="Einleitungstext" disabled={!editable}>
+          <TextField label="Einleitungstext" bind:value={introText} multiline disabled={!editable} />
+        </PlaceholderMenu>
         <LineItems bind:lines {settings} {products} readOnly={!editable} {nets} {parsed} {errors} newKey={() => nextKey++} allowKinds />
         <dl class="totals">
           <dt>Nettobetrag</dt>
@@ -456,7 +472,9 @@
         {#if editable || paymentPlan.length}
           <PaymentPlan bind:plan={paymentPlan} netTotal={offer.totals.netTotal} readOnly={!editable} {errors} />
         {/if}
-        <TextField label="Schlusstext" bind:value={closingText} multiline disabled={!editable} />
+        <PlaceholderMenu scope="offer" bind:value={closingText} label="Schlusstext" disabled={!editable}>
+          <TextField label="Schlusstext" bind:value={closingText} multiline disabled={!editable} />
+        </PlaceholderMenu>
       </fieldset>
     </form>
     <PdfPreview invoiceId={id} version={previewVersion} load={api.offersPreview} />

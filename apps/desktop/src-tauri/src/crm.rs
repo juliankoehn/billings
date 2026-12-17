@@ -7,8 +7,7 @@ use billings_core::model::crm::{Change, CrmColor, CrmModel, CrmStatus, Tag};
 use billings_core::model::custom::{CustomModel, ListFilter, SavedView, SavedViewInput};
 use billings_core::model::customer::Customer;
 use billings_core::model::note::{Note, NoteFilter, NoteInput};
-use billings_core::model::timeline::TimelineEntry;
-use chrono::{DateTime, Utc};
+use billings_core::model::timeline::TimelinePage;
 use tauri::State;
 use uuid::Uuid;
 
@@ -115,6 +114,15 @@ pub async fn customers_set_tags(
 }
 
 #[tauri::command]
+pub async fn customers_set_status(
+    core: State<'_, Core>,
+    customer_id: Uuid,
+    status_id: Uuid,
+) -> R<Customer> {
+    core.customers().set_status(customer_id, status_id)
+}
+
+#[tauri::command]
 pub async fn customers_changes(core: State<'_, Core>, customer_id: Uuid) -> R<Vec<Change>> {
     core.customers().changes(customer_id)
 }
@@ -152,10 +160,10 @@ pub async fn timeline_for_customer(
     customer_id: Uuid,
     include_contacts: bool,
     limit: Option<u32>,
-    before: Option<DateTime<Utc>>,
-) -> R<Vec<TimelineEntry>> {
+    cursor: Option<String>,
+) -> R<TimelinePage> {
     core.timeline()
-        .for_customer(customer_id, include_contacts, limit, before)
+        .for_customer(customer_id, include_contacts, limit, cursor.as_deref())
 }
 
 // --- Gespeicherte Ansichten und Filter ----------------------------------------------------

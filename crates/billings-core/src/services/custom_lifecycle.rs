@@ -8,9 +8,9 @@ use super::custom_fields::{
 use super::settings::load_settings;
 use crate::error::{CoreError, Result};
 use crate::model::custom::{
-    ATTENTION_KEYS, ATTENTION_PREFIX, ConversionFailure, CustomField, CustomModel, CustomValue,
-    FieldOption, FieldPatch, FieldStatus, FieldType, FieldUsage, Revision, RevisionKind,
-    TypeChangePreview, parse_decimal_input,
+    ATTENTION_KEYS, ATTENTION_PREFIX, AppliesTo, ConversionFailure, CustomField, CustomModel,
+    CustomValue, FieldOption, FieldPatch, FieldStatus, FieldType, FieldUsage, Revision,
+    RevisionKind, TypeChangePreview, parse_decimal_input,
 };
 use crate::model::settings::Settings;
 use crate::model::{now, ts};
@@ -30,6 +30,8 @@ const FIELD_CHANGED_SINCE: &str =
     "Das Feld wurde seitdem verändert; die Änderung lässt sich nicht mehr zurücknehmen";
 const ORDER_CHANGED_SINCE: &str =
     "Die Reihenfolge wurde seitdem verändert; die Änderung lässt sich nicht mehr zurücknehmen";
+const SPLIT: &str = "Die Aufteilung in Firmen- und Kontaktfeld beim Update lässt sich nicht \
+     zurücknehmen; das Kontaktfeld kann archiviert werden";
 const NOT_CHANGEABLE: &str =
     "Beschädigte oder mit einer neueren Billings-Version angelegte Felder lassen sich nicht ändern";
 
@@ -120,17 +122,33 @@ fn field_placeholders(model: CustomModel, key: &str) -> Vec<String> {
 /// Entwurf oder offen). Gestellte Rechnungen und angenommene Angebote bleiben unberührt.
 /// Je Präfix für sich: ein Präfix, unter dem alter oder neuer Schlüssel einen festen Wert meint,
 /// bleibt unberührt (die Umbenennung auf einen festen Schlüssel lehnt `update_field_in` ab).
+///
+/// Firmen- und Kontaktfelder teilen sich `kunde.` (und `ansprechpartner.` für Kontaktfelder):
+/// Solange ein anderes aktives Feld, das unter dem Präfix einen Wert liefert, den alten
+/// Schlüssel noch trägt, bleibt der Platzhalter stehen – er wird erst frei, wenn auch dieses
+/// Feld umbenannt ist.
 pub(super) fn rewrite_placeholders(
     tx: &Transaction,
-    model: CustomModel,
-    old_key: &str,
+    field: &CustomField,
     new_key: &str,
 ) -> Result<()> {
-    for prefix in model.placeholder_prefixes() {
-        if has_placeholder(prefix, old_key) && has_placeholder(prefix, new_key) {
+    let old_key = field.key.as_str();
+    let twins: Vec<CustomField> = if field.model.is_customer() {
+        load_fields(tx, CustomModel::Customer)?
+            .into_iter()
+            .filter(|f| f.id != field.id && f.status == FieldStatus::Active && f.key == old_key)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    for prefix in field.model.placeholder_prefixes() {
+        let still_used = twins
+            .iter()
+            .any(|f| *prefix != ATTENTION_PREFIX || f.applies_to != Some(AppliesTo::Company));
+        if !still_used && has_placeholder(prefix, old_key) && has_placeholder(prefix, new_key) {
             rewrite_one(
                 tx,
-                model,
+                field.model,
                 &format!("{{{prefix}.{old_key}}}"),
                 &format!("{{{prefix}.{new_key}}}"),
             )?;
@@ -521,8 +539,14 @@ pub(super) fn undo_blockers(
     let mut reordered: HashSet<CustomModel> = HashSet::new();
     let mut out = Vec::with_capacity(revs.len());
     for rev in revs {
+        let split = rev
+            .before
+            .as_ref()
+            .is_some_and(|b| b.get("splitFrom").is_some());
         let reason = if !undoable_kind(rev.kind) {
             Some(NOT_UNDOABLE)
+        } else if split {
+            Some(SPLIT)
         } else if rev.kind == RevisionKind::FieldReordered {
             if models_seen.contains(&rev.model.storage()) {
                 Some(NOT_LATEST)

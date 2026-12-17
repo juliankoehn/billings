@@ -260,9 +260,10 @@ impl InvoiceService<'_> {
         }
         let customer = document_buyer(&tx, inv.customer_id, inv.attention_id)?;
         let settings = load_settings(&tx)?;
-        let file = self.finalize(&tx, &inv, &customer, &settings, None)?;
-        // Statusautomatik „Nach erster Rechnung“, in derselben Transaktion.
+        // Statusautomatik „Nach erster Rechnung“, in derselben Transaktion und vor dem
+        // Schreiben der PDF (scheitert sie, entsteht keine Datei).
         super::crm::apply_first_invoice(&tx, inv.customer_id)?;
+        let file = self.finalize(&tx, &inv, &customer, &settings, None)?;
         // Durch Abschläge vollständig beglichen: nichts mehr offen.
         if inv.kind == InvoiceKind::Final && inv.amount_due <= rust_decimal::Decimal::ZERO {
             tx.execute(

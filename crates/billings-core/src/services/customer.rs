@@ -505,6 +505,26 @@ impl CustomerService<'_> {
         load_customer(conn, id)
     }
 
+    /// Setzt nur den Status (wählbar, zum Modell passend); alle anderen Felder bleiben, wie sie
+    /// gespeichert sind. Schreibt bei einer Änderung eine Protokollzeile `status` (manuell).
+    pub fn set_status(&self, id: Uuid, status_id: Uuid) -> Result<Customer> {
+        let conn = self.core.conn();
+        let before = load_customer(&conn, id)?;
+        let status = settle_status(&conn, before.kind, Some(status_id), before.status_id)?;
+        if status == before.status_id {
+            return Ok(before);
+        }
+        let tx = conn.unchecked_transaction()?;
+        tx.execute(
+            "UPDATE customers SET status_id = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), status.map(|s| s.to_string()), ts(now())],
+        )?;
+        let after = load_customer(&tx, id)?;
+        record_changes(&tx, id, Some(&before), &after, ChangeSource::Manual)?;
+        tx.commit()?;
+        Ok(after)
+    }
+
     pub fn update(&self, id: Uuid, input: CustomerInput) -> Result<Customer> {
         let mut input = normalized(input);
         input.validate()?;

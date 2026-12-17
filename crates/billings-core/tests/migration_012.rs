@@ -411,3 +411,35 @@ fn fresh_database_reaches_latest_version_with_statuses() {
         .unwrap();
     assert_eq!(v, 13);
 }
+
+#[test]
+fn split_revision_cannot_be_undone() {
+    let (dir, conn) = migrated();
+    let (id, _) = new_field(&conn);
+    drop(conn);
+    let core = Core::open(dir.path()).unwrap();
+    let rev = core
+        .custom_fields()
+        .revisions()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.field_id.to_string() == id)
+        .unwrap();
+    assert!(!rev.undoable);
+    let err = core.custom_fields().undo(rev.nr).unwrap_err();
+    match err {
+        billings_core::error::CoreError::Validation(issues) => {
+            assert!(
+                issues[0].message.contains("Aufteilung"),
+                "{}",
+                issues[0].message
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    let pers = core.custom_fields().fields(CustomModel::Person).unwrap();
+    assert!(
+        pers.iter().any(|f| f.id.to_string() == id
+            && f.status == billings_core::model::custom::FieldStatus::Active)
+    );
+}

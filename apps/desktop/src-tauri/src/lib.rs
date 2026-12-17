@@ -77,6 +77,7 @@ pub fn run() {
             crm::tag_archive,
             crm::tag_unarchive,
             crm::customers_set_tags,
+            crm::customers_set_status,
             crm::customers_changes,
             crm::notes_list,
             crm::notes_get,

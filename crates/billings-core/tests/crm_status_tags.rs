@@ -542,3 +542,61 @@ fn deleting_company_logs_detached_contacts_as_system() {
         ("ACME", "", ChangeSource::System)
     );
 }
+
+#[test]
+fn set_status_changes_only_the_status_and_logs_it_manually() {
+    let t = core();
+    let c = t.core.customers().create(customer_input("ACME")).unwrap();
+    let kunde = status_id(&t, CrmModel::Company, "Kunde");
+    // Eine Änderung nach dem Laden der Seite darf nicht überschrieben werden.
+    let mut input = customer_input("ACME");
+    input.city = "Kiel".into();
+    t.core.customers().update(c.id, input).unwrap();
+
+    let after = t.core.customers().set_status(c.id, kunde).unwrap();
+    assert_eq!(after.status_id, Some(kunde));
+    assert_eq!(after.city, "Kiel");
+    let log = changes(&t, c.id);
+    let status_rows = rows(&log, "status");
+    assert_eq!(status_rows.len(), 1);
+    assert_eq!(status_rows[0].source, ChangeSource::Manual);
+    assert_eq!(status_rows[0].new_value, "Kunde");
+    assert_eq!(rows(&log, "city").len(), 1, "keine zurückgesetzten Felder");
+
+    // Unverändert: kein Eintrag.
+    t.core.customers().set_status(c.id, kunde).unwrap();
+    assert_eq!(rows(&changes(&t, c.id), "status").len(), 1);
+
+    // Fremdes Modell oder archiviert: abgelehnt.
+    let lead_person = status_id(&t, CrmModel::Person, "Lead");
+    assert!(matches!(
+        t.core.customers().set_status(c.id, lead_person),
+        Err(CoreError::Validation(_))
+    ));
+    let inaktiv = status_id(&t, CrmModel::Company, "Inaktiv");
+    t.core.statuses().archive(inaktiv).unwrap();
+    assert!(t.core.customers().set_status(c.id, inaktiv).is_err());
+    assert!(matches!(
+        t.core.customers().set_status(Uuid::now_v7(), kunde),
+        Err(CoreError::NotFound)
+    ));
+}
+
+#[test]
+fn set_status_works_on_linked_contact_with_pending_addressbook_change() {
+    let t = core();
+    let s = MemoryContacts::new(
+        "memory",
+        vec![contact_sample("c-1", "Beispiel GmbH", "Kiel")],
+    );
+    let c = t
+        .core
+        .contacts()
+        .create_customer(&s, "c-1", LinkChoice::default(), CustomerExtras::default())
+        .unwrap();
+    s.set(contact_sample("c-1", "Beispiel GmbH", "Hamburg"));
+    let kunde = status_id(&t, CrmModel::Company, "Kunde");
+    let after = t.core.customers().set_status(c.id, kunde).unwrap();
+    assert_eq!(after.status_id, Some(kunde));
+    assert_eq!(after.city, "Kiel");
+}

@@ -652,3 +652,87 @@ fn unknown_revision_rows_are_skipped_and_block_older_undo() {
     assert!(!revs[0].undoable);
     assert!(cf.undo(created.nr).is_err());
 }
+
+fn keyed(t: &common::TestCore, model: CustomModel, key: &str) -> CustomField {
+    t.core
+        .custom_fields()
+        .create_field(
+            model,
+            FieldInput {
+                label: "Region".into(),
+                key: Some(key.into()),
+                field_type: FieldType::Text,
+                required: false,
+                options: Vec::new(),
+                link_model: None,
+                show_on_documents: false,
+                applies_to: None,
+            },
+        )
+        .unwrap()
+}
+
+fn rename_key(t: &common::TestCore, f: &CustomField, key: &str) {
+    let mut p = patch_of(f);
+    p.key = key.into();
+    t.core.custom_fields().update_field(f.id, p).unwrap();
+}
+
+/// `between`: Text nach dem Umbenennen des ersten Felds. `{ansprechpartner.…}` liefern nur
+/// Kontaktfelder: Das Firmenfeld hält ihn nicht fest.
+fn split_pair_texts(first: CustomModel, second: CustomModel, between: &str) {
+    let t = common::core();
+    let a = keyed(&t, first, "region");
+    let b = keyed(&t, second, "region");
+    let mut s = t.core.settings().get().unwrap();
+    s.intro_text = "{kunde.region} / {ansprechpartner.region}".into();
+    t.core.settings().save(s).unwrap();
+
+    rename_key(&t, &a, "gebiet");
+    assert_eq!(
+        t.core.settings().get().unwrap().intro_text,
+        between,
+        "das andere Feld nutzt den alten Schlüssel noch"
+    );
+
+    rename_key(&t, &b, "gebiet");
+    assert_eq!(
+        t.core.settings().get().unwrap().intro_text,
+        "{kunde.gebiet} / {ansprechpartner.gebiet}",
+        "alter Schlüssel ist jetzt frei"
+    );
+}
+
+#[test]
+fn renaming_company_field_of_split_pair_keeps_shared_placeholders() {
+    split_pair_texts(
+        CustomModel::Company,
+        CustomModel::Person,
+        "{kunde.region} / {ansprechpartner.region}",
+    );
+}
+
+#[test]
+fn renaming_person_field_of_split_pair_keeps_shared_placeholders() {
+    split_pair_texts(
+        CustomModel::Person,
+        CustomModel::Company,
+        "{kunde.region} / {ansprechpartner.gebiet}",
+    );
+}
+
+#[test]
+fn archived_twin_does_not_block_rewrite() {
+    let t = common::core();
+    let a = keyed(&t, CustomModel::Company, "region");
+    let b = keyed(&t, CustomModel::Person, "region");
+    t.core.custom_fields().archive_field(b.id).unwrap();
+    let mut s = t.core.settings().get().unwrap();
+    s.intro_text = "{kunde.region}".into();
+    t.core.settings().save(s).unwrap();
+    rename_key(&t, &a, "gebiet");
+    assert_eq!(
+        t.core.settings().get().unwrap().intro_text,
+        "{kunde.gebiet}"
+    );
+}

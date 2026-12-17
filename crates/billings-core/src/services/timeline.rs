@@ -6,16 +6,17 @@ use super::crm::load_changes;
 use super::customer::load_customer;
 use super::invoice::load_invoice;
 use super::offer::load_offer;
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use crate::model::customer::CustomerKind;
 use crate::model::invoice::InvoiceKind;
 use crate::model::offer::OfferStatus;
 use crate::model::timeline::{
-    TimelineChange, TimelineEntry, TimelineInvoice, TimelineNote, TimelineOffer,
+    TimelineChange, TimelineEntry, TimelineInvoice, TimelineNote, TimelineOffer, TimelinePage,
 };
-use crate::model::{parse_ts, parse_uuid};
+use crate::model::{parse_ts, parse_uuid, ts};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, params_from_iter};
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -198,14 +199,52 @@ fn offers(conn: &Connection, subject: Uuid, kind: CustomerKind) -> Result<Vec<Ti
     Ok(out)
 }
 
+/// Sortierschlüssel eines Eintrags: Zeit, Art, Quell-ID.
+type Key = (DateTime<Utc>, &'static str, Uuid);
+
+fn key_of(e: &TimelineEntry) -> Key {
+    (e.at(), e.kind(), e.source_id())
+}
+
+/// Reihenfolge der Zeitleiste: neueste zuerst; bei gleicher Zeit nach Art, dann nach ID.
+fn order(a: &Key, b: &Key) -> Ordering {
+    b.0.cmp(&a.0)
+        .then_with(|| a.1.cmp(b.1))
+        .then_with(|| a.2.cmp(&b.2))
+}
+
 /// Neueste zuerst; bei gleicher Zeit nach Art, dann nach ID (stabil über Seiten hinweg).
 pub(crate) fn sort_entries(entries: &mut [TimelineEntry]) {
-    entries.sort_by(|a, b| {
-        b.at()
-            .cmp(&a.at())
-            .then_with(|| a.kind().cmp(b.kind()))
-            .then_with(|| a.source_id().cmp(&b.source_id()))
-    });
+    entries.sort_by(|a, b| order(&key_of(a), &key_of(b)));
+}
+
+const KINDS: [&str; 8] = [
+    "note",
+    "invoiceIssued",
+    "invoicePaid",
+    "invoiceCancelled",
+    "offerCreated",
+    "offerAccepted",
+    "offerRejected",
+    "change",
+];
+
+fn encode_cursor(k: &Key) -> String {
+    format!("{}|{}|{}", ts(k.0), k.1, k.2)
+}
+
+fn decode_cursor(c: &str) -> Result<Key> {
+    let bad = || CoreError::invalid("cursor", "Ungültiger Seitenzeiger");
+    let mut parts = c.split('|');
+    let (Some(at), Some(kind), Some(id), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return Err(bad());
+    };
+    let at = parse_ts(at).map_err(|_| bad())?;
+    let kind = KINDS.iter().find(|k| **k == kind).ok_or_else(bad)?;
+    let id = Uuid::parse_str(id).map_err(|_| bad())?;
+    Ok((at, kind, id))
 }
 
 impl TimelineService<'_> {
@@ -215,15 +254,16 @@ impl TimelineService<'_> {
     ///   auch die ihrer (nicht gelöschten) Kontakte.
     /// - Gestellte Rechnungen und abgeschlossene Angebote, deren Empfänger der Datensatz ist;
     ///   bei Kontakten auch, wenn er Ansprechpartner ist.
-    /// - `before`: nur Einträge strikt davor (Seiten über den Zeitpunkt des letzten Eintrags);
-    ///   `limit`: Vorgabe 50, höchstens 200.
+    /// - `cursor`: `nextCursor` der vorigen Seite; nur Einträge, die in der Sortierung strikt
+    ///   danach kommen (Zeit, Art, Quell-ID). `limit`: Vorgabe 50, höchstens 200.
     pub fn for_customer(
         &self,
         id: Uuid,
         include_contacts: bool,
         limit: Option<u32>,
-        before: Option<DateTime<Utc>>,
-    ) -> Result<Vec<TimelineEntry>> {
+        cursor: Option<&str>,
+    ) -> Result<TimelinePage> {
+        let after = cursor.map(decode_cursor).transpose()?;
         let conn = self.core.conn();
         let subject = load_customer(&conn, id)?;
         let mut members = vec![id];
@@ -239,12 +279,21 @@ impl TimelineService<'_> {
         entries.extend(changes(&conn, &members)?);
         entries.extend(invoices(&conn, id, subject.kind)?);
         entries.extend(offers(&conn, id, subject.kind)?);
-        if let Some(b) = before {
-            entries.retain(|e| e.at() < b);
+        if let Some(c) = after {
+            entries.retain(|e| order(&c, &key_of(e)) == Ordering::Less);
         }
         sort_entries(&mut entries);
         let limit = limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT) as usize;
+        let more = entries.len() > limit;
         entries.truncate(limit);
-        Ok(entries)
+        let next_cursor = if more {
+            entries.last().map(|e| encode_cursor(&key_of(e)))
+        } else {
+            None
+        };
+        Ok(TimelinePage {
+            entries,
+            next_cursor,
+        })
     }
 }

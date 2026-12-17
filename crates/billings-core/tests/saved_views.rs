@@ -347,3 +347,68 @@ fn field_usage_counts_saved_views() {
     .unwrap();
     assert_eq!(cf.usage(field.id).unwrap().list_views, 2);
 }
+
+#[test]
+fn deleting_a_status_removes_it_from_saved_view_filters() {
+    let t = core();
+    let kunde = status(&t, CrmModel::Company, "Kunde");
+    let gone = t
+        .core
+        .statuses()
+        .create(CrmModel::Company, "Weg".into(), CrmColor::Purple)
+        .unwrap()
+        .id;
+    let vip = t
+        .core
+        .tags()
+        .create("VIP".into(), CrmColor::Purple)
+        .unwrap();
+    let views = t.core.custom_fields();
+    let both = views
+        .save_view(
+            None,
+            view_input(
+                "customers",
+                "Beide",
+                vec![
+                    ListFilter::Status(vec![gone, kunde]),
+                    ListFilter::Tags(vec![vip.id]),
+                ],
+            ),
+        )
+        .unwrap();
+    let only = views
+        .save_view(
+            None,
+            view_input(
+                "customers",
+                "Nur weg",
+                vec![
+                    ListFilter::Status(vec![gone]),
+                    ListFilter::Tags(vec![vip.id]),
+                ],
+            ),
+        )
+        .unwrap();
+
+    t.core.statuses().delete(gone).unwrap();
+
+    let after = views.views("customers").unwrap();
+    let find = |id: Uuid| after.iter().find(|v| v.id == id).unwrap().clone();
+    assert_eq!(
+        find(both.id).filters,
+        vec![
+            ListFilter::Status(vec![kunde]),
+            ListFilter::Tags(vec![vip.id])
+        ]
+    );
+    assert_eq!(
+        find(only.id).filters,
+        vec![ListFilter::Tags(vec![vip.id])],
+        "leerer Statusfilter fällt weg"
+    );
+    // Die Ansicht lässt sich danach wieder speichern.
+    let mut input = view_input("customers", "Nur weg", find(only.id).filters);
+    input.columns = vec![];
+    views.save_view(Some(only.id), input).unwrap();
+}

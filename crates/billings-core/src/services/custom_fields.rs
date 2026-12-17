@@ -410,7 +410,7 @@ pub(super) fn update_field_in(
         ],
     )?;
     if key != before.key {
-        rewrite_placeholders(tx, before.model, &before.key, &key)?;
+        rewrite_placeholders(tx, &before, &key)?;
     }
     let after = load_field(tx, id)?;
     write_revision(
@@ -1489,6 +1489,38 @@ fn check_view_filters(conn: &Connection, model: CustomModel, filters: &[ListFilt
                 }
             }
             ListFilter::Field(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Entfernt einen (gelöschten) Status aus den Filtern aller gespeicherten Ansichten; ein
+/// dadurch leerer Statusfilter fällt weg.
+pub(crate) fn drop_status_from_views(conn: &Connection, status: Uuid) -> Result<()> {
+    let rows = {
+        let mut stmt = conn.prepare("SELECT id, filters FROM saved_views")?;
+        stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for (id, json) in rows {
+        let filters: Vec<ListFilter> = json_col(&json)?;
+        let mut changed = false;
+        let kept: Vec<ListFilter> = filters
+            .into_iter()
+            .filter_map(|f| match f {
+                ListFilter::Status(ids) if ids.contains(&status) => {
+                    changed = true;
+                    let rest: Vec<Uuid> = ids.into_iter().filter(|i| *i != status).collect();
+                    (!rest.is_empty()).then_some(ListFilter::Status(rest))
+                }
+                other => Some(other),
+            })
+            .collect();
+        if changed {
+            conn.execute(
+                "UPDATE saved_views SET filters = ?2, updated_at = ?3 WHERE id = ?1",
+                params![id, serde_json::to_string(&kept)?, ts(now())],
+            )?;
         }
     }
     Ok(())

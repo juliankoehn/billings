@@ -2,7 +2,7 @@ mod common;
 
 use billings_core::model::customer::{CustomerInput, CustomerKind};
 use billings_core::model::note::{NoteEntity, NoteInput, NoteLink};
-use billings_core::model::timeline::TimelineEntry;
+use billings_core::model::timeline::{TimelineEntry, TimelinePage};
 use chrono::{DateTime, TimeZone, Utc};
 use common::offer_setup::{item, offer_input};
 use common::*;
@@ -65,6 +65,30 @@ fn timeline(t: &TestCore, id: Uuid, include_contacts: bool) -> Vec<TimelineEntry
         .timeline()
         .for_customer(id, include_contacts, None, None)
         .unwrap()
+        .entries
+}
+
+fn page(t: &TestCore, id: Uuid, limit: u32, cursor: Option<&str>) -> TimelinePage {
+    t.core
+        .timeline()
+        .for_customer(id, false, Some(limit), cursor)
+        .unwrap()
+}
+
+/// Alle Einträge über Seiten der Größe `limit`, dem Cursor folgend.
+fn all_pages(t: &TestCore, id: Uuid, limit: u32) -> Vec<TimelineEntry> {
+    let mut out = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let p = page(t, id, limit, cursor.as_deref());
+        assert!(p.entries.len() <= limit as usize);
+        out.extend(p.entries);
+        match p.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => break,
+        }
+    }
+    out
 }
 
 fn kinds(entries: &[TimelineEntry]) -> Vec<&'static str> {
@@ -307,7 +331,7 @@ fn person_timeline_shows_documents_as_recipient_or_attention() {
 }
 
 #[test]
-fn order_is_newest_first_and_pages_with_before() {
+fn order_is_newest_first_and_pages_with_cursor() {
     let t = core();
     let acme = company(&t, "ACME GmbH");
     for day in 1..=5 {
@@ -318,30 +342,64 @@ fn order_is_newest_first_and_pages_with_before() {
             Some(Utc.with_ymd_and_hms(2020, 1, day, 12, 0, 0).unwrap()),
         );
     }
-    let page1 = t
-        .core
-        .timeline()
-        .for_customer(acme, false, Some(3), None)
-        .unwrap();
-    assert_eq!(page1.len(), 3);
+    let page1 = page(&t, acme, 3, None);
+    assert_eq!(page1.entries.len(), 3);
     // Erst die „created“-Änderung (jetzt), dann die jüngsten Notizen.
-    assert_eq!(page1[0].kind(), "change");
-    assert_eq!(notes_in(&page1), ["Tag 5", "Tag 4"]);
-    let page2 = t
-        .core
-        .timeline()
-        .for_customer(acme, false, Some(3), Some(page1[2].at()))
-        .unwrap();
-    assert_eq!(notes_in(&page2), ["Tag 3", "Tag 2", "Tag 1"]);
-    let page3 = t
-        .core
-        .timeline()
-        .for_customer(acme, false, Some(3), Some(page2[2].at()))
-        .unwrap();
-    assert!(page3.is_empty());
-    for w in page1.windows(2).chain(page2.windows(2)) {
+    assert_eq!(page1.entries[0].kind(), "change");
+    assert_eq!(notes_in(&page1.entries), ["Tag 5", "Tag 4"]);
+    let page2 = page(&t, acme, 3, page1.next_cursor.as_deref());
+    assert_eq!(notes_in(&page2.entries), ["Tag 3", "Tag 2", "Tag 1"]);
+    assert_eq!(page2.next_cursor, None, "keine weiteren Einträge");
+    for w in page1.entries.windows(2).chain(page2.entries.windows(2)) {
         assert!(w[0].at() >= w[1].at());
     }
+}
+
+#[test]
+fn paging_keeps_entries_with_equal_times_across_page_boundary() {
+    let t = core();
+    let acme = company(&t, "ACME GmbH");
+    let at = Utc.with_ymd_and_hms(2020, 1, 1, 12, 0, 0).unwrap();
+    for title in ["a", "b", "c", "d", "e"] {
+        note_for(&t, acme, title, Some(at));
+    }
+    let full = timeline(&t, acme, false);
+    for limit in 1..=4 {
+        let paged = all_pages(&t, acme, limit);
+        assert_eq!(paged, full, "Seitengröße {limit}");
+    }
+}
+
+#[test]
+fn two_invoices_paid_on_the_same_day_survive_paging() {
+    let t = issuable_core();
+    let acme = company(&t, "ACME GmbH");
+    let a = issued(&t, acme, None);
+    let b = issued(&t, acme, None);
+    t.core.invoices().mark_paid(a, d(2030, 1, 1)).unwrap();
+    t.core.invoices().mark_paid(b, d(2030, 1, 1)).unwrap();
+    let first = page(&t, acme, 1, None);
+    assert_eq!(first.entries[0].kind(), "invoicePaid");
+    let paged = all_pages(&t, acme, 1);
+    let paid: Vec<Uuid> = paged
+        .iter()
+        .filter(|e| e.kind() == "invoicePaid")
+        .map(TimelineEntry::source_id)
+        .collect();
+    assert_eq!(paid.len(), 2, "beide Zahlungen erscheinen");
+    assert_eq!(paged, timeline(&t, acme, false));
+}
+
+#[test]
+fn invalid_cursor_is_rejected() {
+    let t = core();
+    let acme = company(&t, "ACME GmbH");
+    assert!(
+        t.core
+            .timeline()
+            .for_customer(acme, false, None, Some("kaputt"))
+            .is_err()
+    );
 }
 
 #[test]
@@ -383,6 +441,7 @@ fn limit_defaults_to_50_and_caps_at_200() {
             .timeline()
             .for_customer(acme, false, Some(1000), None)
             .unwrap()
+            .entries
             .len(),
         61
     );

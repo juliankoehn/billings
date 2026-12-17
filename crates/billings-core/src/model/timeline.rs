@@ -34,6 +34,16 @@ pub enum TimelineEntry {
     Change(TimelineChange),
 }
 
+/// Eine Seite der Zeitleiste. `nextCursor` (undurchsichtig) liefert die folgende Seite; fehlt
+/// er, gibt es keine weiteren Einträge.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TimelinePage {
+    pub entries: Vec<TimelineEntry>,
+    pub next_cursor: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

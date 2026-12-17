@@ -1,7 +1,7 @@
 //! CRM an Firmen und Kontakten: Status je Modell, Tags und das Änderungsprotokoll.
 
 use super::Core;
-use super::custom_fields::{format_value, load_fields};
+use super::custom_fields::{drop_status_from_views, format_value, load_fields};
 use super::customer::load_customer;
 use super::settings::load_settings;
 use crate::db::fold_case;
@@ -340,6 +340,7 @@ impl StatusService<'_> {
         if after_first_invoice_of(&load_settings(&tx)?, status.model) == Some(id) {
             set_after_first_invoice_on(&tx, status.model, None)?;
         }
+        drop_status_from_views(&tx, id)?;
         tx.execute("DELETE FROM crm_statuses WHERE id = ?1", [id.to_string()])?;
         tx.commit()?;
         Ok(())

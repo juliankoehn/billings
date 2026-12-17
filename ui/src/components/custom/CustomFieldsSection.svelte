@@ -37,6 +37,14 @@
     }
   })
 
+  // Ein Pflicht-Ja/Nein ohne Wert zeigt „Nein“: das ist eine gültige Antwort und wird so
+  // gespeichert, statt als „fehlt“ zu gelten.
+  $effect(() => {
+    if (readonly) return
+    for (const f of shown)
+      if (f.fieldType === "boolean" && f.required && values[f.id] === undefined) values[f.id] = { type: "bool", value: false }
+  })
+
   function set(fieldId: string, value: CustomValues[string] | undefined) {
     if (value === undefined) delete values[fieldId]
     else values[fieldId] = value

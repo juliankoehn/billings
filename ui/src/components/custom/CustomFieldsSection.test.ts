@@ -131,3 +131,27 @@ test("link_field_searches_target_records", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
   await vi.waitFor(async () => expect(await api.customValues("customer", acme.id)).toEqual({ [partner.id]: { type: "link", value: other.id } }))
 })
+
+test("required_boolean_can_be_saved_as_no", async () => {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }] })
+  const [acme] = await api.customersList()
+  const ok = await api.customFieldCreate("customer", field("Freigegeben", { fieldType: "boolean", required: true }))
+  // Bestehender Datensatz ohne Wert: „Nein“ ist eine gültige Antwort, nicht „fehlt“.
+  const { dialog, user } = await editCustomerDialog(api, acme.id)
+  const own = await section(dialog)
+  expect(within(own).getByRole("switch", { name: /Freigegeben/ })).not.toBeChecked()
+  expect(within(own).queryByText("fehlt")).not.toBeInTheDocument()
+  await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
+  await vi.waitFor(async () => expect(await api.customValues("customer", acme.id)).toEqual({ [ok.id]: { type: "bool", value: false } }))
+})
+
+test("new_record_saves_untouched_required_boolean_as_no", async () => {
+  const api = createFakeApi()
+  const ok = await api.customFieldCreate("customer", field("Freigegeben", { fieldType: "boolean", required: true }))
+  const create = vi.spyOn(api, "customersCreate")
+  const { dialog, user } = await newCustomerDialog(api)
+  await user.click(within(dialog).getByRole("button", { name: "Kunde anlegen" }))
+  await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+  expect(create.mock.calls[0][0].custom).toEqual({ [ok.id]: { type: "bool", value: false } })
+  await vi.waitFor(async () => expect(await api.customersList()).toHaveLength(1))
+})

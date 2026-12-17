@@ -11,6 +11,9 @@ Billings unterscheidet **Firmen** (Organisationen) und **Kontakte** (Personen), 
 - **Adresse:** Beim Speichern nie Pflicht, weder für Firmen noch für Kontakte. Beim Empfänger (Firma oder Kontakt ohne Firma) wird sie erst geprüft, wenn ein Dokument das Haus verlässt (Rechnung stellen, auch aus Zahlungsplan und Zeiterfassung, Angebot abschließen oder annehmen, AB erstellen); leere Straße, PLZ, Ort oder Land zählen als fehlend. Die Meldung nennt Firma bzw. Kontakt.
 - **Löschen:** Eine Firma löschen löst ihre Kontakte (sie werden Privatkontakte). Einen Kontakt löschen entfernt ihn als Ansprechpartner aus Rechnungsentwürfen und offenen Angeboten. Gestellte Dokumente ändern sich nie.
 - `contact_name` wird nur noch abgeleitet geschrieben (Person: „Vorname Nachname“, Firma: leer) und bleibt für ältere Snapshots stehen.
+- **CRM:** Firmen und Kontakte haben einen Status, Tags, ein Änderungsprotokoll und eine Zeitleiste mit Notizen, Rechnungen, Angeboten und Änderungen; die Listen filtern nach Status, Tags und eigenen Feldern und speichern benannte Ansichten. Projekte haben mehrere Ansprechpersonen aus den Kontakten der Empfänger-Firma. Alles dazu in [crm.md](crm.md).
+- **Detailseiten:** Kopf mit Name, Status und Tags; links Stammdaten und eigene Felder, rechts die Zeitleiste mit Notiz-Eingabe. Darunter die Reiter bzw. Abschnitte Kontakte (bei Firmen), Rechnungen, Angebote, Projekte.
+- **Eigene Felder:** Firma und Kontakt sind seit Migration 012 getrennte Modelle (Einstellungen › Datenmodell › Firma bzw. Kontakt), siehe [custom-fields.md](custom-fields.md#migration-012-getrennte-modelle).
 
 ### Migration 011 (bestehende Daten)
 
@@ -21,6 +24,8 @@ Beim ersten Start nach dem Update überführt Migration `011_companies_contacts`
 3. Gestellte Rechnungen, angenommene oder abgelehnte Angebote und ABs bleiben unverändert (Snapshot).
 4. Adressbuch-Verknüpfungen: War die verknüpfte Karte eine Person mit Organisation (Abgleichsstand hat einen Ansprechpartner), zieht die Verknüpfung auf den neuen Kontakt um, und die Firma wird frei bearbeitbar. Firmenkarten und Privatkontakte bleiben verknüpft.
 5. Eigene Felder der Kontakte gelten danach für Firmen; hat ein Privatkontakt einen Wert, für beide Arten (siehe [custom-fields.md](custom-fields.md)).
+
+Migration 012 trennt die eigenen Felder danach in die Modelle Firma und Kontakt und vergibt Startstatus; Migration 013 legt Notizen, Projekt-Ansprechpersonen und gespeicherte Ansichten an (siehe [crm.md](crm.md#datenbank-und-migrationen)).
 
 ## Adressbuch-Anbindung
 

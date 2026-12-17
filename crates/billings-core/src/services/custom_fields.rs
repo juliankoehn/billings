@@ -339,6 +339,25 @@ pub(super) fn update_field_in(
     if key != before.key && key_taken(tx, before.model, &key, Some(id))? {
         return Err(CoreError::invalid("key", "Schlüssel ist bereits vergeben"));
     }
+    // `{ansprechpartner.<fest>}` meint immer den festen Wert; vorhandene
+    // `{ansprechpartner.<alt>}`-Platzhalter hätten nach der Umbenennung kein Ziel mehr.
+    let fixed = |k: &str| crate::model::custom::ATTENTION_KEYS.contains(&k);
+    if key != before.key
+        && before
+            .model
+            .placeholder_prefixes()
+            .contains(&crate::model::custom::ATTENTION_PREFIX)
+        && fixed(&key)
+        && !fixed(&before.key)
+    {
+        return Err(CoreError::invalid(
+            "key",
+            format!(
+                "„{key}“ ist ein fester Ansprechpartner-Wert ({{ansprechpartner.{key}}}) – \
+                 bitte einen anderen Schlüssel wählen"
+            ),
+        ));
+    }
     let applies_to = match patch.applies_to {
         Some(a) if before.model == CustomModel::Customer => a,
         _ => before.applies_to,

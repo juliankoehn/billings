@@ -1,5 +1,5 @@
 use super::custom_fields::required_issues;
-use super::customer::{address_issue, document_buyer, load_customer};
+use super::customer::{address_issue, document_buyer, load_customer, recipient_issues};
 use super::invoice::{
     InvoiceService, NewInvoice, calc_inputs, custom_records, insert_invoice, load_invoice,
     load_logo, require_draft, resolve_texts, unknown_placeholder_issues,
@@ -175,7 +175,8 @@ fn check(conn: &Connection, inv: &Invoice, today: NaiveDate) -> Result<IssueChec
     let customer = load_customer(conn, inv.customer_id)?;
     let settings = load_settings(conn)?;
     let last = last_issued_date(conn)?;
-    let mut issues = mandatory_issues(inv, &customer, &settings);
+    let mut issues = recipient_issues(conn, inv.customer_id, inv.attention_id)?;
+    issues.extend(mandatory_issues(inv, &customer, &settings));
     issues.extend(custom_issues(conn, inv)?);
     Ok(IssueCheck {
         issues,

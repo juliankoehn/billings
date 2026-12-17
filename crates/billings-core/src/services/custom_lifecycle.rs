@@ -96,13 +96,18 @@ fn settings_texts(s: &mut Settings) -> [(&'static str, DocText, &mut String); 5]
     ]
 }
 
-/// Alle Platzhalter eines Felds: Kundenfelder auch als `{ansprechpartner.x}`, außer der
-/// Schlüssel ist ein fester Ansprechpartner-Wert (der geht vor).
+/// Ob ein Feld mit diesem Schlüssel unter `prefix` einen Platzhalter hat: Kundenfelder auch als
+/// `{ansprechpartner.x}`, außer der Schlüssel ist ein fester Ansprechpartner-Wert (der geht vor).
+fn has_placeholder(prefix: &str, key: &str) -> bool {
+    prefix != ATTENTION_PREFIX || !ATTENTION_KEYS.contains(&key)
+}
+
+/// Alle Platzhalter eines Felds, `kunde`/Modellpräfix zuerst.
 fn field_placeholders(model: CustomModel, key: &str) -> Vec<String> {
     model
         .placeholder_prefixes()
         .iter()
-        .filter(|p| **p != ATTENTION_PREFIX || !ATTENTION_KEYS.contains(&key))
+        .filter(|p| has_placeholder(p, key))
         .map(|p| format!("{{{p}.{key}}}"))
         .collect()
 }
@@ -110,18 +115,23 @@ fn field_placeholders(model: CustomModel, key: &str) -> Vec<String> {
 /// Ersetzt `{prefix.alt}` durch `{prefix.neu}` in den Vorgabetexten der Einstellungen und in
 /// Einleitungs-/Schlusstexten noch bearbeitbarer Dokumente (Rechnungsentwürfe, Angebote als
 /// Entwurf oder offen). Gestellte Rechnungen und angenommene Angebote bleiben unberührt.
+/// Je Präfix für sich: ein Präfix, unter dem alter oder neuer Schlüssel einen festen Wert meint,
+/// bleibt unberührt (die Umbenennung auf einen festen Schlüssel lehnt `update_field_in` ab).
 pub(super) fn rewrite_placeholders(
     tx: &Transaction,
     model: CustomModel,
     old_key: &str,
     new_key: &str,
 ) -> Result<()> {
-    let old = field_placeholders(model, old_key);
-    let new = field_placeholders(model, new_key);
-    // `kunde` steht immer vorn; `ansprechpartner` nur, wenn alter und neuer Schlüssel ein
-    // eigenes Feld meinen (nicht einen festen Ansprechpartner-Wert).
-    for (old, new) in old.iter().zip(&new) {
-        rewrite_one(tx, model, old, new)?;
+    for prefix in model.placeholder_prefixes() {
+        if has_placeholder(prefix, old_key) && has_placeholder(prefix, new_key) {
+            rewrite_one(
+                tx,
+                model,
+                &format!("{{{prefix}.{old_key}}}"),
+                &format!("{{{prefix}.{new_key}}}"),
+            )?;
+        }
     }
     Ok(())
 }

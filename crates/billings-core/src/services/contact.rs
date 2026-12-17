@@ -526,6 +526,26 @@ impl ContactService<'_> {
                             "Der Kontakt hat keine Firma",
                         ));
                     }
+                    // Firmen brauchen eine Anschrift; ohne sie scheitert der Import wie bei einer
+                    // Firmenkarte, mit Hinweis auf die Auswege statt einzelner Adressfelder.
+                    if [
+                        &fields.street,
+                        &fields.postal_code,
+                        &fields.city,
+                        &fields.country,
+                    ]
+                    .iter()
+                    .any(|v| v.trim().is_empty())
+                    {
+                        return Err(CoreError::invalid(
+                            "company",
+                            format!(
+                                "Die Karte hat keine vollständige Anschrift für die neue Firma {} – \
+                                 im Adressbuch ergänzen oder „Ohne Firma“ bzw. „Bestehende Firma“ wählen",
+                                fields.company_name
+                            ),
+                        ));
+                    }
                     // Adresse der Karte geht an die Firma; E-Mail und Telefon bleiben bei der Person.
                     let company = self.core.customers().create_on(
                         &tx,
@@ -935,7 +955,9 @@ impl ContactService<'_> {
         Ok(out)
     }
 
-    /// Meldet Kunden, deren Kontakt sich seit dem letzten Abgleich geändert hat. Liest nur.
+    /// Meldet Kunden, deren Kontakt sich seit dem letzten Abgleich geändert hat. Schreibt nur
+    /// einen alten Abgleichsstand hochgestuft zurück, damit spätere Änderungen der damals nicht
+    /// geführten Felder (Telefon, Vor-/Nachname) gemeldet werden.
     pub fn check(&self, source: &dyn ContactSource) -> Result<Vec<ContactChange>> {
         let rows = self.rows(&self.core.conn(), source.id(), None)?;
         let mut out = Vec::new();
@@ -963,6 +985,16 @@ impl ContactService<'_> {
             let mut base = row.base;
             if row.legacy {
                 upgrade_base(&mut base, &now_fields);
+                conn.execute(
+                    "UPDATE contact_links SET base = ?4
+                     WHERE customer_id = ?1 AND machine_id = ?2 AND source = ?3",
+                    params![
+                        row.customer_id.to_string(),
+                        self.core.machine_id().to_string(),
+                        source.id(),
+                        serde_json::to_string(&base)?
+                    ],
+                )?;
             }
             let fields: Vec<FieldChange> = ContactField::ALL
                 .iter()

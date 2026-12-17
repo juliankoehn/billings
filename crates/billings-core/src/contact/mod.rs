@@ -45,7 +45,9 @@ pub struct LabeledPhone {
     pub number: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Wird mit der abgeleiteten Einordnung [`Contact::is_company`] als `isCompany` serialisiert,
+/// damit die Oberfläche sie nicht nachbauen muss (siehe `Serialize`-Implementierung unten).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Contact {
@@ -58,8 +60,8 @@ pub struct Contact {
     #[serde(default)]
     pub phones: Vec<LabeledPhone>,
     /// Die Quelle kennzeichnet die Karte ausdrücklich als Firma (Apple `X-ABShowAs:COMPANY`,
-    /// vCard 4 `KIND:org`, macOS `CNContactType.organization`). Karten ohne Namen, aber mit
-    /// Organisation gelten auch ohne Kennzeichen als Firma.
+    /// vCard 4 `KIND:org`, macOS `CNContactType.organization`). Serialisiert wird die abgeleitete
+    /// Einordnung: Karten ohne Namen, aber mit Organisation sind auch ohne Kennzeichen Firmen.
     #[serde(default)]
     pub is_company: bool,
 }
@@ -258,6 +260,22 @@ fn pick_work<'a>(labels: impl Iterator<Item = &'a str>) -> usize {
         .iter()
         .position(|l| l.eq_ignore_ascii_case("work"))
         .unwrap_or(0)
+}
+
+impl Serialize for Contact {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> std::result::Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut st = s.serialize_struct("Contact", 8)?;
+        st.serialize_field("reference", &self.reference)?;
+        st.serialize_field("givenName", &self.given_name)?;
+        st.serialize_field("familyName", &self.family_name)?;
+        st.serialize_field("organization", &self.organization)?;
+        st.serialize_field("addresses", &self.addresses)?;
+        st.serialize_field("emails", &self.emails)?;
+        st.serialize_field("phones", &self.phones)?;
+        st.serialize_field("isCompany", &self.is_company())?;
+        st.end()
+    }
 }
 
 impl Contact {

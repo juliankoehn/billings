@@ -500,3 +500,289 @@ fn deleting_person_clears_attention_on_open_documents() {
     // Der Entwurf behält seinen Empfänger.
     assert_eq!(s.t.core.invoices().get(inv.id).unwrap().customer_id, s.acme);
 }
+
+/// Privatkontakt mit Anschrift und Kundennummer.
+fn private(s: &Setup, first: &str) -> (Uuid, CustomerInput) {
+    let mut input = person(first, "Privat", None, "");
+    address(&mut input);
+    let id = s.t.core.customers().create(input.clone()).unwrap().id;
+    (id, input)
+}
+
+fn joining(input: &CustomerInput, company: Uuid) -> CustomerInput {
+    CustomerInput {
+        company_id: Some(company),
+        ..input.clone()
+    }
+}
+
+fn db(s: &Setup) -> rusqlite::Connection {
+    rusqlite::Connection::open(s.t.core.db_path()).unwrap()
+}
+
+#[test]
+fn recipient_of_open_documents_cannot_join_a_company() {
+    let s = setup();
+    let customers = s.t.core.customers();
+    let join_err = |id: Uuid, input: &CustomerInput| {
+        let found = issues(customers.update(id, joining(input, s.acme)).unwrap_err());
+        assert!(
+            found
+                .iter()
+                .any(|(f, m)| f == "companyId" && m.contains("Empfänger")),
+            "{found:?}"
+        );
+        assert_eq!(
+            customers.get(id).unwrap().company_id,
+            None,
+            "nichts gespeichert"
+        );
+    };
+
+    // Rechnungsentwurf
+    let (erika, input) = private(&s, "Erika");
+    let inv = draft(&s, erika, None, "");
+    join_err(erika, &input);
+    // Nach dem Stellen ist nichts mehr offen: die Zuordnung geht.
+    s.t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
+    customers.update(erika, joining(&input, s.acme)).unwrap();
+
+    // Angebot ohne Snapshot (abgelehnt, kann wieder geöffnet werden)
+    let (olga, input) = private(&s, "Olga");
+    let offers = s.t.core.offers();
+    let o = offers.create_draft(olga, d(2026, 12, 2)).unwrap();
+    offers
+        .update_draft(
+            o.id,
+            offer_input(
+                &o,
+                vec![item("Basis", dec!(1), dec!(500), dec!(19))],
+                vec![],
+            ),
+        )
+        .unwrap();
+    offers.finalize(o.id, d(2026, 12, 2)).unwrap();
+    offers.reject(o.id).unwrap();
+    join_err(olga, &input);
+
+    // Laufendes Projekt
+    let (paul, input) = private(&s, "Paul");
+    s.t.core
+        .projects()
+        .create(billings_core::model::project::ProjectInput {
+            customer_id: paul,
+            name: "Relaunch".into(),
+            ..Default::default()
+        })
+        .unwrap();
+    join_err(paul, &input);
+}
+
+#[test]
+fn customer_number_survives_joining_and_leaving_a_company() {
+    let s = setup();
+    let customers = s.t.core.customers();
+    let (erika, input) = private(&s, "Erika");
+    let number = customers.get(erika).unwrap().customer_number;
+    assert!(!number.is_empty());
+    let joined = customers.update(erika, joining(&input, s.acme)).unwrap();
+    assert_eq!(joined.company_id, Some(s.acme));
+    assert_eq!(joined.customer_number, number);
+    let left = customers.update(erika, input).unwrap();
+    assert_eq!(left.customer_number, number, "keine neue Nummer");
+    // Neue Personen einer Firma bekommen weiterhin keine Nummer.
+    assert_eq!(customers.get(s.max).unwrap().customer_number, "");
+}
+
+#[test]
+fn issuing_requires_a_billable_recipient() {
+    let s = setup();
+    let (erika, _) = private(&s, "Erika");
+    let inv = draft(&s, erika, None, "");
+    let offers = s.t.core.offers();
+    let o = offers.create_draft(erika, d(2026, 12, 2)).unwrap();
+    offers
+        .update_draft(
+            o.id,
+            offer_input(
+                &o,
+                vec![item("Basis", dec!(1), dec!(500), dec!(19))],
+                vec![],
+            ),
+        )
+        .unwrap();
+    let open = offers.create_draft(erika, d(2026, 12, 2)).unwrap();
+    offers
+        .update_draft(
+            open.id,
+            offer_input(
+                &open,
+                vec![item("Basis", dec!(1), dec!(500), dec!(19))],
+                vec![],
+            ),
+        )
+        .unwrap();
+    offers.finalize(open.id, d(2026, 12, 2)).unwrap();
+    // Am Service vorbei (z. B. ältere Version): Erika gehört jetzt zu ACME.
+    db(&s)
+        .execute(
+            "UPDATE customers SET company_id = ?2 WHERE id = ?1",
+            rusqlite::params![erika.to_string(), s.acme.to_string()],
+        )
+        .unwrap();
+    let check =
+        s.t.core
+            .invoices()
+            .issue_check(inv.id, d(2026, 12, 1))
+            .unwrap();
+    assert!(
+        check.issues.iter().any(|i| i.field == "customerId"),
+        "{:?}",
+        check.issues
+    );
+    let err =
+        s.t.core
+            .invoices()
+            .issue(inv.id, d(2026, 12, 1))
+            .unwrap_err();
+    assert!(fields(err).contains(&"customerId".to_string()));
+    let err = offers.finalize(o.id, d(2026, 12, 2)).unwrap_err();
+    assert!(fields(err).contains(&"customerId".to_string()));
+    let err = offers.accept(open.id, vec![], d(2026, 12, 3)).unwrap_err();
+    assert!(fields(err).contains(&"customerId".to_string()));
+}
+
+#[test]
+fn moving_a_contact_clears_attention_at_the_old_company() {
+    let s = setup();
+    let inv = draft(&s, s.acme, Some(s.max), "");
+    let open = offer_with_attention(&s);
+    let accepted = offer_with_attention(&s);
+    let accepted =
+        s.t.core
+            .offers()
+            .accept(accepted.id, vec![], d(2026, 12, 3))
+            .unwrap();
+    let customers = s.t.core.customers();
+    let mut max = person("Max", "Mustermann", Some(s.other), "max@other.example");
+    max.custom = None;
+    customers.update(s.max, max).unwrap();
+    assert_eq!(s.t.core.invoices().get(inv.id).unwrap().attention_id, None);
+    assert_eq!(s.t.core.offers().get(open.id).unwrap().attention_id, None);
+    // Eingefrorenes bleibt.
+    assert_eq!(
+        s.t.core.offers().get(accepted.id).unwrap().attention_id,
+        Some(s.max)
+    );
+    // Unveränderte Firma: nichts wird geleert.
+    let inv2 = draft(&s, s.other, Some(s.max), "");
+    customers
+        .update(s.max, person("Maximilian", "Mustermann", Some(s.other), ""))
+        .unwrap();
+    assert_eq!(
+        s.t.core.invoices().get(inv2.id).unwrap().attention_id,
+        Some(s.max)
+    );
+}
+
+#[test]
+fn issuing_rejects_attention_of_another_company() {
+    let s = setup();
+    let inv = draft(&s, s.acme, Some(s.max), "");
+    let open = offer_with_attention(&s);
+    // Am Service vorbei: Max gehört jetzt zu Other, die Dokumente zeigen noch auf ihn.
+    db(&s)
+        .execute(
+            "UPDATE customers SET company_id = ?2 WHERE id = ?1",
+            rusqlite::params![s.max.to_string(), s.other.to_string()],
+        )
+        .unwrap();
+    let err =
+        s.t.core
+            .invoices()
+            .issue(inv.id, d(2026, 12, 1))
+            .unwrap_err();
+    assert!(fields(err).contains(&"attentionId".to_string()));
+    let err =
+        s.t.core
+            .offers()
+            .accept(open.id, vec![], d(2026, 12, 3))
+            .unwrap_err();
+    assert!(fields(err).contains(&"attentionId".to_string()));
+}
+
+fn customer_field(
+    s: &Setup,
+    label: &str,
+    key: Option<&str>,
+) -> billings_core::model::custom::CustomField {
+    s.t.core
+        .custom_fields()
+        .create_field(
+            CustomModel::Customer,
+            FieldInput {
+                label: label.into(),
+                key: key.map(Into::into),
+                field_type: FieldType::Text,
+                required: false,
+                options: Vec::new(),
+                link_model: None,
+                show_on_documents: false,
+                applies_to: Some(AppliesTo::Both),
+            },
+        )
+        .unwrap()
+}
+
+fn rename(
+    s: &Setup,
+    field: &billings_core::model::custom::CustomField,
+    key: &str,
+) -> billings_core::error::Result<billings_core::model::custom::CustomField> {
+    s.t.core.custom_fields().update_field(
+        field.id,
+        FieldPatch {
+            label: field.label.clone(),
+            key: key.into(),
+            required: false,
+            options: Vec::new(),
+            show_on_documents: false,
+            applies_to: None,
+        },
+    )
+}
+
+#[test]
+fn renaming_to_a_fixed_attention_key_is_refused() {
+    let s = setup();
+    let field = customer_field(&s, "Durchwahl", None);
+    let text = "{ansprechpartner.durchwahl} / {kunde.durchwahl}";
+    let mut settings = s.t.core.settings().get().unwrap();
+    settings.intro_text = text.into();
+    s.t.core.settings().save(settings).unwrap();
+    for fixed in ["telefon", "name", "email", "position"] {
+        let found = issues(rename(&s, &field, fixed).unwrap_err());
+        assert!(
+            found
+                .iter()
+                .any(|(f, m)| f == "key" && m.contains("Ansprechpartner")),
+            "{found:?}"
+        );
+    }
+    assert_eq!(s.t.core.settings().get().unwrap().intro_text, text);
+}
+
+#[test]
+fn renaming_away_from_a_fixed_key_keeps_the_fixed_placeholder() {
+    let s = setup();
+    // Ein Kundenfeld mit festem Schlüssel: `{ansprechpartner.email}` meint den festen Wert.
+    let field = customer_field(&s, "E-Mail", Some("email"));
+    let mut settings = s.t.core.settings().get().unwrap();
+    settings.intro_text = "{kunde.email} / {ansprechpartner.email}".into();
+    s.t.core.settings().save(settings).unwrap();
+    rename(&s, &field, "mail2").unwrap();
+    assert_eq!(
+        s.t.core.settings().get().unwrap().intro_text,
+        "{kunde.mail2} / {ansprechpartner.email}"
+    );
+}

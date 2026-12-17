@@ -136,12 +136,12 @@ pub(crate) fn attention_if_valid(
 }
 
 /// Empfänger dürfen Firmen und Personen ohne Firma sein; ein Ansprechpartner muss eine Person
-/// der Empfänger-Firma sein.
-pub(crate) fn check_recipient(
+/// der Empfänger-Firma sein. Gibt die Verstöße zurück (für Prüflisten beim Stellen).
+pub(crate) fn recipient_issues(
     conn: &Connection,
     recipient: Uuid,
     attention: Option<Uuid>,
-) -> Result<()> {
+) -> Result<Vec<ValidationIssue>> {
     let customer = load_customer(conn, recipient)?;
     if !customer.is_billable() {
         let company = customer
@@ -149,23 +149,37 @@ pub(crate) fn check_recipient(
             .and_then(|c| load_customer(conn, c).ok())
             .map(|c| c.display_name())
             .unwrap_or_default();
-        return Err(CoreError::invalid(
+        return Ok(vec![ValidationIssue::new(
             "customerId",
             format!(
                 "{} gehört zur Firma {company} – die Firma als Empfänger und die Person als Ansprechpartner wählen",
                 customer.display_name()
             ),
-        ));
+        )]);
     }
     if let Some(a) = attention
         && !belongs_to(conn, recipient, a)?
     {
-        return Err(CoreError::invalid(
+        return Ok(vec![ValidationIssue::new(
             "attentionId",
             "Ansprechpartner gehört nicht zur Empfänger-Firma",
-        ));
+        )]);
     }
-    Ok(())
+    Ok(Vec::new())
+}
+
+/// Wie [`recipient_issues`], als Fehler.
+pub(crate) fn check_recipient(
+    conn: &Connection,
+    recipient: Uuid,
+    attention: Option<Uuid>,
+) -> Result<()> {
+    let issues = recipient_issues(conn, recipient, attention)?;
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
 }
 
 /// Prüft Empfänger und Ansprechpartner beim Ändern eines Dokuments und gibt den zu
@@ -248,10 +262,6 @@ fn normalized(mut input: CustomerInput) -> CustomerInput {
         CustomerKind::Person => {
             input.company_name = String::new();
             input.contact_name = full_name(&input.first_name, &input.last_name);
-            if input.company_id.is_some() {
-                // Personen mit Firma sind keine Empfänger und haben keine Kundennummer.
-                input.customer_number = String::new();
-            }
         }
         CustomerKind::Company => {
             input.first_name = String::new();
@@ -406,6 +416,10 @@ impl CustomerService<'_> {
         let mut input = normalized(input);
         input.validate()?;
         check_company(conn, &input, None)?;
+        if !input.is_billable() {
+            // Neue Personen einer Firma sind keine Empfänger und bekommen keine Kundennummer.
+            input.customer_number = String::new();
+        }
         let id = Uuid::now_v7();
         let t = ts(now());
         atomic(conn, || {
@@ -464,12 +478,44 @@ impl CustomerService<'_> {
                 "Firma hat Kontakte – erst von der Firma lösen",
             ));
         }
+        if current.is_billable() && !input.is_billable() && is_open_recipient(&conn, id)? {
+            return Err(CoreError::invalid(
+                "companyId",
+                format!(
+                    "{} ist Empfänger offener Rechnungsentwürfe, Angebote oder laufender Projekte – \
+                     diese erst abschließen oder an die Firma stellen",
+                    current.display_name()
+                ),
+            ));
+        }
+        if !input.is_billable() || input.customer_number.is_empty() {
+            // Eine vergebene Kundennummer bleibt, auch solange die Person zu einer Firma gehört
+            // (die Eingabe führt dort keine); löst sie sich wieder, behält sie ihre Nummer.
+            input.customer_number = current.customer_number.clone();
+        }
         if super::contact::is_linked(&conn, id, self.core.machine_id())? {
             super::contact::ensure_contact_fields_unchanged(&current, &input)?;
         }
         atomic(&conn, || {
             if input.is_billable() && input.customer_number.is_empty() {
                 input.customer_number = next_customer_number(&conn)?;
+            }
+            if let Some(old) = current.company_id
+                && input.company_id != Some(old)
+            {
+                // Wechselt die Person die Firma, ist sie auf den noch live gerenderten
+                // Dokumenten der alten Firma kein Ansprechpartner mehr.
+                let t = ts(now());
+                conn.execute(
+                    "UPDATE invoices SET attention_id = NULL, updated_at = ?3
+                     WHERE customer_id = ?1 AND attention_id = ?2 AND status = 'draft'",
+                    params![old.to_string(), id.to_string(), t],
+                )?;
+                conn.execute(
+                    "UPDATE offers SET attention_id = NULL, updated_at = ?3
+                     WHERE customer_id = ?1 AND attention_id = ?2 AND snapshot IS NULL",
+                    params![old.to_string(), id.to_string(), t],
+                )?;
             }
             conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
@@ -562,6 +608,18 @@ impl CustomerService<'_> {
             Ok(())
         })
     }
+}
+
+/// Ob der Kontakt Empfänger noch bearbeitbarer Dokumente (Rechnungsentwürfe, Angebote ohne
+/// Snapshot) oder laufender Projekte ist.
+fn is_open_recipient(conn: &Connection, id: Uuid) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM invoices WHERE customer_id = ?1 AND status = 'draft')
+             OR EXISTS(SELECT 1 FROM offers WHERE customer_id = ?1 AND snapshot IS NULL)
+             OR EXISTS(SELECT 1 FROM projects WHERE customer_id = ?1 AND status = 'active')",
+        [id.to_string()],
+        |r| r.get(0),
+    )?)
 }
 
 fn has_contacts(conn: &Connection, company: Uuid) -> Result<bool> {

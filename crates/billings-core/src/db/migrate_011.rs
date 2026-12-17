@@ -1,7 +1,8 @@
 //! Migration 011, Rust-Teil: überführt Kunden in Firmen und Personen.
 //!
 //! Läuft in derselben Transaktion wie `011_companies_contacts.sql`, das nur Spalten und Indizes
-//! anlegt. Gestellte Rechnungen, angenommene/abgelehnte Angebote und ABs bleiben unberührt.
+//! anlegt. Eingefrorene Dokumente (gestellte Rechnungen, angenommene Angebote, ABs) bleiben
+//! unberührt; was live rendert, behält über den neuen Ansprechpartner dieselbe Zeile.
 
 use crate::error::Result;
 use crate::model::customer::{full_name, split_name};
@@ -72,7 +73,8 @@ pub(crate) fn run(tx: &Transaction) -> Result<()> {
                 last
             ],
         )?;
-        // Offene Arbeitsstände bekommen den Ansprechpartner; eingefrorene Dokumente nicht.
+        // Alles ohne Snapshot rendert live (Entwürfe, offene und abgelehnte Angebote) und bekommt
+        // den Ansprechpartner; eingefrorene Dokumente nicht.
         tx.execute(
             "UPDATE invoices SET attention_id = ?2
              WHERE customer_id = ?1 AND status = 'draft' AND snapshot IS NULL",
@@ -80,7 +82,7 @@ pub(crate) fn run(tx: &Transaction) -> Result<()> {
         )?;
         tx.execute(
             "UPDATE offers SET attention_id = ?2
-             WHERE customer_id = ?1 AND status IN ('draft', 'open')",
+             WHERE customer_id = ?1 AND snapshot IS NULL",
             params![row.id, person],
         )?;
         move_contact_links(tx, &row.id, &person)?;

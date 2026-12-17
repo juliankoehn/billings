@@ -2,7 +2,7 @@ use super::Core;
 use super::custom_fields::{copy_values, required_issues, snapshot_fields, write_values};
 use super::customer::{
     address_issue, attention_if_valid, check_recipient, document_buyer, load_customer,
-    require_address, settle_recipient,
+    recipient_issues, require_address, settle_recipient,
 };
 use super::invoice::{resolve_texts, unknown_placeholder_issues};
 use super::offer_pdf::offer_custom_records;
@@ -608,6 +608,11 @@ impl OfferService<'_> {
             .map(|(i, _)| ValidationIssue::new(format!("lines.{i}.title"), "Bezeichnung fehlt"))
             .collect();
         let mut issues = titles;
+        issues.extend(recipient_issues(
+            &conn,
+            offer.customer_id,
+            offer.attention_id,
+        )?);
         issues.extend(address_issue(&load_customer(&conn, offer.customer_id)?));
         issues.extend(custom_issues(&conn, &offer)?);
         if !issues.is_empty() {
@@ -669,6 +674,7 @@ impl OfferService<'_> {
         if !issues.is_empty() {
             return Err(CoreError::Validation(issues));
         }
+        check_recipient(&conn, offer.customer_id, offer.attention_id)?;
         require_address(&load_customer(&conn, offer.customer_id)?)?;
         // Eingefroren wird der Empfänger samt Ansprechpartner, wie er gedruckt wird.
         let customer = document_buyer(&conn, offer.customer_id, offer.attention_id)?;

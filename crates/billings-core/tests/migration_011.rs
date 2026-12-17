@@ -30,11 +30,11 @@ fn invoice(conn: &Connection, id: &str, customer: &str, status: &str, snapshot: 
     .unwrap();
 }
 
-fn offer(conn: &Connection, id: &str, customer: &str, status: &str) {
+fn offer(conn: &Connection, id: &str, customer: &str, status: &str, snapshot: Option<&str>) {
     conn.execute(
-        "INSERT INTO offers (id, status, customer_id, offer_date, valid_until, created_at, updated_at)
-         VALUES (?1, ?2, ?3, '2026-01-01', '2026-02-01', ?4, ?4)",
-        params![id, status, customer, T],
+        "INSERT INTO offers (id, status, customer_id, offer_date, valid_until, snapshot, created_at, updated_at)
+         VALUES (?1, ?2, ?3, '2026-01-01', '2026-02-01', ?4, ?5, ?5)",
+        params![id, status, customer, snapshot, T],
     )
     .unwrap();
 }
@@ -87,10 +87,11 @@ fn migrated() -> (tempfile::TempDir, Connection) {
     invoice(&conn, "inv-issued", ACME, "issued", Some(SNAPSHOT));
     invoice(&conn, "inv-paid", ACME, "paid", Some(SNAPSHOT));
     invoice(&conn, "inv-erika", ERIKA, "draft", None);
-    offer(&conn, "off-draft", ACME, "draft");
-    offer(&conn, "off-open", ACME, "open");
-    offer(&conn, "off-accepted", ACME, "accepted");
-    offer(&conn, "off-rejected", ACME, "rejected");
+    offer(&conn, "off-draft", ACME, "draft", None);
+    offer(&conn, "off-open", ACME, "open", None);
+    offer(&conn, "off-accepted", ACME, "accepted", Some(SNAPSHOT));
+    // Abgelehnte Angebote haben keinen Snapshot und rendern live.
+    offer(&conn, "off-rejected", ACME, "rejected", None);
 
     link(&conn, ACME, "card-acme", "Max Mustermann");
     link(&conn, BETA, "card-beta", "");
@@ -212,9 +213,9 @@ fn open_documents_get_attention_issued_ones_do_not() {
     assert_eq!(att("invoices", "inv-paid"), None);
     assert_eq!(att("invoices", "inv-erika"), None);
     assert_eq!(att("offers", "off-draft"), Some(person.clone()));
-    assert_eq!(att("offers", "off-open"), Some(person));
+    assert_eq!(att("offers", "off-open"), Some(person.clone()));
     assert_eq!(att("offers", "off-accepted"), None);
-    assert_eq!(att("offers", "off-rejected"), None);
+    assert_eq!(att("offers", "off-rejected"), Some(person));
     for id in ["inv-issued", "inv-paid"] {
         assert_eq!(
             text(&conn, "SELECT snapshot FROM invoices WHERE id = ?1", id).as_deref(),

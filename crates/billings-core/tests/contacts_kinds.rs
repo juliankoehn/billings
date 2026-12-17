@@ -112,6 +112,23 @@ fn company_card_detection() {
 }
 
 #[test]
+fn contact_sent_to_ui_carries_derived_is_company() {
+    // Die Oberfläche entscheidet nicht selbst: `isCompany` ist die abgeleitete Einordnung.
+    let unflagged = card("c-1", " ", "", "ACME");
+    assert!(!unflagged.is_company);
+    let json = serde_json::to_value(&unflagged).unwrap();
+    assert_eq!(json["isCompany"], true);
+    let json = serde_json::to_value(max()).unwrap();
+    assert_eq!(json["isCompany"], false);
+    let mut flagged = max();
+    flagged.is_company = true;
+    assert_eq!(serde_json::to_value(&flagged).unwrap()["isCompany"], true);
+    // Wieder eingelesen bleibt die Einordnung gleich.
+    let back: Contact = serde_json::from_value(serde_json::to_value(&unflagged).unwrap()).unwrap();
+    assert!(back.is_company());
+}
+
+#[test]
 fn link_choice_company_defaults_to_none() {
     let c: LinkChoice = serde_json::from_str(r#"{"addressIndex":1,"emailIndex":0}"#).unwrap();
     assert_eq!(c.company, CompanyChoice::None);
@@ -172,8 +189,20 @@ fn create_company_without_org_or_address_fails_atomically() {
     let mut no_addr = max();
     no_addr.addresses.clear();
     s.set(no_addr);
+    // Ohne Anschrift lässt sich keine Firma anlegen (Adresspflicht wie beim Import einer
+    // Firmenkarte); die Meldung nennt die Firma und die Auswege.
     let e = create(&t, &s, "c-max", CompanyChoice::Create).unwrap_err();
-    assert!(issue_fields(e).contains(&"street".to_string()));
+    let CoreError::Validation(found) = e else {
+        panic!("kein Validierungsfehler")
+    };
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].field, "company");
+    assert!(
+        found[0].message.contains("ACME")
+            && found[0].message.contains("Anschrift")
+            && found[0].message.contains("Ohne Firma"),
+        "{found:?}"
+    );
     assert!(t.core.customers().list(None).unwrap().is_empty());
     assert!(t.core.contacts().list_links().unwrap().is_empty());
 }
@@ -389,6 +418,44 @@ fn legacy_base_without_name_parts_reports_nothing() {
     s.set(card("c-1", "Moritz", "von Müller", ""));
     let ch = t.core.contacts().check(&s).unwrap();
     assert_eq!(ch[0].fields[0].field, ContactField::FirstName);
+}
+
+#[test]
+fn legacy_base_reports_later_phone_change() {
+    let t = common::core();
+    let s = MemoryContacts::new("memory", vec![card("c-1", "Max", "Müller", "")]);
+    let p = person(&t, "Max", "Müller", None);
+    t.core
+        .contacts()
+        .link_keeping(p.id, &s, "c-1", LinkChoice::default())
+        .unwrap();
+    let conn = rusqlite::Connection::open(t.dir.path().join("billings.sqlite3")).unwrap();
+    conn.execute(
+        "UPDATE customers SET street='Werkstraße 2', postal_code='24103', city='Kiel', country='DE',
+         email='max@acme.example', phone='+49 431 2' WHERE id = ?1",
+        [p.id.to_string()],
+    )
+    .unwrap();
+    let legacy = serde_json::json!({
+        "companyName": "", "contactName": "Max Müller", "street": "Werkstraße 2",
+        "postalCode": "24103", "city": "Kiel", "country": "DE", "email": "max@acme.example"
+    });
+    conn.execute("UPDATE contact_links SET base = ?1", [legacy.to_string()])
+        .unwrap();
+    assert!(t.core.contacts().check(&s).unwrap().is_empty());
+
+    // Der hochgestufte Stand ist gespeichert: eine spätere Telefonänderung wird gemeldet.
+    let mut changed = card("c-1", "Max", "Müller", "");
+    for p in changed.phones.iter_mut() {
+        p.number = p.number.replace("431 2", "431 9");
+    }
+    s.set(changed);
+    let ch = t.core.contacts().check(&s).unwrap();
+    assert_eq!(ch.len(), 1, "{ch:?}");
+    assert!(
+        ch[0].fields.iter().any(|f| f.field == ContactField::Phone),
+        "{ch:?}"
+    );
 }
 
 #[test]

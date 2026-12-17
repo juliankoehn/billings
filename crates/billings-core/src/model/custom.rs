@@ -269,6 +269,40 @@ pub struct Revision {
     pub undoable: bool,
 }
 
+/// Wo ein Feld noch verwendet wird (vor dem Archivieren oder Löschen angezeigt).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FieldUsage {
+    /// Datensätze mit einem Wert in diesem Feld.
+    pub records: u32,
+    /// Vorgabetexte der Einstellungen mit dem Platzhalter, z. B. „Rechnung: Einleitungstext“.
+    pub templates: Vec<String>,
+    /// Entwürfe mit dem Platzhalter, z. B. „Rechnungsentwurf für Beispiel GmbH“.
+    pub drafts: Vec<String>,
+    /// Gespeicherte Listenansichten, die das Feld als Spalte zeigen.
+    pub list_views: u32,
+}
+
+/// Ergebnis einer Probe-Umwandlung vor einer Typänderung.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TypeChangePreview {
+    /// Anzahl gesetzter Werte.
+    pub total: u32,
+    /// Werte, die sich nicht umwandeln lassen; sie werden beim Ändern geleert.
+    pub failures: Vec<ConversionFailure>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ConversionFailure {
+    pub record_id: Uuid,
+    pub value: String,
+}
+
 /// Leitet aus einer Beschriftung einen Schlüssel `^[a-z][a-z0-9_]{0,39}$` ab.
 pub fn derive_key(label: &str) -> String {
     let mut s = String::new();

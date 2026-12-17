@@ -3,6 +3,7 @@ pub mod confirmation;
 pub mod contact;
 pub mod contact_account;
 pub mod custom_fields;
+pub mod custom_lifecycle;
 pub mod customer;
 pub mod design;
 pub mod installment;

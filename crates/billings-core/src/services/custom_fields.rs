@@ -1,4 +1,5 @@
 use super::Core;
+use super::custom_lifecycle::{guard_option_removal, rewrite_placeholders, undo_blockers};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::{
     CustomField, CustomModel, CustomValue, CustomValues, FieldInput, FieldOption, FieldPatch,
@@ -21,7 +22,7 @@ pub struct CustomFieldService<'a> {
 const FIELD_COLUMNS: &str = "id, model, column_name, key, label, field_type, required, options, \
      link_model, show_on_documents, position, archived_at, damaged, created_at, updated_at";
 
-fn corrupt(msg: impl Into<String>) -> rusqlite::Error {
+pub(super) fn corrupt(msg: impl Into<String>) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(
         0,
         rusqlite::types::Type::Text,
@@ -69,7 +70,7 @@ fn row_to_field(r: &rusqlite::Row) -> rusqlite::Result<CustomField> {
     })
 }
 
-fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet<String>> {
+pub(super) fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet<String>> {
     let mut stmt = conn.prepare(&format!("PRAGMA table_info(\"{table}\")"))?;
     let names = stmt
         .query_map([], |r| r.get::<_, String>(1))?
@@ -93,7 +94,7 @@ pub(crate) fn load_fields(conn: &Connection, model: CustomModel) -> Result<Vec<C
     Ok(fields)
 }
 
-fn load_field(conn: &Connection, id: Uuid) -> Result<CustomField> {
+pub(super) fn load_field(conn: &Connection, id: Uuid) -> Result<CustomField> {
     let f = conn
         .query_row(
             &format!("SELECT {FIELD_COLUMNS} FROM custom_fields WHERE id = ?1"),
@@ -175,7 +176,7 @@ fn validate_select_options(field_type: FieldType, options: &[FieldOption]) -> Re
 }
 
 /// Schreibt eine Revision und erhöht die Schemaversion; gehört in dieselbe Transaktion
-/// wie die Änderung selbst.
+/// wie die Änderung selbst. Gibt die Nummer der Revision zurück.
 pub(crate) fn write_revision(
     tx: &Transaction,
     kind: RevisionKind,
@@ -184,7 +185,7 @@ pub(crate) fn write_revision(
     before: Option<serde_json::Value>,
     after: Option<serde_json::Value>,
     backup: Option<&str>,
-) -> Result<()> {
+) -> Result<u32> {
     tx.execute(
         "INSERT INTO custom_schema_revisions (at, kind, model, field_id, before, after, backup) \
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -198,11 +199,155 @@ pub(crate) fn write_revision(
             backup
         ],
     )?;
+    let nr = u32::try_from(tx.last_insert_rowid()).map_err(|e| CoreError::Db(e.to_string()))?;
     tx.execute(
         "UPDATE custom_schema SET version = version + 1 WHERE id = 1",
         [],
     )?;
+    Ok(nr)
+}
+
+/// Wie `update_field`, innerhalb einer offenen Transaktion. Schreibt bei unverändertem
+/// Zustand keine Revision.
+pub(super) fn update_field_in(
+    tx: &Transaction,
+    id: Uuid,
+    patch: FieldPatch,
+) -> Result<CustomField> {
+    let label = patch.label.trim().to_string();
+    if label.is_empty() {
+        return Err(CoreError::invalid("label", "Beschriftung fehlt"));
+    }
+    let key = patch.key.trim().to_string();
+    validate_key(&key)?;
+
+    let before = load_field(tx, id)?;
+    let options = if matches!(
+        before.field_type,
+        FieldType::Select | FieldType::MultiSelect
+    ) {
+        let options = normalize_options(&patch.options)?;
+        validate_select_options(before.field_type, &options)?;
+        options
+    } else {
+        Vec::new()
+    };
+    if key != before.key && key_taken(tx, before.model, &key, Some(id))? {
+        return Err(CoreError::invalid("key", "Schlüssel ist bereits vergeben"));
+    }
+    let kind = if label != before.label || key != before.key {
+        Some(RevisionKind::FieldRenamed)
+    } else if options != before.options {
+        Some(RevisionKind::OptionsChanged)
+    } else if patch.required != before.required
+        || patch.show_on_documents != before.show_on_documents
+    {
+        Some(RevisionKind::FieldChanged)
+    } else {
+        None
+    };
+    let Some(kind) = kind else {
+        return Ok(before);
+    };
+    guard_option_removal(tx, &before, &options)?;
+    tx.execute(
+        "UPDATE custom_fields SET label = ?2, key = ?3, required = ?4, options = ?5, \
+         show_on_documents = ?6, updated_at = ?7 WHERE id = ?1",
+        params![
+            id.to_string(),
+            label,
+            key,
+            patch.required,
+            serde_json::to_string(&options)?,
+            patch.show_on_documents,
+            ts(now())
+        ],
+    )?;
+    if key != before.key {
+        rewrite_placeholders(tx, before.model, &before.key, &key)?;
+    }
+    let after = load_field(tx, id)?;
+    write_revision(
+        tx,
+        kind,
+        before.model,
+        id,
+        Some(serde_json::to_value(&before)?),
+        Some(serde_json::to_value(&after)?),
+        None,
+    )?;
+    Ok(after)
+}
+
+/// Wie `reorder`, innerhalb einer offenen Transaktion. Schreibt bei unveränderter
+/// Reihenfolge keine Revision.
+pub(super) fn reorder_in(tx: &Transaction, model: CustomModel, ids: &[Uuid]) -> Result<()> {
+    let current = load_fields(tx, model)?;
+    let given: HashSet<Uuid> = ids.iter().copied().collect();
+    let known: HashSet<Uuid> = current.iter().map(|f| f.id).collect();
+    if given.len() != ids.len() || given != known {
+        return Err(CoreError::invalid(
+            "ids",
+            "Die Reihenfolge muss alle Felder des Modells genau einmal enthalten",
+        ));
+    }
+    let before: Vec<Uuid> = current.iter().map(|f| f.id).collect();
+    if before == ids {
+        return Ok(());
+    }
+    for (i, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE custom_fields SET position = ?2 WHERE id = ?1",
+            params![id.to_string(), (i + 1) as i64],
+        )?;
+    }
+    write_revision(
+        tx,
+        RevisionKind::FieldReordered,
+        model,
+        Uuid::nil(),
+        Some(serde_json::to_value(before)?),
+        Some(serde_json::to_value(ids)?),
+        None,
+    )?;
     Ok(())
+}
+
+/// Alle Revisionen, neueste zuerst, mit berechnetem `undoable`.
+pub(super) fn load_revisions(conn: &Connection) -> Result<Vec<Revision>> {
+    let mut stmt = conn.prepare(
+        "SELECT nr, at, kind, model, field_id, before, after, backup \
+         FROM custom_schema_revisions ORDER BY nr DESC",
+    )?;
+    let mut rows = stmt
+        .query_map([], |r| {
+            let kind = RevisionKind::from_db(&r.get::<_, String>(2)?)
+                .ok_or_else(|| corrupt("unbekannte Revisionsart"))?;
+            let model = CustomModel::from_db(&r.get::<_, String>(3)?)
+                .ok_or_else(|| corrupt("unbekanntes Modell"))?;
+            let json = |i: usize| -> rusqlite::Result<Option<serde_json::Value>> {
+                r.get::<_, Option<String>>(i)?
+                    .map(|s| serde_json::from_str(&s).map_err(|e| corrupt(e.to_string())))
+                    .transpose()
+            };
+            Ok(Revision {
+                nr: r.get(0)?,
+                at: parse_ts(&r.get::<_, String>(1)?)?,
+                kind,
+                model,
+                field_id: parse_uuid(&r.get::<_, String>(4)?)?,
+                before: json(5)?,
+                after: json(6)?,
+                backup: r.get(7)?,
+                undoable: false,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let blocked = undo_blockers(conn, &rows)?;
+    for (rev, reason) in rows.iter_mut().zip(blocked) {
+        rev.undoable = reason.is_none();
+    }
+    Ok(rows)
 }
 
 impl CustomFieldService<'_> {
@@ -313,136 +458,28 @@ impl CustomFieldService<'_> {
     }
 
     /// Ändert Beschriftung, Schlüssel, Pflicht, Optionen und Dokumentausgabe; Spalte und Typ bleiben.
+    /// Ein neuer Schlüssel wird in Vorgabetexten und Entwürfen nachgezogen; benutzte Optionen
+    /// lassen sich nur ausblenden, nicht entfernen.
     pub fn update_field(&self, id: Uuid, patch: FieldPatch) -> Result<CustomField> {
-        let label = patch.label.trim().to_string();
-        if label.is_empty() {
-            return Err(CoreError::invalid("label", "Beschriftung fehlt"));
-        }
-        let key = patch.key.trim().to_string();
-        validate_key(&key)?;
-
         let conn = self.core.conn();
         let tx = conn.unchecked_transaction()?;
-        let before = load_field(&tx, id)?;
-        let options = if matches!(
-            before.field_type,
-            FieldType::Select | FieldType::MultiSelect
-        ) {
-            let options = normalize_options(&patch.options)?;
-            validate_select_options(before.field_type, &options)?;
-            options
-        } else {
-            Vec::new()
-        };
-        if key != before.key && key_taken(&tx, before.model, &key, Some(id))? {
-            return Err(CoreError::invalid("key", "Schlüssel ist bereits vergeben"));
-        }
-        let kind = if label != before.label || key != before.key {
-            Some(RevisionKind::FieldRenamed)
-        } else if options != before.options {
-            Some(RevisionKind::OptionsChanged)
-        } else if patch.required != before.required
-            || patch.show_on_documents != before.show_on_documents
-        {
-            Some(RevisionKind::FieldChanged)
-        } else {
-            None
-        };
-        let Some(kind) = kind else {
-            return Ok(before);
-        };
-        tx.execute(
-            "UPDATE custom_fields SET label = ?2, key = ?3, required = ?4, options = ?5, \
-             show_on_documents = ?6, updated_at = ?7 WHERE id = ?1",
-            params![
-                id.to_string(),
-                label,
-                key,
-                patch.required,
-                serde_json::to_string(&options)?,
-                patch.show_on_documents,
-                ts(now())
-            ],
-        )?;
-        let after = load_field(&tx, id)?;
-        write_revision(
-            &tx,
-            kind,
-            before.model,
-            id,
-            Some(serde_json::to_value(&before)?),
-            Some(serde_json::to_value(&after)?),
-            None,
-        )?;
+        let field = update_field_in(&tx, id, patch)?;
         tx.commit()?;
-        Ok(after)
+        Ok(field)
     }
 
     /// Setzt die Reihenfolge; `ids` muss genau die Felder des Modells enthalten.
     pub fn reorder(&self, model: CustomModel, ids: Vec<Uuid>) -> Result<()> {
         let conn = self.core.conn();
         let tx = conn.unchecked_transaction()?;
-        let current = load_fields(&tx, model)?;
-        let given: HashSet<Uuid> = ids.iter().copied().collect();
-        let known: HashSet<Uuid> = current.iter().map(|f| f.id).collect();
-        if given.len() != ids.len() || given != known {
-            return Err(CoreError::invalid(
-                "ids",
-                "Die Reihenfolge muss alle Felder des Modells genau einmal enthalten",
-            ));
-        }
-        for (i, id) in ids.iter().enumerate() {
-            tx.execute(
-                "UPDATE custom_fields SET position = ?2 WHERE id = ?1",
-                params![id.to_string(), (i + 1) as i64],
-            )?;
-        }
-        let before: Vec<Uuid> = current.iter().map(|f| f.id).collect();
-        write_revision(
-            &tx,
-            RevisionKind::FieldReordered,
-            model,
-            Uuid::nil(),
-            Some(serde_json::to_value(before)?),
-            Some(serde_json::to_value(&ids)?),
-            None,
-        )?;
+        reorder_in(&tx, model, &ids)?;
         tx.commit()?;
         Ok(())
     }
 
     /// Alle Revisionen, neueste zuerst.
     pub fn revisions(&self) -> Result<Vec<Revision>> {
-        let conn = self.core.conn();
-        let mut stmt = conn.prepare(
-            "SELECT nr, at, kind, model, field_id, before, after, backup \
-             FROM custom_schema_revisions ORDER BY nr DESC",
-        )?;
-        let rows = stmt
-            .query_map([], |r| {
-                let kind = RevisionKind::from_db(&r.get::<_, String>(2)?)
-                    .ok_or_else(|| corrupt("unbekannte Revisionsart"))?;
-                let model = CustomModel::from_db(&r.get::<_, String>(3)?)
-                    .ok_or_else(|| corrupt("unbekanntes Modell"))?;
-                let json = |i: usize| -> rusqlite::Result<Option<serde_json::Value>> {
-                    r.get::<_, Option<String>>(i)?
-                        .map(|s| serde_json::from_str(&s).map_err(|e| corrupt(e.to_string())))
-                        .transpose()
-                };
-                Ok(Revision {
-                    nr: r.get(0)?,
-                    at: parse_ts(&r.get::<_, String>(1)?)?,
-                    kind,
-                    model,
-                    field_id: parse_uuid(&r.get::<_, String>(4)?)?,
-                    before: json(5)?,
-                    after: json(6)?,
-                    backup: r.get(7)?,
-                    undoable: false,
-                })
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
+        load_revisions(&self.core.conn())
     }
 
     /// Eigene Werte eines Datensatzes (nur aktive Felder; nicht gesetzte fehlen).
@@ -488,7 +525,7 @@ pub(crate) fn atomic<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Res
     }
 }
 
-fn is_email(s: &str) -> bool {
+pub(super) fn is_email(s: &str) -> bool {
     match s.split_once('@') {
         Some((local, domain)) => {
             !local.is_empty()
@@ -500,7 +537,7 @@ fn is_email(s: &str) -> bool {
     }
 }
 
-fn is_url(s: &str) -> bool {
+pub(super) fn is_url(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     ["http://", "https://"]
         .iter()
@@ -674,7 +711,7 @@ pub(crate) fn write_values(
     Ok(())
 }
 
-fn from_stored(field: &CustomField, v: Value) -> Option<CustomValue> {
+pub(super) fn from_stored(field: &CustomField, v: Value) -> Option<CustomValue> {
     match (field.field_type, v) {
         (_, Value::Null) => None,
         (FieldType::Boolean, Value::Integer(i)) => Some(CustomValue::Bool(i != 0)),

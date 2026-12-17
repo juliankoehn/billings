@@ -5,11 +5,14 @@
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { onMount } from "svelte"
+  import ColumnPicker from "../components/custom/ColumnPicker.svelte"
+  import CustomFilters from "../components/custom/CustomFilters.svelte"
   import DocumentsSwitch from "../components/DocumentsSwitch.svelte"
   import OfferTable from "../components/offer/OfferTable.svelte"
   import { useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { OfferSummary } from "../lib/api/generated/OfferSummary"
+  import { CustomList } from "../lib/customList.svelte"
   import { useRouter } from "../lib/router.svelte"
 
   const api = useApi()
@@ -20,8 +23,10 @@
   let dialogOpen = $state(false)
   let customers = $state<Customer[]>([])
   let customerId = $state<string | null>(null)
+  const custom = new CustomList(api, "offers")
 
   onMount(async () => {
+    void custom.load()
     offers = await api.offersList()
     loaded = true
   })
@@ -68,7 +73,11 @@
   </SegmentedControl>
 </div>
 
-<OfferTable offers={visible} {loaded} label="Angebote" empty={filter === "all" ? "Noch keine Angebote. Lege mit „Neues Angebot“ das erste an." : "Keine Angebote in diesem Filter."} />
+{#if custom.active.length}
+  <div class="list-tools"><ColumnPicker {custom} /><CustomFilters {custom} /></div>
+{/if}
+
+<OfferTable offers={visible} {loaded} {custom} label="Angebote" empty={filter === "all" ? "Noch keine Angebote. Lege mit „Neues Angebot“ das erste an." : "Keine Angebote in diesem Filter."} />
 
 <Dialog bind:open={dialogOpen}>
   <DialogBackdrop />

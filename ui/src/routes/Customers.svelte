@@ -6,11 +6,16 @@
   import ContactPickerDialog from "../components/ContactPickerDialog.svelte"
   import ContactsLoginExpired from "../components/ContactsLoginExpired.svelte"
   import CustomerDialog from "../components/CustomerDialog.svelte"
+  import ColumnPicker from "../components/custom/ColumnPicker.svelte"
+  import CustomCells from "../components/custom/CustomCells.svelte"
+  import CustomFilters from "../components/custom/CustomFilters.svelte"
+  import CustomHeads from "../components/custom/CustomHeads.svelte"
   import { useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { ContactChange } from "../lib/api/generated/ContactChange"
   import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
   import { contactSource } from "../lib/contacts"
+  import { CustomList } from "../lib/customList.svelte"
   import { taxModeLabels } from "../lib/countries"
 
   interface Props {
@@ -28,6 +33,8 @@
   let pickerOpen = $state(false)
   let changesOpen = $state(false)
   let changes = $state<ContactChange[]>([])
+  const custom = new CustomList(api, "customers")
+  const rows = $derived(custom.apply(customers, (c) => c.id))
 
   async function checkContacts() {
     if (source?.availability !== "available") return
@@ -51,6 +58,14 @@
       source = s
       checkContacts()
     })
+  })
+
+  $effect(() => {
+    void custom.load()
+  })
+
+  $effect(() => {
+    if (version) void custom.refresh()
   })
 
   $effect(() => {
@@ -94,14 +109,17 @@
   </p>
 {/if}
 
-<Input type="search" aria-label="Kunden suchen" placeholder="Name, Ort oder Kundennummer" bind:value={query} class="search" />
+<div class="list-tools">
+  <Input type="search" aria-label="Kunden suchen" placeholder="Name, Ort oder Kundennummer" bind:value={query} class="search" />
+  {#if custom.active.length}<ColumnPicker {custom} /><CustomFilters {custom} />{/if}
+</div>
 
 <table class="data" aria-label="Kunden">
   <thead>
-    <tr><th>Name</th><th>Ort</th><th>Umsatzsteuer</th><th>Kundennr.</th></tr>
+    <tr><th>Name</th><th>Ort</th><th>Umsatzsteuer</th><th>Kundennr.</th><CustomHeads {custom} /></tr>
   </thead>
   <tbody>
-    {#each customers as c (c.id)}
+    {#each rows as c (c.id)}
       <tr>
         <td>
           <a href={`#/customers/${c.id}`}>{c.companyName || c.contactName}</a>
@@ -110,10 +128,11 @@
         <td>{c.postalCode} {c.city}</td>
         <td>{taxModeLabels[c.taxMode]}</td>
         <td class="muted">{c.customerNumber || "—"}</td>
+        <CustomCells {custom} id={c.id} />
       </tr>
     {:else}
       {#if loaded}
-        <tr><td colspan="4" class="empty">{query ? "Keine Kunden gefunden." : "Noch keine Kunden. Lege mit „Neuer Kunde“ den ersten an."}</td></tr>
+        <tr><td colspan={4 + custom.columns.length} class="empty">{query || custom.filters.length ? "Keine Kunden gefunden." : "Noch keine Kunden. Lege mit „Neuer Kunde“ den ersten an."}</td></tr>
       {/if}
     {/each}
   </tbody>

@@ -2,10 +2,13 @@
   import DocumentsSwitch from "../components/DocumentsSwitch.svelte"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { onMount } from "svelte"
+  import ColumnPicker from "../components/custom/ColumnPicker.svelte"
+  import CustomFilters from "../components/custom/CustomFilters.svelte"
   import InvoiceTable from "../components/InvoiceTable.svelte"
   import MoneyStrip from "../components/MoneyStrip.svelte"
   import { useApi } from "../lib/api/client"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
+  import { CustomList } from "../lib/customList.svelte"
   import { todayIso } from "../lib/format"
   import { count, overview, isClaim } from "../lib/invoices"
 
@@ -18,12 +21,17 @@
   const today = todayIso()
   const monthName = new Intl.DateTimeFormat("de-DE", { month: "long" }).format(new Date())
 
+  const custom = new CustomList(api, "invoices")
+
   async function reload() {
     invoices = await api.invoicesList()
     loaded = true
   }
 
-  onMount(reload)
+  onMount(() => {
+    void custom.load()
+    void reload()
+  })
 
   const o = $derived(overview(invoices, today))
   const paid = $derived(o.paidIn(today.slice(0, 7)))
@@ -67,9 +75,14 @@
   </SegmentedControl>
 </div>
 
+{#if custom.active.length}
+  <div class="list-tools"><ColumnPicker {custom} /><CustomFilters {custom} /></div>
+{/if}
+
 <InvoiceTable
   invoices={visible}
   {loaded}
+  {custom}
   onchanged={reload}
   empty={filter === "all" ? "Noch keine Vorgänge. Lege oben rechts mit „Neue Rechnung“ die erste Rechnung an." : "Keine Vorgänge in diesem Filter."}
 />

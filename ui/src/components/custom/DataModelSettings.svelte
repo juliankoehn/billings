@@ -40,6 +40,7 @@
       "Angebotsnummer", "Empfänger", "Ansprechpartner", "Projekt", "Angebotsdatum", "Gültig bis", "Titel", "Einleitungstext",
       "Schlusstext", "Positionen", "Zahlungsplan",
     ],
+    note: ["Titel", "Text", "Datum", "Verknüpfungen"],
     invoice: [
       "Rechnungsnummer", "Empfänger", "Ansprechpartner", "Projekt", "Rechnungsdatum", "Leistungszeitraum", "Zahlungsziel", "Fälligkeit",
       "Käuferreferenz", "Bestellnummer", "Einleitungstext", "Schlusstext", "Positionen", "Zahlungsarten",

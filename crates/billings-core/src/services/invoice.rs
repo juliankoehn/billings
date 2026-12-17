@@ -898,6 +898,12 @@ impl InvoiceService<'_> {
             current.project_id,
             true,
         )?;
+        // Neu gewähltes Projekt ohne Ansprechpartner: die erste Ansprechperson des Projekts.
+        if input.attention_id.is_none()
+            && let Some(pid) = input.project_id.filter(|p| Some(*p) != current.project_id)
+        {
+            input.attention_id = super::project::first_contact(&conn, pid, input.customer_id)?;
+        }
         if let ServiceTime::Period { from, to } = &input.service_time
             && from > to
         {
@@ -1070,6 +1076,17 @@ impl InvoiceService<'_> {
                 ));
             }
         }
+        // Entwurf ohne Ansprechpartner bekommt die erste Ansprechperson des neuen Projekts.
+        let attention = match project_id {
+            Some(pid)
+                if inv.status == InvoiceStatus::Draft
+                    && inv.attention_id.is_none()
+                    && inv.project_id != Some(pid) =>
+            {
+                super::project::first_contact(&conn, pid, inv.customer_id)?
+            }
+            _ => None,
+        };
         let tx = conn.transaction()?;
         for target in related {
             tx.execute(
@@ -1079,6 +1096,12 @@ impl InvoiceService<'_> {
                     project_id.map(|p| p.to_string()),
                     ts(now())
                 ],
+            )?;
+        }
+        if let Some(a) = attention {
+            tx.execute(
+                "UPDATE invoices SET attention_id = ?2 WHERE id = ?1",
+                params![id.to_string(), a.to_string()],
             )?;
         }
         tx.commit()?;

@@ -144,12 +144,12 @@ fn cell(conn: &Connection, customer: &str, column: &str) -> Option<String> {
 }
 
 #[test]
-fn migration_reaches_version_12() {
+fn migration_reaches_latest_version() {
     let (_dir, conn) = migrated();
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 12);
+    assert_eq!(v, 13);
 }
 
 #[test]
@@ -401,7 +401,7 @@ fn initial_status_from_issued_invoices() {
 }
 
 #[test]
-fn fresh_database_reaches_version_12_with_statuses() {
+fn fresh_database_reaches_latest_version_with_statuses() {
     let dir = tempfile::tempdir().unwrap();
     let core = Core::open(dir.path()).unwrap();
     assert_eq!(core.statuses().list(CrmModel::Company).unwrap().len(), 4);
@@ -409,5 +409,5 @@ fn fresh_database_reaches_version_12_with_statuses() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 12);
+    assert_eq!(v, 13);
 }

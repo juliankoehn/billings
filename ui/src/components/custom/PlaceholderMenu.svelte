@@ -13,6 +13,7 @@
     project: "projekt",
     offer: "angebot",
     invoice: "rechnung",
+    note: "notiz",
   }
 
   export const scopeModels = (scope: PlaceholderScope): CustomModel[] => ["customer", "project", scope]

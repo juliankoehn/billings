@@ -395,6 +395,10 @@ impl CustomerService<'_> {
             filter.kind.is_none_or(|k| c.kind == k)
                 && filter.company_id.is_none_or(|id| c.company_id == Some(id))
                 && (!filter.billable_only || c.is_billable())
+                && (filter.status_ids.is_empty()
+                    || c.status_id.is_some_and(|s| filter.status_ids.contains(&s)))
+                && (filter.tag_ids.is_empty()
+                    || c.tag_ids.iter().any(|t| filter.tag_ids.contains(t)))
         });
         if let Some(q) = filter
             .query
@@ -556,6 +560,8 @@ impl CustomerService<'_> {
                      WHERE customer_id = ?1 AND attention_id = ?2 AND snapshot IS NULL",
                     params![old.to_string(), id.to_string(), t],
                 )?;
+                // … und keine Ansprechperson mehr in Projekten der alten Firma.
+                super::project::remove_contact(&conn, id, Some(old))?;
             }
             conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
@@ -648,7 +654,9 @@ impl CustomerService<'_> {
                     &after,
                     ChangeSource::System,
                 )?;
+                super::project::remove_contact(&conn, person_id, Some(id))?;
             }
+            super::project::remove_contact(&conn, id, None)?;
             conn.execute(
                 "UPDATE customers SET deleted_at = ?2 WHERE id = ?1",
                 params![id.to_string(), t],

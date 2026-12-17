@@ -65,7 +65,7 @@ fn applies(model: CustomModel, doc: DocText) -> bool {
         | CustomModel::Project => true,
         CustomModel::Invoice => doc == DocText::Invoice,
         CustomModel::Offer => matches!(doc, DocText::Offer | DocText::Confirmation),
-        CustomModel::Article => false,
+        CustomModel::Article | CustomModel::Note => false,
     }
 }
 
@@ -657,8 +657,12 @@ impl CustomFieldService<'_> {
                 }
             }));
         }
+        // Standardansichten und gespeicherte Ansichten (Spalte oder Filter).
         let list_views: u32 = conn.query_row(
-            "SELECT COUNT(*) FROM list_views WHERE instr(columns, ?1) > 0 OR instr(columns, ?2) > 0",
+            "SELECT (SELECT COUNT(*) FROM list_views
+                     WHERE instr(columns, ?1) > 0 OR instr(columns, ?2) > 0)
+                  + (SELECT COUNT(*) FROM saved_views
+                     WHERE instr(columns, ?1) > 0 OR instr(filters, ?1) > 0)",
             params![field.id.to_string(), field.column],
             |r| r.get(0),
         )?;

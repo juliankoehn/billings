@@ -16,4 +16,12 @@ companyId?: string | null,
 /**
  * Nur mögliche Empfänger (Firmen und Personen ohne Firma).
  */
-billableOnly: boolean, };
+billableOnly: boolean, 
+/**
+ * Nur Datensätze mit einem dieser Status (leer = alle).
+ */
+statusIds?: Array<string>, 
+/**
+ * Nur Datensätze mit mindestens einem dieser Tags (leer = alle).
+ */
+tagIds?: Array<string>, };

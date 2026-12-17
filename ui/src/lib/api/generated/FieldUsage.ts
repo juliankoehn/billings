@@ -18,6 +18,6 @@ templates: Array<string>,
  */
 drafts: Array<string>, 
 /**
- * Gespeicherte Listenansichten, die das Feld als Spalte zeigen.
+ * Listenansichten (Standard und gespeicherte), die das Feld als Spalte oder Filter nutzen.
  */
 listViews: number, };

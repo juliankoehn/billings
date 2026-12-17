@@ -38,6 +38,9 @@ export async function linkTargets(api: BillingsApi, model: CustomModel): Promise
       }))
     case "invoice":
       return (await api.invoicesList()).map((i) => ({ value: i.id, label: `${i.number ?? "Rechnungsentwurf"} – ${i.customerName}` }))
+    case "note":
+      // Notizen sind noch nicht über die UI-API erreichbar (Task 3).
+      return []
   }
 }
 

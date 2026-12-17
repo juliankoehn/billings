@@ -277,11 +277,12 @@ export function createFakeApi(
         project: () => [...projects.keys()],
         offer: () => [...offers.keys()],
         invoice: () => [...invoices.keys()],
+        note: () => [],
       }
       return ids[model]()
     },
     onKeyChange: (model, from, to) => {
-      const prefix = { customer: "kunde", company: "kunde", person: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung" }[model]
+      const prefix = { customer: "kunde", company: "kunde", person: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung", note: "notiz" }[model]
       for (const k of ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const)
         settings[k] = settings[k].replaceAll(`{${prefix}.${from}}`, `{${prefix}.${to}}`)
     },
@@ -500,13 +501,17 @@ export function createFakeApi(
     return refresh(get(draft.id))
   }
 
-  const buildProject = (projectId: string, input: ProjectInput, createdAt: string): Project => {
+  const buildProject = (projectId: string, input: ProjectInput, createdAt: string, current?: Project): Project => {
     const c = customers.get(input.customerId)
     if (!c) throw notFound()
     if (!input.name.trim())
       throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "name", message: "Name fehlt" }] })
+    const { contacts, ...rest } = input
+    // Wie billings-core: ohne Angabe unverändert, bei neuem Empfänger leer.
+    const kept = current && current.customerId === input.customerId ? current.contacts : []
     return {
-      ...input,
+      ...rest,
+      contacts: contacts ? contacts.map((x, position) => ({ personId: x.personId, role: x.role.trim(), position })) : kept,
       id: projectId,
       name: input.name.trim(),
       color: input.color || "#1e4078",
@@ -1208,7 +1213,7 @@ export function createFakeApi(
       const current = projects.get(projectId)
       if (!current) throw notFound()
       const { custom, ...fields } = input
-      const p = buildProject(projectId, { ...fields, color: input.color || current.color }, current.createdAt)
+      const p = buildProject(projectId, { ...fields, color: input.color || current.color }, current.createdAt, current)
       customStore.write("project", projectId, custom, true)
       projects.set(projectId, p)
       return structuredClone(p)

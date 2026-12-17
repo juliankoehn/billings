@@ -10,11 +10,13 @@ pub mod design;
 pub mod installment;
 pub mod invoice;
 pub mod issue;
+pub mod note;
 pub mod offer;
 pub mod offer_pdf;
 pub mod project;
 pub mod settings;
 pub mod time;
+pub mod timeline;
 
 use crate::db;
 use crate::error::Result;
@@ -157,5 +159,13 @@ impl Core {
 
     pub fn tags(&self) -> crm::TagService<'_> {
         crm::TagService { core: self }
+    }
+
+    pub fn notes(&self) -> note::NoteService<'_> {
+        note::NoteService { core: self }
+    }
+
+    pub fn timeline(&self) -> timeline::TimelineService<'_> {
+        timeline::TimelineService { core: self }
     }
 }

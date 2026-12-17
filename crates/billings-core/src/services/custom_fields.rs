@@ -3,8 +3,9 @@ use super::custom_lifecycle::{guard_option_removal, rewrite_placeholders, undo_b
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::{
     AppliesTo, CustomField, CustomModel, CustomValue, CustomValues, FieldFilter, FieldInput,
-    FieldOption, FieldPatch, FieldStatus, FieldType, FilterOp, ListView, Revision, RevisionKind,
-    SnapshotField, derive_key, is_valid_key, parse_decimal_input,
+    FieldOption, FieldPatch, FieldStatus, FieldType, FilterOp, ListFilter, ListSort, ListView,
+    Revision, RevisionKind, SavedView, SavedViewInput, SnapshotField, derive_key, is_valid_key,
+    parse_decimal_input,
 };
 use crate::model::customer::CustomerKind;
 use crate::model::{now, parse_ts, parse_uuid, ts};
@@ -716,7 +717,9 @@ fn link_target_exists(conn: &Connection, model: CustomModel, id: Uuid) -> Result
     let live = match model {
         CustomModel::Company => " AND deleted_at IS NULL AND kind = 'company'",
         CustomModel::Person => " AND deleted_at IS NULL AND kind = 'person'",
-        CustomModel::Customer | CustomModel::Article => " AND deleted_at IS NULL",
+        CustomModel::Customer | CustomModel::Article | CustomModel::Note => {
+            " AND deleted_at IS NULL"
+        }
         _ => "",
     };
     let n: i64 = conn.query_row(
@@ -1113,6 +1116,10 @@ fn link_display(conn: &Connection, model: CustomModel, id: Uuid) -> Option<Strin
             "SELECT COALESCE(NULLIF(number, ''), title) FROM offers WHERE id = ?1"
         }
         CustomModel::Invoice => "SELECT COALESCE(number, '') FROM invoices WHERE id = ?1",
+        CustomModel::Note => {
+            "SELECT COALESCE(NULLIF(title, ''), substr(body, 1, 40)) FROM notes \
+             WHERE id = ?1 AND deleted_at IS NULL"
+        }
     };
     conn.query_row(sql, [id.to_string()], |r| r.get::<_, String>(0))
         .optional()
@@ -1154,13 +1161,14 @@ pub fn format_value(
 
 // --- Filter und Listenansichten ----------------------------------------------------------
 
-const LISTS: [&str; 6] = [
+const LISTS: [&str; 7] = [
     "customers",
     "contacts",
     "articles",
     "projects",
     "offers",
     "invoices",
+    "notes",
 ];
 
 fn filter_error(msg: impl Into<String>) -> CoreError {
@@ -1268,43 +1276,93 @@ fn is_sql_column(s: &str) -> bool {
         .is_some_and(|h| h.len() == 32 && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
+/// Bedingungen (mit Alias `m` für die Haupttabelle, `x` für die Begleittabelle) und gebundene
+/// Werte für Listenfilter. Prüft Feld, Operation und Modell; ob Status- und Tag-IDs existieren,
+/// prüft erst das Speichern einer Ansicht (unbekannte treffen schlicht nichts).
+fn compile_filters(
+    conn: &Connection,
+    model: CustomModel,
+    filters: &[ListFilter],
+) -> Result<(Vec<String>, Vec<Value>)> {
+    let fields = load_fields(conn, model)?;
+    let mut clauses = Vec::new();
+    let mut args: Vec<Value> = Vec::new();
+    for f in filters {
+        match f {
+            ListFilter::Field(f) => {
+                let field = fields
+                    .iter()
+                    .find(|x| x.id == f.field_id)
+                    .ok_or_else(|| filter_error("Unbekanntes Feld"))?;
+                if field.status != FieldStatus::Active {
+                    return Err(filter_error(format!(
+                        "Nach Feld „{}“ lässt sich nicht filtern",
+                        field.label
+                    )));
+                }
+                // Spaltenname stammt ausschließlich aus `custom_fields.column`; Werte sind gebunden.
+                let col = format!("x.\"{}\"", field.column);
+                let (sql, a) = filter_clause(field, &f.op, &col)?;
+                clauses.push(sql);
+                args.extend(a);
+                // Felder nur für Firmen oder Personen treffen nur Kontakte dieser Art.
+                if let Some(a) = field.applies_to {
+                    clauses.push("m.kind = ?".into());
+                    args.push(Value::Text(a.as_db().into()));
+                }
+            }
+            ListFilter::Status(ids) | ListFilter::Tags(ids) => {
+                let status = matches!(f, ListFilter::Status(_));
+                if !model.is_customer() {
+                    return Err(filter_error(
+                        "Status und Tags gibt es nur bei Firmen und Kontakten",
+                    ));
+                }
+                if ids.is_empty() {
+                    return Err(filter_error(if status {
+                        "Mindestens ein Status ist nötig"
+                    } else {
+                        "Mindestens ein Tag ist nötig"
+                    }));
+                }
+                let marks = vec!["?"; ids.len()].join(", ");
+                clauses.push(if status {
+                    format!("m.status_id IN ({marks})")
+                } else {
+                    format!(
+                        "EXISTS (SELECT 1 FROM customer_tags ct WHERE ct.customer_id = m.id \
+                         AND ct.tag_id IN ({marks}))"
+                    )
+                });
+                args.extend(ids.iter().map(|i| Value::Text(i.to_string())));
+            }
+        }
+    }
+    // Firma und Kontakt: nur Datensätze dieser Art.
+    if let Some(a) = model.fixed_applies_to() {
+        clauses.push("m.kind = ?".into());
+        args.push(Value::Text(a.as_db().into()));
+    }
+    Ok((clauses, args))
+}
+
 impl CustomFieldService<'_> {
     /// IDs der nicht gelöschten Datensätze, die alle Filter erfüllen (UND). Ein Filter auf ein
     /// nicht aktives oder unbekanntes Feld oder mit unpassender Operation ist ein Fehler.
     pub fn filter_ids(&self, model: CustomModel, filters: Vec<FieldFilter>) -> Result<Vec<Uuid>> {
+        self.list_filter_ids(model, filters.into_iter().map(ListFilter::from).collect())
+    }
+
+    /// Wie `filter_ids`, zusätzlich mit Status- und Tag-Filtern (nur Firmen und Kontakte).
+    pub fn list_filter_ids(
+        &self,
+        model: CustomModel,
+        filters: Vec<ListFilter>,
+    ) -> Result<Vec<Uuid>> {
         let conn = self.core.conn();
-        let fields = load_fields(&conn, model)?;
-        let mut clauses = Vec::new();
-        let mut args: Vec<Value> = Vec::new();
-        for f in &filters {
-            let field = fields
-                .iter()
-                .find(|x| x.id == f.field_id)
-                .ok_or_else(|| filter_error("Unbekanntes Feld"))?;
-            if field.status != FieldStatus::Active {
-                return Err(filter_error(format!(
-                    "Nach Feld „{}“ lässt sich nicht filtern",
-                    field.label
-                )));
-            }
-            // Spaltenname stammt ausschließlich aus `custom_fields.column`; Werte sind gebunden.
-            let col = format!("x.\"{}\"", field.column);
-            let (sql, a) = filter_clause(field, &f.op, &col)?;
-            clauses.push(sql);
-            args.extend(a);
-            // Felder nur für Firmen oder Personen treffen nur Kontakte dieser Art.
-            if let Some(a) = field.applies_to {
-                clauses.push("m.kind = ?".into());
-                args.push(Value::Text(a.as_db().into()));
-            }
-        }
-        // Firma und Kontakt: nur Datensätze dieser Art.
-        if let Some(a) = model.fixed_applies_to() {
-            clauses.push("m.kind = ?".into());
-            args.push(Value::Text(a.as_db().into()));
-        }
+        let (clauses, args) = compile_filters(&conn, model, &filters)?;
         let live = match model {
-            CustomModel::Article => "m.deleted_at IS NULL",
+            CustomModel::Article | CustomModel::Note => "m.deleted_at IS NULL",
             m if m.is_customer() => "m.deleted_at IS NULL",
             _ => "1",
         };
@@ -1352,18 +1410,7 @@ impl CustomFieldService<'_> {
     /// Systemspalten-Schlüssel, nie SQL-Spaltennamen.
     pub fn save_list_view(&self, list: &str, view: ListView) -> Result<()> {
         check_list(list)?;
-        let keys = view
-            .columns
-            .iter()
-            .chain(view.sort.iter().map(|s| &s.column));
-        for k in keys {
-            if k.trim().is_empty() || is_sql_column(k) {
-                return Err(CoreError::invalid(
-                    "columns",
-                    "Spalten sind Feld-IDs oder Systemspalten, keine Datenbankspalten",
-                ));
-            }
-        }
+        check_columns(&view.columns, view.sort.as_ref())?;
         self.core.conn().execute(
             "INSERT INTO list_views (list, columns, sort) VALUES (?1, ?2, ?3) \
              ON CONFLICT(list) DO UPDATE SET columns = excluded.columns, sort = excluded.sort",
@@ -1373,6 +1420,211 @@ impl CustomFieldService<'_> {
                 view.sort.map(|s| serde_json::to_string(&s)).transpose()?
             ],
         )?;
+        Ok(())
+    }
+}
+
+/// Spalten und Sortierung sind Feld-IDs oder Systemspalten, nie SQL-Spaltennamen.
+fn check_columns(columns: &[String], sort: Option<&ListSort>) -> Result<()> {
+    for k in columns.iter().chain(sort.map(|s| &s.column)) {
+        if k.trim().is_empty() || is_sql_column(k) {
+            return Err(CoreError::invalid(
+                "columns",
+                "Spalten sind Feld-IDs oder Systemspalten, keine Datenbankspalten",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Modell, dessen Datensätze eine Liste zeigt.
+fn list_model(list: &str) -> Result<CustomModel> {
+    Ok(match list {
+        "customers" => CustomModel::Company,
+        "contacts" => CustomModel::Person,
+        "articles" => CustomModel::Article,
+        "projects" => CustomModel::Project,
+        "offers" => CustomModel::Offer,
+        "invoices" => CustomModel::Invoice,
+        "notes" => CustomModel::Note,
+        _ => return Err(CoreError::invalid("list", "Unbekannte Liste")),
+    })
+}
+
+/// Prüft die Filter einer Ansicht für das Modell der Liste: Felder und Operationen wie beim
+/// Filtern, dazu müssen Status (des passenden Modells) und Tags existieren.
+fn check_view_filters(conn: &Connection, model: CustomModel, filters: &[ListFilter]) -> Result<()> {
+    compile_filters(conn, model, filters)?;
+    for f in filters {
+        match f {
+            ListFilter::Status(ids) => {
+                let crm = match model {
+                    CustomModel::Company => Some("company"),
+                    CustomModel::Person => Some("person"),
+                    _ => None,
+                };
+                for id in ids {
+                    let found: Option<String> = conn
+                        .query_row(
+                            "SELECT model FROM crm_statuses WHERE id = ?1",
+                            [id.to_string()],
+                            |r| r.get(0),
+                        )
+                        .optional()?;
+                    if found.is_none() || crm.is_some_and(|m| found.as_deref() != Some(m)) {
+                        return Err(filter_error("Status gehört nicht zu dieser Liste"));
+                    }
+                }
+            }
+            ListFilter::Tags(ids) => {
+                for id in ids {
+                    let found: bool = conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM tags WHERE id = ?1)",
+                        [id.to_string()],
+                        |r| r.get(0),
+                    )?;
+                    if !found {
+                        return Err(filter_error("Tag nicht gefunden"));
+                    }
+                }
+            }
+            ListFilter::Field(_) => {}
+        }
+    }
+    Ok(())
+}
+
+const VIEW_COLUMNS: &str = "id, list, name, columns, sort, filters, position";
+
+fn json_col<T: serde::de::DeserializeOwned>(s: &str) -> rusqlite::Result<T> {
+    serde_json::from_str(s).map_err(|e| corrupt(e.to_string()))
+}
+
+fn view_from_row(r: &rusqlite::Row) -> rusqlite::Result<SavedView> {
+    Ok(SavedView {
+        id: parse_uuid(&r.get::<_, String>(0)?)?,
+        list: r.get(1)?,
+        name: r.get(2)?,
+        columns: json_col(&r.get::<_, String>(3)?)?,
+        sort: r
+            .get::<_, Option<String>>(4)?
+            .map(|s| json_col(&s))
+            .transpose()?,
+        filters: json_col(&r.get::<_, String>(5)?)?,
+        position: r.get(6)?,
+    })
+}
+
+fn load_view(conn: &Connection, id: Uuid) -> Result<SavedView> {
+    conn.query_row(
+        &format!("SELECT {VIEW_COLUMNS} FROM saved_views WHERE id = ?1"),
+        [id.to_string()],
+        view_from_row,
+    )
+    .optional()?
+    .ok_or(CoreError::NotFound)
+}
+
+fn clean_view_name(
+    conn: &Connection,
+    list: &str,
+    name: &str,
+    except: Option<Uuid>,
+) -> Result<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(CoreError::invalid("name", "Name fehlt"));
+    }
+    let wanted = crate::db::fold_case(name);
+    let mut stmt = conn.prepare("SELECT id, name FROM saved_views WHERE list = ?1")?;
+    let taken = stmt
+        .query_map([list], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+        .into_iter()
+        .any(|(id, n)| {
+            except.is_none_or(|e| e.to_string() != id) && crate::db::fold_case(&n) == wanted
+        });
+    if taken {
+        return Err(CoreError::invalid("name", "Ansicht gibt es bereits"));
+    }
+    Ok(name.to_string())
+}
+
+impl CustomFieldService<'_> {
+    /// Gespeicherte Ansichten einer Liste nach Position (ohne die Standardansicht).
+    pub fn views(&self, list: &str) -> Result<Vec<SavedView>> {
+        check_list(list)?;
+        let conn = self.core.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {VIEW_COLUMNS} FROM saved_views WHERE list = ?1 ORDER BY position, created_at"
+        ))?;
+        let views = stmt
+            .query_map([list], view_from_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(views)
+    }
+
+    /// Legt eine Ansicht an (`id` = `None`, am Ende der Liste) oder ersetzt Name, Spalten,
+    /// Sortierung und Filter einer bestehenden.
+    pub fn save_view(&self, id: Option<Uuid>, input: SavedViewInput) -> Result<SavedView> {
+        check_list(&input.list)?;
+        let model = list_model(&input.list)?;
+        check_columns(&input.columns, input.sort.as_ref())?;
+        let conn = self.core.conn();
+        if let Some(id) = id
+            && load_view(&conn, id)?.list != input.list
+        {
+            return Err(CoreError::invalid(
+                "list",
+                "Ansicht gehört zu einer anderen Liste",
+            ));
+        }
+        let name = clean_view_name(&conn, &input.list, &input.name, id)?;
+        check_view_filters(&conn, model, &input.filters)?;
+        let columns = serde_json::to_string(&input.columns)?;
+        let sort = input.sort.as_ref().map(serde_json::to_string).transpose()?;
+        let filters = serde_json::to_string(&input.filters)?;
+        let t = ts(now());
+        let id = match id {
+            Some(id) => {
+                conn.execute(
+                    "UPDATE saved_views SET name = ?2, columns = ?3, sort = ?4, filters = ?5, \
+                     updated_at = ?6 WHERE id = ?1",
+                    params![id.to_string(), name, columns, sort, filters, t],
+                )?;
+                id
+            }
+            None => {
+                let id = Uuid::now_v7();
+                conn.execute(
+                    "INSERT INTO saved_views (id, list, name, columns, sort, filters, position, \
+                     created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, \
+                     (SELECT COALESCE(MAX(position), 0) + 1 FROM saved_views WHERE list = ?2), ?7, ?7)",
+                    params![id.to_string(), input.list, name, columns, sort, filters, t],
+                )?;
+                id
+            }
+        };
+        load_view(&conn, id)
+    }
+
+    pub fn rename_view(&self, id: Uuid, name: String) -> Result<SavedView> {
+        let conn = self.core.conn();
+        let view = load_view(&conn, id)?;
+        let name = clean_view_name(&conn, &view.list, &name, Some(id))?;
+        conn.execute(
+            "UPDATE saved_views SET name = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id.to_string(), name, ts(now())],
+        )?;
+        load_view(&conn, id)
+    }
+
+    pub fn delete_view(&self, id: Uuid) -> Result<()> {
+        let conn = self.core.conn();
+        load_view(&conn, id)?;
+        conn.execute("DELETE FROM saved_views WHERE id = ?1", [id.to_string()])?;
         Ok(())
     }
 }

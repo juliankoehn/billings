@@ -30,10 +30,12 @@ pub enum CustomModel {
     Project,
     Offer,
     Invoice,
+    /// Notiz an Firmen, Kontakten und Projekten; ihre Felder haben keine Platzhalter.
+    Note,
 }
 
 impl CustomModel {
-    pub const ALL: [CustomModel; 7] = [
+    pub const ALL: [CustomModel; 8] = [
         CustomModel::Customer,
         CustomModel::Company,
         CustomModel::Person,
@@ -41,6 +43,7 @@ impl CustomModel {
         CustomModel::Project,
         CustomModel::Offer,
         CustomModel::Invoice,
+        CustomModel::Note,
     ];
 
     /// Firma, Kontakt oder die gemeinsame Sicht auf beide.
@@ -84,6 +87,7 @@ impl CustomModel {
             CustomModel::Project => "projects",
             CustomModel::Offer => "offers",
             CustomModel::Invoice => "invoices",
+            CustomModel::Note => "notes",
         }
     }
 
@@ -94,6 +98,7 @@ impl CustomModel {
             CustomModel::Project => "projects_x",
             CustomModel::Offer => "offers_x",
             CustomModel::Invoice => "invoices_x",
+            CustomModel::Note => "notes_x",
         }
     }
 
@@ -104,6 +109,7 @@ impl CustomModel {
             CustomModel::Project => "project_id",
             CustomModel::Offer => "offer_id",
             CustomModel::Invoice => "invoice_id",
+            CustomModel::Note => "note_id",
         }
     }
 
@@ -114,6 +120,8 @@ impl CustomModel {
             CustomModel::Project => "projekt",
             CustomModel::Offer => "angebot",
             CustomModel::Invoice => "rechnung",
+            // Ohne Platzhalter (`placeholder_prefixes` ist leer); nur für Anzeige und Prüfungen.
+            CustomModel::Note => "notiz",
         }
     }
 
@@ -128,6 +136,7 @@ impl CustomModel {
             CustomModel::Project => &["projekt"],
             CustomModel::Offer => &["angebot"],
             CustomModel::Invoice => &["rechnung"],
+            CustomModel::Note => &[],
         }
     }
 
@@ -140,6 +149,7 @@ impl CustomModel {
             CustomModel::Project => "Projekt",
             CustomModel::Offer => "Angebot",
             CustomModel::Invoice => "Rechnung",
+            CustomModel::Note => "Notiz",
         }
     }
 
@@ -153,6 +163,7 @@ impl CustomModel {
             CustomModel::Project => "project",
             CustomModel::Offer => "offer",
             CustomModel::Invoice => "invoice",
+            CustomModel::Note => "note",
         }
     }
 
@@ -406,7 +417,7 @@ pub struct FieldUsage {
     /// Noch bearbeitbare Dokumente mit dem Platzhalter (Entwürfe, offene Angebote), z. B.
     /// „Rechnungsentwurf für Beispiel GmbH“ oder „Angebot AN-2026-0001“.
     pub drafts: Vec<String>,
-    /// Gespeicherte Listenansichten, die das Feld als Spalte zeigen.
+    /// Listenansichten (Standard und gespeicherte), die das Feld als Spalte oder Filter nutzen.
     pub list_views: u32,
 }
 
@@ -599,4 +610,53 @@ pub struct ListSort {
     /// Feld-ID oder Systemspalten-Schlüssel.
     pub column: String,
     pub descending: bool,
+}
+
+/// Filter einer Liste; mehrere werden mit UND verknüpft. `Status` und `Tags` gibt es nur bei
+/// Firmen und Kontakten und treffen Datensätze mit einem der genannten Status bzw. Tags.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+#[ts(export)]
+pub enum ListFilter {
+    Field(FieldFilter),
+    Status(Vec<Uuid>),
+    Tags(Vec<Uuid>),
+}
+
+impl From<FieldFilter> for ListFilter {
+    fn from(f: FieldFilter) -> Self {
+        ListFilter::Field(f)
+    }
+}
+
+/// Benannte, gespeicherte Ansicht einer Liste: Spalten, Sortierung und Filter. Die Zeile in
+/// `list_views` bleibt die Standardansicht der Liste.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SavedView {
+    pub id: Uuid,
+    pub list: String,
+    pub name: String,
+    /// Wie `ListView.columns`: Feld-IDs oder Systemspalten-Schlüssel.
+    pub columns: Vec<String>,
+    pub sort: Option<ListSort>,
+    pub filters: Vec<ListFilter>,
+    /// Reihenfolge innerhalb der Liste ab 1.
+    pub position: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SavedViewInput {
+    /// Beim Ändern muss die Liste gleich bleiben.
+    pub list: String,
+    pub name: String,
+    #[serde(default)]
+    pub columns: Vec<String>,
+    #[serde(default)]
+    pub sort: Option<ListSort>,
+    #[serde(default)]
+    pub filters: Vec<ListFilter>,
 }

@@ -168,6 +168,12 @@ pub struct CustomerFilter {
     pub company_id: Option<Uuid>,
     /// Nur mögliche Empfänger (Firmen und Personen ohne Firma).
     pub billable_only: bool,
+    /// Nur Datensätze mit einem dieser Status (leer = alle).
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub status_ids: Vec<Uuid>,
+    /// Nur Datensätze mit mindestens einem dieser Tags (leer = alle).
+    #[ts(as = "Option<Vec<Uuid>>", optional)]
+    pub tag_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]

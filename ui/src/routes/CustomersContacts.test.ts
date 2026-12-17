@@ -19,6 +19,8 @@ const contact = (id: string, org: string, city: string, extraAddress = false): C
   isCompany: false,
 })
 
+const asCompany = (c: Contact): Contact => ({ ...c, givenName: "", familyName: "", isCompany: true })
+
 function start(hash: string, api = createFakeApi({ contacts: [contact("c-1", "Beispiel GmbH", "Kiel")] })) {
   window.location.hash = hash
   render(App, { props: { api } })
@@ -31,7 +33,7 @@ const extras = {
 }
 
 test("picker creates a customer from a search result", async () => {
-  const api = start("#/customers")
+  const api = start("#/customers", createFakeApi({ contacts: [asCompany(contact("c-1", "Beispiel GmbH", "Kiel"))] }))
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Aus Adressbuch übernehmen" }))
   const dialog = await screen.findByRole("dialog", { name: "Kontakt aus Adressbuch" })
@@ -196,7 +198,7 @@ test("picker_without_matches_goes_to_form", async () => {
 })
 
 test("picker_shows_validation_for_contact_without_country", async () => {
-  const noCountry = contact("c-1", "Beispiel GmbH", "Kiel")
+  const noCountry = asCompany(contact("c-1", "Beispiel GmbH", "Kiel"))
   noCountry.addresses[0].country = ""
   const { user, dialog } = await openPicker(createFakeApi({ contacts: [noCountry] }), /Beispiel GmbH/)
   await user.click(await within(dialog).findByRole("button", { name: "Kunden anlegen" }))

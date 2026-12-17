@@ -552,8 +552,10 @@ fn list_view_roundtrip_and_unknown_list() {
         sort: None,
     };
     cf.save_list_view("customers", view2.clone()).unwrap();
-    assert_eq!(cf.list_view("customers").unwrap(), Some(view2));
+    assert_eq!(cf.list_view("customers").unwrap(), Some(view2.clone()));
     assert_eq!(cf.list_view("invoices").unwrap(), None);
+    cf.save_list_view("contacts", view2.clone()).unwrap();
+    assert_eq!(cf.list_view("contacts").unwrap(), Some(view2));
 
     for list in ["foo", "", "customers; DROP TABLE list_views"] {
         assert!(matches!(cf.list_view(list), Err(CoreError::Validation(_))));

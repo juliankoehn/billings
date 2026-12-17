@@ -1111,7 +1111,14 @@ pub fn format_value(
 
 // --- Filter und Listenansichten ----------------------------------------------------------
 
-const LISTS: [&str; 5] = ["customers", "articles", "projects", "offers", "invoices"];
+const LISTS: [&str; 6] = [
+    "customers",
+    "contacts",
+    "articles",
+    "projects",
+    "offers",
+    "invoices",
+];
 
 fn filter_error(msg: impl Into<String>) -> CoreError {
     CoreError::invalid("filters", msg)

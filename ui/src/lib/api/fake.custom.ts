@@ -17,7 +17,7 @@ import type { TypeChangePreview } from "./generated/TypeChangePreview"
 
 const MAX_FIELDS_PER_MODEL = 100
 const NIL = "00000000-0000-0000-0000-000000000000"
-const LISTS = ["customers", "articles", "projects", "offers", "invoices"]
+const LISTS = ["customers", "contacts", "articles", "projects", "offers", "invoices"]
 const TYPE_LABEL: Record<FieldType, string> = {
   text: "Text", longText: "Langer Text", number: "Zahl", amount: "Betrag", date: "Datum", boolean: "Ja/Nein",
   select: "Auswahl", multiSelect: "Mehrfachauswahl", email: "E-Mail", phone: "Telefon", url: "Link",

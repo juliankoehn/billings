@@ -181,8 +181,10 @@ fn link_keeping_respects_unique_contact() {
         .unwrap_err();
     match err {
         CoreError::Validation(i) => {
-            assert!(i.iter().any(|i| i.field == "externalId"
-                && i.message.contains("bereits mit einem Kunden verknüpft")))
+            assert!(
+                i.iter().any(|i| i.field == "externalId"
+                    && i.message.contains("Kontakt ist bereits verknüpft"))
+            )
         }
         e => panic!("unexpected: {e:?}"),
     }

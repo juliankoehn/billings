@@ -13,6 +13,7 @@ import type { LinkChoice } from "./generated/LinkChoice"
 import type { Article } from "./generated/Article"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
+import type { CustomerFilter } from "./generated/CustomerFilter"
 import type { DraftInput } from "./generated/DraftInput"
 import type { Invoice } from "./generated/Invoice"
 import type { Deduction } from "./generated/Deduction"
@@ -137,7 +138,7 @@ export interface FakeSeed {
   version?: string
 }
 
-const CONTACT_FIELDS: ContactField[] = ["companyName", "contactName", "street", "postalCode", "city", "country", "email"]
+const CONTACT_FIELDS: ContactField[] = ["companyName", "firstName", "lastName", "street", "postalCode", "city", "country", "email", "phone"]
 export const FAKE_CONTACT_SOURCE = "fake-contacts"
 const CARDDAV = "carddav"
 const MAC = "mac-contacts"
@@ -165,10 +166,62 @@ function contactFields(c: Contact, choice: LinkChoice): ContactFields {
   }
 }
 
-/** Die Felder, die der Fake bisher an Kunden schreibt (Personen/Firmen-Abbildung folgt mit der Oberfläche). */
-function customerFields(f: ContactFields) {
-  const { companyName, contactName, street, postalCode, city, country, email } = f
-  return { companyName, contactName, street, postalCode, city, country, email }
+const fullName = (first: string, last: string) => `${first} ${last}`.split(/\s+/).filter(Boolean).join(" ")
+function splitName(full: string): [string, string] {
+  const words = full.split(/\s+/).filter(Boolean)
+  const last = words.pop() ?? ""
+  return [words.join(" "), last]
+}
+export const displayName = (c: Pick<Customer, "kind" | "companyName" | "contactName">) =>
+  c.kind === "person" ? c.contactName : c.companyName || c.contactName
+type Kinded = { kind: Customer["kind"]; companyId?: string | null }
+const isBillable = (c: Kinded) => c.kind === "company" || !c.companyId
+
+/** Wie der Core: welche Felder das Adressbuch je Art führt. */
+function led(c: Kinded, f: ContactField): boolean {
+  const address = ["street", "postalCode", "city", "country"].includes(f)
+  if (f === "contactName") return false
+  if (f === "email" || f === "phone") return true
+  if (c.kind === "company") return f === "companyName" || address
+  return f === "firstName" || f === "lastName" || (address && !c.companyId)
+}
+
+/** Wie der Core: trimmen, Art aus Altformen ableiten, `contactName` nur abgeleitet. */
+function normalizeCustomer(input: CustomerInput): CustomerInput {
+  const i = { ...input }
+  for (const k of ["customerNumber", "companyName", "contactName", "street", "postalCode", "city", "email", "vatId", "leitwegId", "firstName", "lastName", "position", "phone", "mobile"] as const)
+    i[k] = i[k].trim()
+  i.country = i.country.trim().toUpperCase()
+  i.vatId = i.vatId.replaceAll(" ", "")
+  i.companyId = i.companyId ?? null
+  if (i.kind === "company" && !i.companyName && !i.firstName && !i.lastName && i.contactName) {
+    i.kind = "person"
+    ;[i.firstName, i.lastName] = splitName(i.contactName)
+  }
+  if (i.kind === "person") {
+    i.companyName = ""
+    i.contactName = fullName(i.firstName, i.lastName)
+    if (i.companyId) i.customerNumber = ""
+  } else {
+    i.firstName = ""
+    i.lastName = ""
+    i.contactName = ""
+  }
+  return i
+}
+
+/** Übernimmt die vom Adressbuch geführten Felder je nach Art. */
+function applyFields<T extends CustomerInput | Customer>(c: T, f: ContactFields): T {
+  const out = { ...c }
+  if (out.kind === "company") out.companyName = f.companyName
+  else {
+    ;[out.firstName, out.lastName] = f.firstName || f.lastName ? [f.firstName, f.lastName] : splitName(f.contactName)
+    out.contactName = fullName(out.firstName, out.lastName)
+  }
+  if (led(out, "street")) Object.assign(out, { street: f.street, postalCode: f.postalCode, city: f.city, country: f.country })
+  out.email = f.email
+  out.phone = f.phone
+  return out
 }
 
 interface FakeLink {
@@ -228,22 +281,47 @@ export function createFakeApi(
     },
   })
 
-  const validateCustomer = (input: CustomerInput) => {
+  const validateCustomer = (input: CustomerInput, own: string | null = null) => {
     const issues = []
-    if (!input.companyName.trim() && !input.contactName.trim())
-      issues.push({ field: "companyName", message: "Firmenname oder Ansprechpartner angeben" })
-    if (!input.street.trim()) issues.push({ field: "street", message: "Straße fehlt" })
-    if (!input.postalCode.trim()) issues.push({ field: "postalCode", message: "PLZ fehlt" })
-    if (!input.city.trim()) issues.push({ field: "city", message: "Ort fehlt" })
-    if (!input.country.trim()) issues.push({ field: "country", message: "Land fehlt" })
-    if (input.taxMode === "euReverseCharge" && !input.vatId.trim())
+    if (input.kind === "company") {
+      if (!input.companyName) issues.push({ field: "companyName", message: "Firmenname fehlt" })
+      if (input.companyId) issues.push({ field: "companyId", message: "Eine Firma gehört zu keiner Firma" })
+      if (!input.street) issues.push({ field: "street", message: "Straße fehlt" })
+      if (!input.postalCode) issues.push({ field: "postalCode", message: "PLZ fehlt" })
+      if (!input.city) issues.push({ field: "city", message: "Ort fehlt" })
+      if (!input.country) issues.push({ field: "country", message: "Land fehlt" })
+    } else if (!input.firstName && !input.lastName) {
+      issues.push({ field: "lastName", message: "Vor- oder Nachname angeben" })
+    }
+    if (isBillable(input) && input.taxMode === "euReverseCharge" && !input.vatId)
       issues.push({ field: "vatId", message: "USt-IdNr. ist bei Reverse Charge Pflicht" })
     if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
+    if (input.companyId) {
+      const firm = customers.get(input.companyId)
+      if (!firm || firm.kind !== "company" || deleted.has(firm.id) || firm.id === own) throw validation("companyId", "Firma nicht gefunden")
+    }
   }
 
-  const createCustomer = (input: CustomerInput): Customer => {
+  const nextCustomerNumber = () => {
+    let n = Math.max(1, settings.nextCustomerNumber)
+    const taken = new Set([...customers.values()].map((c) => c.customerNumber))
+    for (;;) {
+      const candidate = settings.customerNumberFormat
+        .replace(/\{(N+)\}/, (_, ns: string) => String(n).padStart(ns.length, "0"))
+        .replace("{YYYY}", today.slice(0, 4))
+      n++
+      if (!taken.has(candidate)) {
+        settings = { ...settings, nextCustomerNumber: n }
+        return candidate
+      }
+    }
+  }
+
+  const createCustomer = (raw: CustomerInput): Customer => {
+    const input = normalizeCustomer(raw)
     validateCustomer(input)
     const { custom, ...fields } = input
+    if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
     const c: Customer = { ...fields, companyId: fields.companyId ?? null, id: id(), createdAt: today, updatedAt: today }
     customStore.write("customer", c.id, custom, true)
     customers.set(c.id, c)
@@ -259,6 +337,18 @@ export function createFakeApi(
     })
   }
 
+  const listFiltered = (filter: CustomerFilter): Customer[] => {
+    const q = filter.query?.trim().toLowerCase()
+    return [...customers.values()]
+      .filter((c) => !deleted.has(c.id))
+      .filter((c) => (!filter.kind || c.kind === filter.kind) && (!filter.companyId || c.companyId === filter.companyId))
+      .filter((c) => !filter.billableOnly || isBillable(c))
+      .filter((c) => !q || [c.companyName, c.contactName, c.firstName, c.lastName, c.customerNumber, c.city].some((f) => f.toLowerCase().includes(q)))
+      .sort((a, b) => displayName(a).toLowerCase().localeCompare(displayName(b).toLowerCase()))
+      .map((c) => structuredClone(c))
+  }
+  const contactsOf = (companyId: string) => listFiltered({ kind: "person", companyId, billableOnly: false })
+
   const refresh = (inv: Invoice): Invoice => {
     if (inv.snapshot) return inv
     const c = customers.get(inv.customerId)!
@@ -267,7 +357,7 @@ export function createFakeApi(
     if (inv.kind === "final" && inv.status === "draft" && inv.offerId) inv.deductions = paidInstallments(inv.offerId)
     inv.amountDue = fix(Number(t.grossTotal) - (inv.deductions ?? []).reduce((s, d) => s + Number(d.gross), 0))
     inv.lines = inv.lines.map((l, i) => ({ ...l, net: t.lineNets[i] }))
-    inv.customerName = c.companyName || c.contactName
+    inv.customerName = displayName(c)
     inv.dueDate = addDays(inv.invoiceDate, inv.paymentDays)
     inv.projectName = inv.projectId ? (projects.get(inv.projectId)?.name ?? null) : null
     return structuredClone(inv)
@@ -382,7 +472,7 @@ export function createFakeApi(
       id: projectId,
       name: input.name.trim(),
       color: input.color || "#1e4078",
-      customerName: c.companyName || c.contactName,
+      customerName: displayName(c),
       rates: input.rates.map((r) => {
         const a = articles.get(r.articleId)!
         return {
@@ -561,11 +651,13 @@ export function createFakeApi(
       return { ...sequence }
     },
     async customersList(query) {
-      const q = query?.trim().toLowerCase()
-      return [...customers.values()]
-        .filter((c) => !deleted.has(c.id))
-        .filter((c) => !q || `${c.companyName} ${c.contactName} ${c.customerNumber}`.toLowerCase().includes(q))
-        .sort((a, b) => (a.companyName || a.contactName).localeCompare(b.companyName || b.contactName))
+      return listFiltered({ query, billableOnly: false })
+    },
+    async customersListFiltered(filter) {
+      return listFiltered(filter)
+    },
+    async customersContactsOf(companyId) {
+      return listFiltered({ kind: "person", companyId, billableOnly: false })
     },
     async customersGet(customerId) {
       const c = customers.get(customerId)
@@ -576,25 +668,40 @@ export function createFakeApi(
       track("customersCreate", [input])
       return createCustomer(input)
     },
-    async customersUpdate(customerId, input) {
-      validateCustomer(input)
-      const link = links.get(customerId)
-      if (link) {
-        const current = customers.get(customerId)!
-        const issues = CONTACT_FIELDS.filter((f) => current[f] !== input[f]).map((f) => ({
+    async customersUpdate(customerId, raw) {
+      track("customersUpdate", [customerId, raw])
+      const input = normalizeCustomer(raw)
+      validateCustomer(input, customerId)
+      const current = customers.get(customerId)
+      if (!current || deleted.has(customerId)) throw notFound()
+      if (current.kind === "company" && input.kind === "person" && contactsOf(customerId).length)
+        throw validation("kind", "Firma hat Kontakte – erst von der Firma lösen")
+      if (links.has(customerId)) {
+        const issues = CONTACT_FIELDS.filter((f) => led(current, f) && current[f] !== input[f]).map((f) => ({
           field: f,
           message: "Wird vom Adressbuch geführt",
         }))
         if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
       }
       const { custom, ...fields } = input
+      if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
       customStore.write("customer", customerId, custom, true)
-      const c = { ...customers.get(customerId)!, ...fields }
+      const c = { ...current, ...fields, updatedAt: today }
       customers.set(customerId, c)
       return structuredClone(c)
     },
     async customersDelete(customerId) {
+      track("customersDelete", [customerId])
+      if (!customers.has(customerId) || deleted.has(customerId)) throw notFound()
+      if ([...projects.values()].some((p) => p.customerId === customerId && p.status === "active"))
+        throw validation("id", "Hat laufende Projekte – erst abschließen")
+      for (const p of contactsOf(customerId)) {
+        const number = p.customerNumber || nextCustomerNumber()
+        customers.set(p.id, { ...p, companyId: null, customerNumber: number, updatedAt: today })
+      }
       deleted.add(customerId)
+      for (const inv of invoices.values()) if (inv.attentionId === customerId && inv.status === "draft") inv.attentionId = null
+      for (const o of offers.values()) if (o.attentionId === customerId && (o.status === "draft" || o.status === "open")) o.attentionId = null
     },
     // Wie das echte Backend: höchstens die aktive Quelle. „Bearbeiten“ kann CardDAV nur bei iCloud.
     async contactsSources() {
@@ -636,12 +743,33 @@ export function createFakeApi(
       track("contactsCreateCustomer", [externalId, choice, extra])
       const c = contactStore.get(externalId)
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
-      if ([...links.values()].some((l) => l.externalId === externalId))
-        throw validation("externalId", "Kontakt ist bereits mit einem Kunden verknüpft")
+      if ([...links].some(([id, l]) => l.externalId === externalId && !deleted.has(id)))
+        throw validation("externalId", "Kontakt ist bereits verknüpft")
       const fields = contactFields(c, choice)
-      const customer = createCustomer({
-        customerNumber: "", kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "", ...extra, ...customerFields(fields),
-      })
+      const blank: CustomerInput = {
+        customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "",
+        email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null,
+        eInvoiceFormat: "zugferd", kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "",
+      }
+      const billing = { ...blank, ...extra }
+      let input: CustomerInput
+      if (fields.isCompany) {
+        input = billing
+      } else {
+        const company = choice.company ?? { kind: "none" as const }
+        let companyId: string | null = null
+        if (company.kind === "existing") companyId = company.id
+        if (company.kind === "create") {
+          if (!fields.companyName) throw validation("companyName", "Der Kontakt hat keine Firma")
+          // Adresse der Karte geht an die Firma; E-Mail und Telefon bleiben bei der Person.
+          const { street, postalCode, city, country } = fields
+          const input = normalizeCustomer({ ...billing, companyName: fields.companyName, street, postalCode, city, country })
+          validateCustomer(input)
+          companyId = createCustomer(input).id
+        }
+        input = { ...(companyId ? blank : billing), kind: "person", companyId }
+      }
+      const customer = createCustomer(applyFields(input, fields))
       links.set(customer.id, { externalId, choice, base: fields })
       return structuredClone(customer)
     },
@@ -649,7 +777,7 @@ export function createFakeApi(
       const c = contactStore.get(externalId)
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
       const fields = contactFields(c, choice)
-      const updated = { ...customers.get(customerId)!, ...customerFields(fields) }
+      const updated = applyFields(customers.get(customerId)!, fields)
       customers.set(customerId, updated)
       links.set(customerId, { externalId, choice, base: fields })
       return structuredClone(updated)
@@ -675,13 +803,13 @@ export function createFakeApi(
         const customer = customers.get(customerId)!
         if (deleted.has(customerId)) continue
         const contact = contactStore.get(l.externalId)
-        const name = customer.companyName || customer.contactName
+        const name = displayName(customer)
         if (!contact) {
           out.push({ customerId, customerName: name, status: "contactMissing" as const, fields: [] })
           continue
         }
         const now = contactFields(contact, l.choice)
-        const fields = CONTACT_FIELDS.filter((f) => now[f] !== l.base[f] && now[f] !== customer[f]).map((f) => ({
+        const fields = CONTACT_FIELDS.filter((f) => led(customer, f) && now[f] !== l.base[f] && now[f] !== customer[f]).map((f) => ({
           field: f, billings: customer[f], contact: now[f],
         }))
         if (fields.length) out.push({ customerId, customerName: name, status: "changed" as const, fields })
@@ -695,6 +823,7 @@ export function createFakeApi(
       const now = contactFields(contact, l.choice)
       const updated = { ...customers.get(customerId)! }
       for (const d of decisions) if (d.take) updated[d.field] = now[d.field]
+      if (updated.kind === "person") updated.contactName = fullName(updated.firstName, updated.lastName)
       customers.set(customerId, updated)
       l.base = now
       return structuredClone(updated)
@@ -771,27 +900,37 @@ export function createFakeApi(
           relinked++
         } else {
           links.delete(customerId)
-          released.push({ customerId, customerName: customer.companyName || customer.contactName })
+          released.push({ customerId, customerName: displayName(customer) })
         }
       }
       active = to
       contactStore = target ?? new Map()
       return { relinked, released }
     },
+    async contactsSuggestCompany(organization) {
+      const wanted = normText(organization)
+      if (!wanted) return null
+      return listFiltered({ kind: "company", billableOnly: false }).find((c) => normText(c.companyName) === wanted) ?? null
+    },
     async contactsMatches(externalId, choice): Promise<CustomerMatch[]> {
       const c = contactStore.get(externalId)
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
       const f = contactFields(c, choice)
       const emails = c.emails.map((e) => normText(e.address)).filter(Boolean)
-      const name = normText(f.companyName || f.contactName)
+      const org = normText(f.companyName)
+      const kind = f.isCompany ? "company" : "person"
+      const name = f.isCompany ? org : normText(f.contactName)
       const plz = normText(f.postalCode)
       const byEmail: CustomerMatch[] = []
       const byName: CustomerMatch[] = []
       for (const cu of customers.values()) {
         if (deleted.has(cu.id) || links.has(cu.id)) continue
-        const m = { customerId: cu.id, customerName: cu.companyName || cu.contactName, customerNumber: cu.customerNumber }
+        const m = { customerId: cu.id, customerName: displayName(cu), customerNumber: cu.customerNumber }
+        const sameName = !!name && cu.kind === kind && normText(displayName(cu)) === name
+        const firm = cu.companyId ? customers.get(cu.companyId) : undefined
         if (normText(cu.email) && emails.includes(normText(cu.email))) byEmail.push({ ...m, reason: "email" })
-        else if (name && plz && normText(cu.companyName || cu.contactName) === name && normText(cu.postalCode) === plz)
+        else if (sameName && kind === "person" && org && firm && normText(firm.companyName) === org) byName.push({ ...m, reason: "nameAndCompany" })
+        else if (sameName && plz && normText(cu.postalCode) === plz && (kind === "company" || (!org && !cu.companyId)))
           byName.push({ ...m, reason: "nameAndPostalCode" })
       }
       return [...byEmail, ...byName].slice(0, 5)
@@ -803,7 +942,7 @@ export function createFakeApi(
       const customer = customers.get(customerId)
       if (!customer || deleted.has(customerId)) throw notFound()
       if ([...links].some(([id, l]) => id !== customerId && l.externalId === externalId && !deleted.has(id)))
-        throw validation("externalId", "Kontakt ist bereits mit einem Kunden verknüpft")
+        throw validation("externalId", "Kontakt ist bereits verknüpft")
       const base = Object.fromEntries(CONTACT_FIELDS.map((f) => [f, customer[f]])) as unknown as ContactFields
       links.set(customerId, { externalId, choice, base })
       return structuredClone(customer)

@@ -1,7 +1,7 @@
 use billings_core::Core;
 use billings_core::error::CoreError;
 use billings_core::model::article::{Article, ArticleInput};
-use billings_core::model::customer::{Customer, CustomerInput};
+use billings_core::model::customer::{Customer, CustomerFilter, CustomerInput};
 use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
 use billings_core::model::offer::{
@@ -101,6 +101,19 @@ pub async fn sequence_set_next(core: State<'_, Core>, next: u32) -> R<NumberSequ
 #[tauri::command]
 pub async fn customers_list(core: State<'_, Core>, query: Option<String>) -> R<Vec<Customer>> {
     core.customers().list(query)
+}
+
+#[tauri::command]
+pub async fn customers_list_filtered(
+    core: State<'_, Core>,
+    filter: CustomerFilter,
+) -> R<Vec<Customer>> {
+    core.customers().list_filtered(filter)
+}
+
+#[tauri::command]
+pub async fn customers_contacts_of(core: State<'_, Core>, company_id: Uuid) -> R<Vec<Customer>> {
+    core.customers().contacts_of(company_id)
 }
 
 #[tauri::command]

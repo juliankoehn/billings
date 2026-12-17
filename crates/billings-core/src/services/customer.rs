@@ -519,7 +519,7 @@ impl CustomerService<'_> {
         if super::project::customer_has_projects(&conn, id)? {
             return Err(CoreError::invalid(
                 "id",
-                "Kunde hat laufende Projekte – erst abschließen",
+                "Hat laufende Projekte – erst abschließen",
             ));
         }
         let t = ts(now());

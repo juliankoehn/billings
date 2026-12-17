@@ -34,6 +34,8 @@ export function createTauriApi(): BillingsApi {
     sequenceGet: () => call("sequence_get"),
     sequenceSetNext: (next) => call("sequence_set_next", { next }),
     customersList: (query) => call("customers_list", { query: query ?? null }),
+    customersListFiltered: (filter) => call("customers_list_filtered", { filter }),
+    customersContactsOf: (companyId) => call("customers_contacts_of", { companyId }),
     customersGet: (id) => call("customers_get", { id }),
     customersCreate: (input) => call("customers_create", { input }),
     customersUpdate: (id, input) => call("customers_update", { id, input }),
@@ -58,6 +60,7 @@ export function createTauriApi(): BillingsApi {
     integrationsCarddavRemove: () => call("integrations_carddav_remove"),
     integrationsOpenAppleAccount: () => call("integrations_open_apple_account"),
     contactsSwitchSource: (to) => call("contacts_switch_source", { to }),
+    contactsSuggestCompany: (organization) => call("contacts_suggest_company", { organization }),
     contactsMatches: (externalId, choice) => call("contacts_matches", { externalId, choice }),
     contactsLinkKeeping: (customerId, externalId, choice) =>
       call("contacts_link_keeping", { customerId, externalId, choice }),

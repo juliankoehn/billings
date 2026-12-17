@@ -243,7 +243,7 @@ fn customer_with_only_closed_projects_can_be_deleted() {
         messages(err),
         [(
             "id".to_string(),
-            "Kunde hat laufende Projekte – erst abschließen".to_string()
+            "Hat laufende Projekte – erst abschließen".to_string()
         )]
     );
     t.core

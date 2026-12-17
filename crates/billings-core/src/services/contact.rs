@@ -449,7 +449,7 @@ impl ContactService<'_> {
         match holder {
             Some(h) if Some(h.clone()) != except.map(|e| e.to_string()) => Err(CoreError::invalid(
                 "externalId",
-                "Kontakt ist bereits mit einem Kunden verknüpft",
+                "Kontakt ist bereits verknüpft",
             )),
             _ => Ok(()),
         }
@@ -603,7 +603,7 @@ impl ContactService<'_> {
             .map(|f| {
                 crate::error::ValidationIssue::new(
                     f.key(),
-                    "Der Kontakt hat dafür keinen Wert; der Kunde würde Daten verlieren",
+                    "Der Kontakt hat dafür keinen Wert; hier würden Daten verloren gehen",
                 )
             })
             .collect();

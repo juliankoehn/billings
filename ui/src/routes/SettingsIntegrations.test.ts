@@ -7,13 +7,13 @@ import type { Contact } from "../lib/api/generated/Contact"
 
 const card = (id: string, org: string, source: string): Contact => ({
   reference: { source, externalId: id },
-  givenName: "Erika",
-  familyName: "Beispiel",
+  givenName: "",
+  familyName: "",
   organization: org,
   addresses: [{ label: "work", street: "Werkstraße 2", postalCode: "24103", city: "Kiel", country: "DE" }],
   emails: [{ label: "work", address: `${id}@example.org` }],
   phones: [],
-  isCompany: false,
+  isCompany: true,
 })
 
 const extras = {

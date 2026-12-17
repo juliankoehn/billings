@@ -18,6 +18,7 @@ import type { LinkChoice } from "./generated/LinkChoice"
 import type { LinkInfo } from "./generated/LinkInfo"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
+import type { CustomerFilter } from "./generated/CustomerFilter"
 import type { DraftInput } from "./generated/DraftInput"
 import type { ErrorPayload } from "./generated/ErrorPayload"
 import type { Invoice } from "./generated/Invoice"
@@ -78,6 +79,9 @@ export interface BillingsApi {
   sequenceGet(): Promise<NumberSequence>
   sequenceSetNext(next: number): Promise<NumberSequence>
   customersList(query?: string): Promise<Customer[]>
+  customersListFiltered(filter: CustomerFilter): Promise<Customer[]>
+  /** Nicht gelöschte Personen einer Firma. */
+  customersContactsOf(companyId: string): Promise<Customer[]>
   customersGet(id: string): Promise<Customer>
   customersCreate(input: CustomerInput): Promise<Customer>
   customersUpdate(id: string, input: CustomerInput): Promise<Customer>
@@ -101,6 +105,8 @@ export interface BillingsApi {
   integrationsCarddavRemove(): Promise<void>
   integrationsOpenAppleAccount(): Promise<void>
   contactsSwitchSource(to: string | null): Promise<SwitchReport>
+  /** Vorhandene Firma mit dem Namen der Organisation (Groß-/Kleinschreibung egal). */
+  contactsSuggestCompany(organization: string): Promise<Customer | null>
   contactsMatches(externalId: string, choice: LinkChoice): Promise<CustomerMatch[]>
   contactsLinkKeeping(customerId: string, externalId: string, choice: LinkChoice): Promise<Customer>
   invoicesList(status?: InvoiceStatus): Promise<InvoiceSummary[]>

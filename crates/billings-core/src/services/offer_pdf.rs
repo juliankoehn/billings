@@ -57,8 +57,8 @@ pub(crate) fn offer_custom_records(offer: &Offer) -> [(CustomModel, Option<Uuid>
     ]
 }
 
-/// Beim Annehmen eingefrorene eigene Felder; `None`, solange das Angebot nicht angenommen ist.
-fn frozen_fields(conn: &Connection, offer: &Offer) -> Result<Option<Vec<SnapshotField>>> {
+/// Snapshot der Annahme; `None`, solange das Angebot nicht angenommen ist.
+fn frozen_snapshot(conn: &Connection, offer: &Offer) -> Result<Option<OfferSnapshot>> {
     let snapshot: Option<String> = conn
         .query_row(
             "SELECT snapshot FROM offers WHERE id = ?1",
@@ -68,15 +68,16 @@ fn frozen_fields(conn: &Connection, offer: &Offer) -> Result<Option<Vec<Snapshot
         .optional()?
         .flatten();
     Ok(match snapshot {
-        Some(json) => Some(serde_json::from_str::<OfferSnapshot>(&json)?.custom_fields),
+        Some(json) => Some(serde_json::from_str::<OfferSnapshot>(&json)?),
         None => None,
     })
 }
 
 /// Setzt die eigenen Felder von Kontakt, Projekt und Angebot ins Dokument und löst die
 /// Platzhalter in Einleitungs- und Schlusstext auf. Ein angenommenes Angebot liest sie aus
-/// seinem Snapshot, sonst aus dem aktuellen Stand. Gibt die unbekannten Platzhalter zurück;
-/// `strict` macht sie zum Fehler, sonst bleibt der betroffene Text unaufgelöst.
+/// seinem Snapshot, sonst aus dem aktuellen Stand; das Angebot selbst zeigt dann die beim
+/// Annehmen aufgelösten Texte und löst nichts neu auf. Gibt die unbekannten Platzhalter
+/// zurück; `strict` macht sie zum Fehler, sonst bleibt der betroffene Text unaufgelöst.
 pub(crate) fn attach_offer_custom(
     conn: &Connection,
     offer: &Offer,
@@ -84,18 +85,29 @@ pub(crate) fn attach_offer_custom(
     strict: bool,
 ) -> Result<Vec<String>> {
     let records = offer_custom_records(offer);
-    let values = match frozen_fields(conn, offer)? {
-        Some(fields) => {
+    let values = match frozen_snapshot(conn, offer)? {
+        Some(OfferSnapshot {
+            custom_fields,
+            resolved_intro: Some(intro),
+            resolved_closing: Some(closing),
+            ..
+        }) if snap.document == DocumentType::Offer => {
+            snap.custom_fields = custom_fields;
+            snap.intro_text = intro;
+            snap.closing_text = closing;
+            return Ok(Vec::new());
+        }
+        Some(frozen) => {
             // Bekannt sind die heutigen und die eingefrorenen Felder; Werte nur aus dem Snapshot.
             let mut map = placeholder_values(conn, &records, &snap.currency)?.0;
             map.values_mut().for_each(|v| *v = None);
-            for f in &fields {
+            for f in &frozen.custom_fields {
                 map.insert(
                     format!("{}.{}", f.model.placeholder_prefix(), f.key),
                     Some(f.value.clone()),
                 );
             }
-            snap.custom_fields = fields;
+            snap.custom_fields = frozen.custom_fields;
             PlaceholderValues(map)
         }
         None => {

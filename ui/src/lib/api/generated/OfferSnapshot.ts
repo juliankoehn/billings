@@ -13,4 +13,13 @@ export type OfferSnapshot = { customer: Customer, projectName: string | null, pr
  * Beim Annehmen eingefrorene eigene Felder (Kontakt, Projekt, Angebot); fehlt bei alten
  * Snapshots.
  */
-customFields: Array<SnapshotField>, };
+customFields: Array<SnapshotField>, 
+/**
+ * Einleitungstext mit beim Annehmen aufgelösten Platzhaltern, wie er im PDF steht; fehlt
+ * bei alten Snapshots.
+ */
+resolvedIntro: string | null, 
+/**
+ * Schlusstext mit beim Annehmen aufgelösten Platzhaltern; fehlt bei alten Snapshots.
+ */
+resolvedClosing: string | null, };

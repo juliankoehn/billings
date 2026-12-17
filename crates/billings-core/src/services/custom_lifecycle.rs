@@ -98,8 +98,8 @@ fn placeholder(model: CustomModel, key: &str) -> String {
 }
 
 /// Ersetzt `{prefix.alt}` durch `{prefix.neu}` in den Vorgabetexten der Einstellungen und in
-/// Einleitungs-/Schlusstexten von Rechnungs- und Angebotsentwürfen. Gestellte Dokumente
-/// bleiben unberührt.
+/// Einleitungs-/Schlusstexten noch bearbeitbarer Dokumente (Rechnungsentwürfe, Angebote als
+/// Entwurf oder offen). Gestellte Rechnungen und angenommene Angebote bleiben unberührt.
 pub(super) fn rewrite_placeholders(
     tx: &Transaction,
     model: CustomModel,
@@ -127,11 +127,12 @@ pub(super) fn rewrite_placeholders(
     }
     for (table, doc) in [("invoices", DocText::Invoice), ("offers", DocText::Offer)] {
         if applies(model, doc) {
+            let editable = editable_statuses(table);
             tx.execute(
                 &format!(
                     "UPDATE {table} SET intro_text = replace(intro_text, ?1, ?2), \
                      closing_text = replace(closing_text, ?1, ?2), updated_at = ?3 \
-                     WHERE status = 'draft' \
+                     WHERE status IN ({editable}) \
                      AND (instr(intro_text, ?1) > 0 OR instr(closing_text, ?1) > 0)"
                 ),
                 params![old, new, t],
@@ -139,6 +140,16 @@ pub(super) fn rewrite_placeholders(
         }
     }
     Ok(())
+}
+
+/// SQL-Liste der Status, in denen Einleitungs- und Schlusstext noch bearbeitbar sind:
+/// Rechnungen nur als Entwurf, Angebote bis zur Annahme.
+fn editable_statuses(table: &str) -> &'static str {
+    if table == "offers" {
+        "'draft', 'open'"
+    } else {
+        "'draft'"
+    }
 }
 
 // --- Optionen ---------------------------------------------------------------------------
@@ -585,10 +596,11 @@ impl CustomFieldService<'_> {
             if !applies(model, doc) {
                 continue;
             }
+            let editable = editable_statuses(table);
             let mut stmt = conn.prepare(&format!(
                 "SELECT d.number, COALESCE(NULLIF(c.company_name, ''), c.contact_name, '') \
                  FROM {table} d LEFT JOIN customers c ON c.id = d.customer_id \
-                 WHERE d.status = 'draft' \
+                 WHERE d.status IN ({editable}) \
                  AND (instr(d.intro_text, ?1) > 0 OR instr(d.closing_text, ?1) > 0) \
                  ORDER BY d.created_at, d.id"
             ))?;

@@ -278,7 +278,8 @@ pub struct FieldUsage {
     pub records: u32,
     /// Vorgabetexte der Einstellungen mit dem Platzhalter, z. B. „Rechnung: Einleitungstext“.
     pub templates: Vec<String>,
-    /// Entwürfe mit dem Platzhalter, z. B. „Rechnungsentwurf für Beispiel GmbH“.
+    /// Noch bearbeitbare Dokumente mit dem Platzhalter (Entwürfe, offene Angebote), z. B.
+    /// „Rechnungsentwurf für Beispiel GmbH“ oder „Angebot AN-2026-0001“.
     pub drafts: Vec<String>,
     /// Gespeicherte Listenansichten, die das Feld als Spalte zeigen.
     pub list_views: u32,

@@ -557,13 +557,21 @@ fn set_status(conn: &Connection, id: Uuid, status: OfferStatus) -> Result<()> {
 
 /// Fehlende Pflichtfelder des Angebots und unbekannte Platzhalter in seinen Texten.
 fn custom_issues(conn: &Connection, offer: &Offer) -> Result<Vec<ValidationIssue>> {
+    Ok(resolved_offer_texts(conn, offer)?.0)
+}
+
+/// Prüft Pflichtfelder und Platzhalter wie [`custom_issues`] und liefert zusätzlich Einleitungs-
+/// und Schlusstext mit aufgelösten Platzhaltern (EUR wie der Druck des Angebots).
+fn resolved_offer_texts(
+    conn: &Connection,
+    offer: &Offer,
+) -> Result<(Vec<ValidationIssue>, String, String)> {
     let mut issues = required_issues(conn, CustomModel::Offer, offer.id)?;
-    // Nur die Schlüssel zählen; die Währung beeinflusst lediglich die Formatierung.
     let values = placeholder_values(conn, &offer_custom_records(offer), "EUR")?;
     let (mut intro, mut closing) = (offer.intro_text.clone(), offer.closing_text.clone());
     let unknown = resolve_texts(&values, &mut intro, &mut closing);
     issues.extend(unknown_placeholder_issues(&unknown));
-    Ok(issues)
+    Ok((issues, intro, closing))
 }
 
 impl OfferService<'_> {
@@ -637,6 +645,13 @@ impl OfferService<'_> {
                 ));
             }
         }
+        // Offene Angebote sind noch bearbeitbar: Pflichtfelder und Platzhalter erneut prüfen.
+        // Die Texte werden aufgelöst eingefroren, damit spätere Feldänderungen das angenommene
+        // Angebot nicht verändern.
+        let (issues, resolved_intro, resolved_closing) = resolved_offer_texts(&conn, &offer)?;
+        if !issues.is_empty() {
+            return Err(CoreError::Validation(issues));
+        }
         let customer = load_customer(&conn, offer.customer_id)?;
         let settings = load_settings(&conn)?;
         let mut lines = offer.lines.clone();
@@ -656,6 +671,8 @@ impl OfferService<'_> {
             totals,
             payment_plan: offer.payment_plan.clone(),
             custom_fields: snapshot_fields(&conn, &offer_custom_records(&offer), "EUR")?,
+            resolved_intro: Some(resolved_intro),
+            resolved_closing: Some(resolved_closing),
         };
         let tx = conn.transaction()?;
         for l in &snapshot.lines {

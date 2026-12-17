@@ -13,7 +13,8 @@ records: number,
  */
 templates: Array<string>, 
 /**
- * Entwürfe mit dem Platzhalter, z. B. „Rechnungsentwurf für Beispiel GmbH“.
+ * Noch bearbeitbare Dokumente mit dem Platzhalter (Entwürfe, offene Angebote), z. B.
+ * „Rechnungsentwurf für Beispiel GmbH“ oder „Angebot AN-2026-0001“.
  */
 drafts: Array<string>, 
 /**

@@ -204,6 +204,14 @@ export function createCustomStore({ id, now, recordIds }: CustomStoreDeps) {
     valuesOf(model).set(recordId, next)
   }
 
+  /** Fehlende Pflichtfelder eines Datensatzes, wie der Core sie beim Abschließen meldet. */
+  const requiredIssues = (model: CustomModel, recordId: string) => {
+    const current = valuesOf(model).get(recordId) ?? {}
+    return ofModel(model)
+      .filter((f) => f.status === "active" && f.required && !current[f.id])
+      .map((f) => ({ field: `custom.${f.id}`, message: `Pflichtfeld „${f.label}“ fehlt` }))
+  }
+
   const matches = (f: CustomField, v: CustomValue | undefined, filter: FieldFilter): boolean => {
     const op = filter.op
     if (op.op === "empty") return (v === undefined) === op.value
@@ -433,7 +441,7 @@ export function createCustomStore({ id, now, recordIds }: CustomStoreDeps) {
     },
   }
 
-  return { write, api }
+  return { write, requiredIssues, api }
 
   function checkTypeChange(f: CustomField, to: FieldType) {
     changeable(f)

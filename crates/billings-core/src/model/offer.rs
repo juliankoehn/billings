@@ -269,6 +269,13 @@ pub struct OfferSnapshot {
     /// Snapshots.
     #[serde(default)]
     pub custom_fields: Vec<SnapshotField>,
+    /// Einleitungstext mit beim Annehmen aufgelösten Platzhaltern, wie er im PDF steht; fehlt
+    /// bei alten Snapshots.
+    #[serde(default)]
+    pub resolved_intro: Option<String>,
+    /// Schlusstext mit beim Annehmen aufgelösten Platzhaltern; fehlt bei alten Snapshots.
+    #[serde(default)]
+    pub resolved_closing: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

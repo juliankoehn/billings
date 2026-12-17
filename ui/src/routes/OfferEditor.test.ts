@@ -372,3 +372,21 @@ test("offer_custom_values_editable_while_open_and_readonly_once_accepted", async
   await vi.waitFor(() => expect(within(screen.getByRole("region", { name: "Weitere Angaben" })).queryByRole("textbox")).not.toBeInTheDocument())
   expect(within(screen.getByRole("region", { name: "Weitere Angaben" })).getByText("A-7")).toBeInTheDocument()
 })
+
+test("accept shows missing required offer fields at the field", async () => {
+  const { api, acme } = await seedOffers()
+  const o = await offerWith(api, acme.id, [offerItem("Basis", "1", "1000")])
+  await api.offersFinalize(o.id)
+  // Nach dem Abschließen angelegt: muss vor der Annahme gefüllt sein.
+  await api.customFieldCreate("offer", {
+    label: "Freigabe", key: null, fieldType: "text", required: true, options: [], linkModel: null, showOnDocuments: false,
+  })
+  start(`#/offers/${o.id}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Angenommen…" }))
+  const dialog = await screen.findByRole("dialog", { name: "Angebot angenommen" })
+  await user.click(within(dialog).getByRole("button", { name: "Als angenommen markieren" }))
+  const own = await screen.findByRole("region", { name: "Weitere Angaben" })
+  expect(await within(own).findByText("Pflichtfeld „Freigabe“ fehlt")).toBeInTheDocument()
+  expect((await api.offersGet(o.id)).status).toBe("open")
+})

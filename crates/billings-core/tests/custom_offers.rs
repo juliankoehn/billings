@@ -500,3 +500,118 @@ fn project_with_custom_value_can_be_deleted() {
     s.t.core.projects().delete(p.id).unwrap();
     assert!(s.t.core.projects().get(p.id).is_err());
 }
+
+fn patch_of(f: &CustomField) -> FieldPatch {
+    FieldPatch {
+        label: f.label.clone(),
+        key: f.key.clone(),
+        required: f.required,
+        options: f.options.clone(),
+        show_on_documents: f.show_on_documents,
+    }
+}
+
+/// Ein beim Annehmen leeres Feld: spätere Schlüsseländerung, Archivieren und Löschen ändern
+/// das angenommene Angebot nicht (der Text wird beim Annehmen aufgelöst eingefroren).
+#[test]
+fn accepted_offer_text_survives_changes_to_empty_field() {
+    let s = setup();
+    let leer = field(&s.t, CustomModel::Offer, "Leer", false);
+    let o = draft(&s, "Leer: {angebot.leer}\nBranche {kunde.branche}");
+    let o = s.t.core.offers().finalize(o.id, d(2026, 12, 2)).unwrap();
+    let o =
+        s.t.core
+            .offers()
+            .accept(o.id, vec![], d(2026, 12, 3))
+            .unwrap();
+    let before = svg(&s.t, o.id);
+    let text = pdf_text(&s.t, o.id);
+    assert!(text.contains("Branche IT"), "{text}");
+    assert!(!text.contains("{"), "{text}");
+
+    let cf = s.t.core.custom_fields();
+    let mut p = patch_of(&leer);
+    p.key = "anders".into();
+    cf.update_field(leer.id, p).unwrap();
+    assert_eq!(svg(&s.t, o.id), before);
+    cf.archive_field(leer.id).unwrap();
+    assert_eq!(svg(&s.t, o.id), before);
+    cf.delete_field(leer.id).unwrap();
+    assert_eq!(svg(&s.t, o.id), before);
+    let text = pdf_text(&s.t, o.id);
+    assert!(text.contains("Branche IT"), "{text}");
+}
+
+/// Offene Angebote sind noch bearbeitbar: eine Schlüsseländerung schreibt ihre Texte um und
+/// die Verwendung listet sie.
+#[test]
+fn open_offer_key_change_rewrites_text_and_counts_as_usage() {
+    let s = setup();
+    let o = draft(&s, "Branche {kunde.branche}");
+    let o = s.t.core.offers().finalize(o.id, d(2026, 12, 2)).unwrap();
+    let cf = s.t.core.custom_fields();
+    let usage = cf.usage(s.branche.id).unwrap();
+    assert_eq!(
+        usage.drafts,
+        vec![format!("Angebot {}", o.number.clone().unwrap())]
+    );
+    let mut p = patch_of(&s.branche);
+    p.key = "sektor".into();
+    cf.update_field(s.branche.id, p).unwrap();
+    assert_eq!(
+        s.t.core.offers().get(o.id).unwrap().intro_text,
+        "Branche {kunde.sektor}"
+    );
+    let o =
+        s.t.core
+            .offers()
+            .accept(o.id, vec![], d(2026, 12, 3))
+            .unwrap();
+    assert!(pdf_text(&s.t, o.id).contains("Branche IT"));
+}
+
+#[test]
+fn accept_checks_placeholders_and_required_fields() {
+    let s = setup();
+    let o = draft(&s, "");
+    let o = s.t.core.offers().finalize(o.id, d(2026, 12, 2)).unwrap();
+    // Offene Angebote bleiben bearbeitbar; ein unbekannter Platzhalter verhindert die Annahme.
+    s.t.core
+        .offers()
+        .update_draft(o.id, input(&s, &o, "Gruß {kunde.gibtesnicht}", None))
+        .unwrap();
+    let err =
+        s.t.core
+            .offers()
+            .accept(o.id, vec![], d(2026, 12, 3))
+            .unwrap_err();
+    assert_eq!(
+        messages(err),
+        vec![(
+            "introText".to_string(),
+            "Unbekanntes Feld: {kunde.gibtesnicht}".to_string()
+        )]
+    );
+    s.t.core
+        .offers()
+        .update_draft(o.id, input(&s, &o, "", None))
+        .unwrap();
+    // Ein nach dem Abschließen angelegtes Pflichtfeld muss vor der Annahme gefüllt sein.
+    let pflicht = field(&s.t, CustomModel::Offer, "Freigabe", true);
+    let err =
+        s.t.core
+            .offers()
+            .accept(o.id, vec![], d(2026, 12, 3))
+            .unwrap_err();
+    assert_eq!(
+        messages(err),
+        vec![(
+            format!("custom.{}", pflicht.id),
+            "Pflichtfeld „Freigabe“ fehlt".to_string()
+        )]
+    );
+    assert_eq!(
+        s.t.core.offers().get(o.id).unwrap().status,
+        billings_core::model::offer::OfferStatus::Open
+    );
+}

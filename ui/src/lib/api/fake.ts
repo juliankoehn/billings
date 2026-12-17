@@ -3,6 +3,7 @@ import { createCustomStore } from "./fake.custom"
 import type { AddressBookInfo } from "./generated/AddressBookInfo"
 import type { ContactAccount } from "./generated/ContactAccount"
 import type { CustomerMatch } from "./generated/CustomerMatch"
+import type { CustomModel } from "./generated/CustomModel"
 import type { SwitchReport } from "./generated/SwitchReport"
 import type { Availability } from "./generated/Availability"
 import type { Contact } from "./generated/Contact"
@@ -279,6 +280,10 @@ export function createFakeApi(
 
   const notFound = () => new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
   const validation = (field: string, message: string) => new ApiError({ code: "validation", message, issues: [{ field, message }] })
+  const requireCustom = (model: CustomModel, recordId: string) => {
+    const issues = customStore.requiredIssues(model, recordId)
+    if (issues.length) throw new ApiError({ code: "validation", message: issues[0].message, issues })
+  }
   const numbered = (format: string, n: number) =>
     format.replace("{YYYY}", today.slice(0, 4)).replace(/\{(N+)\}/, (_, d: string) => String(n).padStart(d.length, "0"))
   const offer = (offerId: string) => {
@@ -1160,6 +1165,7 @@ export function createFakeApi(
     async offersFinalize(offerId) {
       track("offersFinalize", [offerId])
       const o = offer(offerId)
+      requireCustom("offer", o.id)
       if (!o.lines.some((l) => l.kind === "item" && !l.optional)) throw validation("lines", "Das Angebot braucht mindestens eine Position mit Preis")
       o.number = numbered(settings.offerNumberFormat, settings.nextOfferNumber++)
       o.status = "open"
@@ -1168,6 +1174,7 @@ export function createFakeApi(
     async offersAccept(offerId, acceptedOptional) {
       track("offersAccept", [offerId, acceptedOptional])
       const o = offer(offerId)
+      requireCustom("offer", o.id)
       o.lines = o.lines.map((l) => ({ ...l, accepted: !l.optional || acceptedOptional.includes(l.id) }))
       o.status = "accepted"
       o.acceptedAt = today

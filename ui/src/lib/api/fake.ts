@@ -1,4 +1,5 @@
 import { ApiError, type BillingsApi } from "./client"
+import { createCustomStore } from "./fake.custom"
 import type { AddressBookInfo } from "./generated/AddressBookInfo"
 import type { ContactAccount } from "./generated/ContactAccount"
 import type { CustomerMatch } from "./generated/CustomerMatch"
@@ -195,6 +196,20 @@ export function createFakeApi(
   let idCounter = 0
   const id = () => `00000000-0000-7000-8000-${String(++idCounter).padStart(12, "0")}`
   const track = (name: string, args: unknown[]) => (calls[name] ??= []).push(args)
+  const customStore = createCustomStore({
+    id,
+    now: () => new Date().toISOString(),
+    recordIds: (model) => {
+      const ids = {
+        customer: () => [...customers.keys()].filter((k) => !deleted.has(k)),
+        article: () => [...articles.keys()],
+        project: () => [...projects.keys()],
+        offer: () => [...offers.keys()],
+        invoice: () => [...invoices.keys()],
+      }
+      return ids[model]()
+    },
+  })
 
   const validateCustomer = (input: CustomerInput) => {
     const issues = []
@@ -211,7 +226,9 @@ export function createFakeApi(
 
   const createCustomer = (input: CustomerInput): Customer => {
     validateCustomer(input)
-    const c: Customer = { ...input, id: id(), createdAt: today, updatedAt: today }
+    const { custom, ...fields } = input
+    const c: Customer = { ...fields, id: id(), createdAt: today, updatedAt: today }
+    customStore.write("customer", c.id, custom, true)
     customers.set(c.id, c)
     return c
   }
@@ -436,7 +453,7 @@ export function createFakeApi(
     return inv
   }
 
-  const api: BillingsApi = {
+  const api: Omit<BillingsApi, keyof typeof customStore.api> = {
     async appVersion() {
       return seed.version ?? "0.0.0"
     },
@@ -548,7 +565,9 @@ export function createFakeApi(
         }))
         if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
       }
-      const c = { ...customers.get(customerId)!, ...input }
+      const { custom, ...fields } = input
+      customStore.write("customer", customerId, custom, true)
+      const c = { ...customers.get(customerId)!, ...fields }
       customers.set(customerId, c)
       return structuredClone(c)
     },
@@ -813,7 +832,8 @@ export function createFakeApi(
         ...(scale(l.unitPrice) > 4 ? [{ field: `lines.${i}.unitPrice`, message: "höchstens 4 Nachkommastellen" }] : []),
       ])
       if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
-      const { expectedUpdatedAt: _, ...rest } = input
+      const { expectedUpdatedAt: _, custom, ...rest } = input
+      customStore.write("invoice", inv.id, custom, false)
       Object.assign(inv, { ...rest, updatedAt: `${today}T00:00:${String(++idCounter % 60).padStart(2, "0")}.${idCounter}Z`, lines: input.lines.map((l, i) => ({ ...l, timeEntryIds: l.timeEntryIds ?? [], offerLineId: l.offerLineId ?? null, id: id(), position: i + 1, net: "0" })) })
       bindEntries(inv)
       return refresh(inv)
@@ -943,12 +963,16 @@ export function createFakeApi(
       track("articlesCreate", [input])
       if (!input.title.trim())
         throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "title", message: "Bezeichnung fehlt" }] })
-      const a: Article = { ...input, id: id(), createdAt: today, updatedAt: today }
+      const { custom, ...fields } = input
+      const a: Article = { ...fields, id: id(), createdAt: today, updatedAt: today }
+      customStore.write("article", a.id, custom, true)
       articles.set(a.id, a)
       return structuredClone(a)
     },
     async articlesUpdate(articleId, input) {
-      const a = { ...articles.get(articleId)!, ...input }
+      const { custom, ...fields } = input
+      customStore.write("article", articleId, custom, true)
+      const a = { ...articles.get(articleId)!, ...fields }
       articles.set(articleId, a)
       return structuredClone(a)
     },
@@ -970,7 +994,9 @@ export function createFakeApi(
         number = settings.projectNumberFormat.replace(/\{(N+)\}/, (_, n: string) => String(settings.nextProjectNumber).padStart(n.length, "0"))
         settings.nextProjectNumber += 1
       }
-      const p = buildProject(id(), { ...input, number }, today)
+      const { custom, ...fields } = input
+      const p = buildProject(id(), { ...fields, number }, today)
+      customStore.write("project", p.id, custom, true)
       projects.set(p.id, p)
       return structuredClone(p)
     },
@@ -978,7 +1004,9 @@ export function createFakeApi(
       track("projectsUpdate", [projectId, input])
       const current = projects.get(projectId)
       if (!current) throw notFound()
-      const p = buildProject(projectId, { ...input, color: input.color || current.color }, current.createdAt)
+      const { custom, ...fields } = input
+      const p = buildProject(projectId, { ...fields, color: input.color || current.color }, current.createdAt)
+      customStore.write("project", projectId, custom, true)
       projects.set(projectId, p)
       return structuredClone(p)
     },
@@ -1115,7 +1143,8 @@ export function createFakeApi(
       const o = offer(offerId)
       if (o.status !== "draft" && o.status !== "open") throw validation("status", "Angenommene oder abgelehnte Angebote können nicht mehr geändert werden")
       if (input.expectedUpdatedAt && input.expectedUpdatedAt !== o.updatedAt) throw validation("updatedAt", "Das Angebot wurde inzwischen geändert – bitte neu laden")
-      const { expectedUpdatedAt: _, ...rest } = input
+      const { expectedUpdatedAt: _, custom, ...rest } = input
+      customStore.write("offer", o.id, custom, false)
       Object.assign(o, {
         ...rest,
         projectName: input.projectId ? (projects.get(input.projectId)?.name ?? null) : null,
@@ -1290,7 +1319,7 @@ export function createFakeApi(
       return refresh(inv)
     },
   }
-  return Object.assign(api, {
+  return Object.assign(api, customStore.api, {
     calls,
     setContact: (c: Contact) => void contactStore.set(c.reference.externalId, c),
     removeContact: (externalId: string) => void contactStore.delete(externalId),

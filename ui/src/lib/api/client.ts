@@ -46,6 +46,20 @@ import type { InvoiceDesign } from "./generated/InvoiceDesign"
 import type { LetterheadSlot } from "./generated/LetterheadSlot"
 import type { Settings } from "./generated/Settings"
 import type { ValidationIssue } from "./generated/ValidationIssue"
+import type { CustomField } from "./generated/CustomField"
+import type { CustomModel } from "./generated/CustomModel"
+import type { CustomValue } from "./generated/CustomValue"
+import type { FieldFilter } from "./generated/FieldFilter"
+import type { FieldInput } from "./generated/FieldInput"
+import type { FieldPatch } from "./generated/FieldPatch"
+import type { FieldType } from "./generated/FieldType"
+import type { FieldUsage } from "./generated/FieldUsage"
+import type { ListView } from "./generated/ListView"
+import type { Revision } from "./generated/Revision"
+import type { TypeChangePreview } from "./generated/TypeChangePreview"
+
+/** Werte eigener Felder, nach Feld-ID. */
+export type CustomValues = { [fieldId: string]: CustomValue }
 
 export interface BillingsApi {
   appVersion(): Promise<string>
@@ -143,6 +157,25 @@ export interface BillingsApi {
   offersBillPositions(id: string, quantities: PositionQuantity[]): Promise<Invoice>
   offersCreateInstallment(id: string, input: InstallmentInput): Promise<Invoice>
   offersCreateFinalInvoice(id: string): Promise<Invoice>
+  customFields(model: CustomModel): Promise<CustomField[]>
+  customFieldCreate(model: CustomModel, input: FieldInput): Promise<CustomField>
+  customFieldUpdate(id: string, patch: FieldPatch): Promise<CustomField>
+  customFieldsReorder(model: CustomModel, ids: string[]): Promise<void>
+  customFieldArchive(id: string): Promise<CustomField>
+  customFieldRestore(id: string): Promise<CustomField>
+  customFieldUsage(id: string): Promise<FieldUsage>
+  /** Endgültig löschen (nur archivierte Felder); legt vorher eine Sicherung an. */
+  customFieldDelete(id: string): Promise<Revision>
+  customFieldTypePreview(id: string, to: FieldType): Promise<TypeChangePreview>
+  customFieldChangeType(id: string, to: FieldType): Promise<CustomField>
+  /** Änderungsverlauf der Felder, neueste zuerst. */
+  customRevisions(): Promise<Revision[]>
+  customRevisionUndo(nr: number): Promise<Revision>
+  customValues(model: CustomModel, recordId: string): Promise<CustomValues>
+  customValuesAll(model: CustomModel): Promise<Record<string, CustomValues>>
+  customFilter(model: CustomModel, filters: FieldFilter[]): Promise<string[]>
+  listViewGet(list: string): Promise<ListView | null>
+  listViewSave(list: string, view: ListView): Promise<void>
 }
 
 export class ApiError extends Error {

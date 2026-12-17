@@ -120,7 +120,7 @@ fn invoices(conn: &Connection, subject: Uuid, kind: CustomerKind) -> Result<Vec<
             at: issued_at,
             customer_id: subject,
             invoice_id: inv.id,
-            kind: inv.kind,
+            invoice_kind: inv.kind,
             number: inv.number.clone(),
             invoice_date: inv.invoice_date,
             gross: inv.totals.gross_total,
@@ -136,7 +136,7 @@ fn invoices(conn: &Connection, subject: Uuid, kind: CustomerKind) -> Result<Vec<
             let original = load_invoice(conn, orig)?;
             out.push(TimelineEntry::InvoiceCancelled(TimelineInvoice {
                 invoice_id: orig,
-                kind: original.kind,
+                invoice_kind: original.kind,
                 number: original.number,
                 invoice_date: original.invoice_date,
                 paid_on: original.paid_on,

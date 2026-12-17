@@ -58,6 +58,18 @@ import type { FieldUsage } from "./generated/FieldUsage"
 import type { ListView } from "./generated/ListView"
 import type { Revision } from "./generated/Revision"
 import type { TypeChangePreview } from "./generated/TypeChangePreview"
+import type { Change } from "./generated/Change"
+import type { CrmColor } from "./generated/CrmColor"
+import type { CrmModel } from "./generated/CrmModel"
+import type { CrmStatus } from "./generated/CrmStatus"
+import type { ListFilter } from "./generated/ListFilter"
+import type { Note } from "./generated/Note"
+import type { NoteFilter } from "./generated/NoteFilter"
+import type { NoteInput } from "./generated/NoteInput"
+import type { SavedView } from "./generated/SavedView"
+import type { SavedViewInput } from "./generated/SavedViewInput"
+import type { Tag } from "./generated/Tag"
+import type { TimelineEntry } from "./generated/TimelineEntry"
 
 /** Werte eigener Felder, nach Feld-ID. */
 export type CustomValues = { [fieldId: string]: CustomValue }
@@ -182,6 +194,44 @@ export interface BillingsApi {
   customFilter(model: CustomModel, filters: FieldFilter[]): Promise<string[]>
   listViewGet(list: string): Promise<ListView | null>
   listViewSave(list: string, view: ListView): Promise<void>
+  /** Status eines Modells (auch archivierte), nach Position. */
+  crmStatuses(model: CrmModel): Promise<CrmStatus[]>
+  crmStatusCreate(model: CrmModel, label: string, color: CrmColor): Promise<CrmStatus>
+  crmStatusUpdate(id: string, label: string, color: CrmColor): Promise<CrmStatus>
+  /** `ids` muss genau die Status des Modells enthalten. */
+  crmStatusesReorder(model: CrmModel, ids: string[]): Promise<void>
+  crmStatusArchive(id: string): Promise<CrmStatus>
+  crmStatusUnarchive(id: string): Promise<CrmStatus>
+  /** Nur ungenutzte Status; sonst Fehler mit Meldung des Core. */
+  crmStatusDelete(id: string): Promise<void>
+  /** Status „Nach erster Rechnung“; `null` = Automatik aus. */
+  crmStatusAfterFirstInvoice(model: CrmModel): Promise<string | null>
+  crmStatusSetAfterFirstInvoice(model: CrmModel, statusId: string | null): Promise<void>
+  /** Alle Tags (auch archivierte), nach Beschriftung. */
+  tagsList(): Promise<Tag[]>
+  tagCreate(label: string, color: CrmColor): Promise<Tag>
+  tagUpdate(id: string, label: string, color: CrmColor): Promise<Tag>
+  tagArchive(id: string): Promise<Tag>
+  tagUnarchive(id: string): Promise<Tag>
+  /** Ersetzt die Tags einer Firma oder eines Kontakts. */
+  customersSetTags(customerId: string, tagIds: string[]): Promise<Customer>
+  /** Änderungsprotokoll, neueste zuerst. */
+  customersChanges(customerId: string): Promise<Change[]>
+  notesList(filter: NoteFilter): Promise<Note[]>
+  notesGet(id: string): Promise<Note>
+  notesCreate(input: NoteInput): Promise<Note>
+  notesUpdate(id: string, input: NoteInput): Promise<Note>
+  notesDelete(id: string): Promise<void>
+  /** Zeitleiste, neueste zuerst; `before` exklusiv (ISO-Zeitstempel), `limit` Vorgabe 50. */
+  timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, before?: string): Promise<TimelineEntry[]>
+  /** Gespeicherte Ansichten einer Liste (ohne Standardansicht). */
+  savedViews(list: string): Promise<SavedView[]>
+  /** `id = null` legt an, sonst ersetzen. */
+  savedViewSave(id: string | null, input: SavedViewInput): Promise<SavedView>
+  savedViewRename(id: string, name: string): Promise<SavedView>
+  savedViewDelete(id: string): Promise<void>
+  /** IDs der Datensätze, die alle Filter (Felder, Status, Tags) erfüllen. */
+  customListFilter(model: CustomModel, filters: ListFilter[]): Promise<string[]>
 }
 
 export class ApiError extends Error {

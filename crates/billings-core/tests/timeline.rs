@@ -300,6 +300,10 @@ fn person_timeline_shows_documents_as_recipient_or_attention() {
         .find(|e| e.kind() == "invoiceIssued")
         .unwrap();
     assert_eq!(entry.customer_id(), erika);
+    // Die Art des Eintrags darf nicht von der Art der Rechnung überschrieben werden.
+    let json = serde_json::to_value(&entry).unwrap();
+    assert_eq!(json["kind"], "invoiceIssued");
+    assert_eq!(json["invoiceKind"], "invoice");
 }
 
 #[test]

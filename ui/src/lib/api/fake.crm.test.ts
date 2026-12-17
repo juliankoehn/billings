@@ -1,0 +1,293 @@
+import { describe, expect, it } from "vitest"
+import { createFakeApi } from "./fake"
+import type { CustomerInput } from "./generated/CustomerInput"
+import type { ProjectInput } from "./generated/ProjectInput"
+
+const company = (name: string, over: Partial<CustomerInput> = {}): CustomerInput => ({
+  customerNumber: "", companyName: name, contactName: "", street: "Hauptstraße 1", postalCode: "10115", city: "Berlin",
+  country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null,
+  paymentMethodIds: null, eInvoiceFormat: "zugferd", kind: "company", companyId: null, firstName: "", lastName: "",
+  position: "", phone: "", mobile: "", ...over,
+})
+const person = (first: string, last: string, companyId: string | null, over: Partial<CustomerInput> = {}) =>
+  company("", { kind: "person", firstName: first, lastName: last, companyId, ...over })
+
+const project = (customerId: string, over: Partial<ProjectInput> = {}): ProjectInput => ({
+  customerId, name: "Relaunch", number: "", status: "active", notes: "", budgetAmount: null, budgetHours: null,
+  billingIncrementMinutes: 15, billable: true, startDate: null, endDate: null, color: "", includeTimeReport: false,
+  rates: [], ...over,
+})
+
+async function issued(api: ReturnType<typeof createFakeApi>, customerId: string) {
+  const draft = await api.invoicesCreateDraft(customerId)
+  await api.invoicesUpdateDraft(draft.id, {
+    ...draft, customerId, lines: [{ articleId: null, title: "Beratung", description: "", quantity: "1", unitCode: "HUR", unitPrice: "100.00", taxRate: "19", timeEntryIds: [], offerLineId: null }],
+  } as never)
+  return api.invoicesIssue(draft.id)
+}
+
+describe("fake crm statuses", () => {
+  it("has default statuses per model and gives new records the first one", async () => {
+    const api = createFakeApi()
+    const statuses = await api.crmStatuses("company")
+    expect(statuses.map((s) => [s.label, s.color, s.position, s.archived])).toEqual([
+      ["Lead", "gray", 1, false], ["Interessent", "blue", 2, false], ["Kunde", "green", 3, false], ["Inaktiv", "red", 4, false],
+    ])
+    const people = await api.crmStatuses("person")
+    expect(people.map((s) => s.label)).toEqual(["Lead", "Interessent", "Kunde", "Inaktiv"])
+    expect(people[0].id).not.toBe(statuses[0].id)
+    const acme = await api.customersCreate(company("ACME"))
+    expect(acme.statusId).toBe(statuses[0].id)
+    const kunde = statuses[2]
+    expect(await api.crmStatusAfterFirstInvoice("company")).toBe(kunde.id)
+    expect((await api.settingsGet()).statusAfterFirstInvoiceCompany).toBe(kunde.id)
+  })
+
+  it("rejects statuses of another model or archived ones, keeps an archived current one", async () => {
+    const api = createFakeApi()
+    const [lead, interested] = await api.crmStatuses("company")
+    const personLead = (await api.crmStatuses("person"))[0]
+    await expect(api.customersCreate(company("ACME", { statusId: personLead.id }))).rejects.toMatchObject({
+      issues: [{ field: "statusId", message: "Status ist nicht wählbar" }],
+    })
+    const acme = await api.customersCreate(company("ACME", { statusId: interested.id }))
+    expect(acme.statusId).toBe(interested.id)
+    await api.crmStatusArchive(interested.id)
+    const again = await api.customersUpdate(acme.id, company("ACME AG", { customerNumber: acme.customerNumber, statusId: interested.id }))
+    expect(again.statusId).toBe(interested.id)
+    await expect(api.customersCreate(company("Other", { statusId: interested.id }))).rejects.toMatchObject({ code: "validation" })
+    expect((await api.customersCreate(company("Third"))).statusId).toBe(lead.id)
+  })
+
+  it("renames, reorders, archives and refuses deleting a used status", async () => {
+    const api = createFakeApi()
+    const [lead, interested, kunde, inactive] = await api.crmStatuses("company")
+    await expect(api.crmStatusUpdate(lead.id, "kunde", "teal")).rejects.toMatchObject({ issues: [{ field: "label", message: "Status gibt es bereits" }] })
+    expect(await api.crmStatusUpdate(lead.id, "Neu", "teal")).toMatchObject({ label: "Neu", color: "teal" })
+    await expect(api.crmStatusesReorder("company", [lead.id])).rejects.toMatchObject({ code: "validation" })
+    await api.crmStatusesReorder("company", [interested.id, lead.id, kunde.id, inactive.id])
+    expect((await api.crmStatuses("company")).map((s) => [s.label, s.position])).toEqual([["Interessent", 1], ["Neu", 2], ["Kunde", 3], ["Inaktiv", 4]])
+    await api.customersCreate(company("ACME"))
+    await expect(api.crmStatusDelete(interested.id)).rejects.toMatchObject({
+      message: "Status „Interessent“ wird noch von 1 Datensätzen verwendet – erst umstellen oder archivieren",
+    })
+    await api.crmStatusDelete(kunde.id)
+    expect(await api.crmStatusAfterFirstInvoice("company")).toBeNull()
+    const extra = await api.crmStatusCreate("company", "Partner", "purple")
+    expect(extra.position).toBe(5)
+    expect((await api.crmStatusArchive(extra.id)).archived).toBe(true)
+    expect((await api.crmStatusUnarchive(extra.id)).archived).toBe(false)
+  })
+
+  it("keeps at least one selectable status", async () => {
+    const api = createFakeApi()
+    const all = await api.crmStatuses("person")
+    for (const s of all.slice(1)) await api.crmStatusArchive(s.id)
+    await expect(api.crmStatusArchive(all[0].id)).rejects.toMatchObject({ message: "Mindestens ein Status muss wählbar bleiben" })
+  })
+
+  it("moves the recipient to the status after the first invoice, but never backwards", async () => {
+    const api = createFakeApi()
+    const [, , kunde, inactive] = await api.crmStatuses("company")
+    const acme = await api.customersCreate(company("ACME"))
+    const sleepy = await api.customersCreate(company("Sleepy", { statusId: inactive.id }))
+    await issued(api, acme.id)
+    await issued(api, sleepy.id)
+    expect((await api.customersGet(acme.id)).statusId).toBe(kunde.id)
+    expect((await api.customersGet(sleepy.id)).statusId).toBe(inactive.id)
+    expect((await api.customersChanges(acme.id))[0]).toMatchObject({ field: "status", oldValue: "Lead", newValue: "Kunde", source: "system" })
+    await api.crmStatusSetAfterFirstInvoice("company", null)
+    const other = await api.customersCreate(company("Other"))
+    await issued(api, other.id)
+    expect((await api.customersGet(other.id)).statusId).not.toBe(kunde.id)
+    await expect(api.crmStatusSetAfterFirstInvoice("company", (await api.crmStatuses("person"))[0].id)).rejects.toMatchObject({ code: "validation" })
+  })
+})
+
+describe("fake crm tags and change log", () => {
+  it("manages tags and logs created, field, status and tag changes", async () => {
+    const api = createFakeApi()
+    const vip = await api.tagCreate("VIP", "purple")
+    const b2b = await api.tagCreate(" B2B ", "blue")
+    await expect(api.tagCreate("vip", "red")).rejects.toMatchObject({ issues: [{ field: "label", message: "Tag gibt es bereits" }] })
+    expect((await api.tagsList()).map((t) => t.label)).toEqual(["B2B", "VIP"])
+    const [, interested] = await api.crmStatuses("company")
+    const acme = await api.customersCreate(company("ACME"))
+    await api.customersUpdate(acme.id, company("ACME GmbH", { customerNumber: acme.customerNumber, city: "Köln", statusId: interested.id }))
+    const tagged = await api.customersSetTags(acme.id, [vip.id, b2b.id])
+    expect(tagged.tagIds).toEqual([b2b.id, vip.id])
+    await api.tagArchive(vip.id)
+    await expect(api.customersSetTags((await api.customersCreate(company("X"))).id, [vip.id])).rejects.toMatchObject({
+      issues: [{ field: "tagIds", message: "Tag „VIP“ ist archiviert" }],
+    })
+    expect((await api.customersSetTags(acme.id, [vip.id])).tagIds).toEqual([vip.id])
+    const log = (await api.customersChanges(acme.id)).map((c) => [c.field, c.oldValue, c.newValue, c.source])
+    expect(log).toEqual([
+      ["tags", "B2B, VIP", "VIP", "manual"],
+      ["tags", "", "B2B, VIP", "manual"],
+      ["status", "Lead", "Interessent", "manual"],
+      ["city", "Berlin", "Köln", "manual"],
+      ["companyName", "ACME", "ACME GmbH", "manual"],
+      ["created", "", "ACME", "manual"],
+    ])
+    expect((await api.tagUpdate(b2b.id, "Geschäftskunde", "green")).label).toBe("Geschäftskunde")
+  })
+
+  it("filters customers by status and tags", async () => {
+    const api = createFakeApi()
+    const [lead, interested] = await api.crmStatuses("company")
+    const vip = await api.tagCreate("VIP", "purple")
+    const a = await api.customersCreate(company("A"))
+    const b = await api.customersCreate(company("B", { statusId: interested.id }))
+    await api.customersSetTags(b.id, [vip.id])
+    const names = async (f: { statusIds?: string[]; tagIds?: string[] }) =>
+      (await api.customersListFiltered({ billableOnly: false, ...f })).map((c) => c.companyName)
+    expect(await names({ statusIds: [lead.id] })).toEqual(["A"])
+    expect(await names({ tagIds: [vip.id] })).toEqual(["B"])
+    expect(await names({ statusIds: [], tagIds: [] })).toEqual(["A", "B"])
+    expect(await api.customListFilter("company", [{ kind: "status", value: [interested.id] }])).toEqual([b.id])
+    expect(await api.customListFilter("company", [{ kind: "tags", value: [vip.id] }, { kind: "status", value: [lead.id] }])).toEqual([])
+    await expect(api.customListFilter("article", [{ kind: "tags", value: [vip.id] }])).rejects.toMatchObject({ code: "validation" })
+    expect(a.id).toBeTruthy()
+  })
+})
+
+describe("fake notes and timeline", () => {
+  it("creates, updates, lists and soft-deletes notes with links", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    await expect(api.notesCreate({ title: " ", body: "", links: [] })).rejects.toMatchObject({ issues: [{ field: "title", message: "Titel oder Text fehlt" }] })
+    await expect(api.notesCreate({ title: "X", body: "", links: [{ entity: "project", entityId: acme.id }] })).rejects.toMatchObject({
+      issues: [{ field: "links", message: "Projekt nicht gefunden" }],
+    })
+    const n = await api.notesCreate({ title: "Anruf", body: "<script>x</script>", notedAt: "2026-11-30T10:00:00Z", links: [{ entity: "customer", entityId: acme.id }, { entity: "customer", entityId: acme.id }] })
+    expect(n.links).toEqual([{ entity: "customer", entityId: acme.id }])
+    expect(n.body).toBe("<script>x</script>")
+    const loose = await api.notesCreate({ title: "Lose", body: "", links: [] })
+    expect((await api.notesList({})).map((x) => x.id)).toEqual([loose.id, n.id])
+    expect((await api.notesList({ entity: { entity: "customer", entityId: acme.id } })).map((x) => x.id)).toEqual([n.id])
+    expect((await api.notesList({ query: "ANRUF" })).map((x) => x.id)).toEqual([n.id])
+    const changed = await api.notesUpdate(n.id, { title: "Anruf Chef", body: "ok", links: [] })
+    expect(changed).toMatchObject({ title: "Anruf Chef", notedAt: "2026-11-30T10:00:00Z", links: [] })
+    await api.notesDelete(n.id)
+    expect((await api.notesList({})).map((x) => x.id)).toEqual([loose.id])
+    await expect(api.notesGet(n.id)).rejects.toMatchObject({ code: "notFound" })
+  })
+
+  it("composes notes, invoices, offers and changes, newest first", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    const anna = await api.customersCreate(person("Anna", "Muster", acme.id))
+    const note = await api.notesCreate({ title: "Erstgespräch", body: "", links: [{ entity: "customer", entityId: anna.id }] })
+    const gone = await api.notesCreate({ title: "Weg", body: "", links: [{ entity: "customer", entityId: acme.id }] })
+    await api.notesDelete(gone.id)
+    const inv = await issued(api, acme.id)
+    await api.invoicesMarkPaid(inv.id, "2026-12-01")
+    const second = await issued(api, acme.id)
+    const storno = await api.invoicesCancel(second.id)
+    const offer = await api.offersCreateDraft(acme.id)
+    await api.offersUpdateDraft(offer.id, {
+      ...offer, lines: [{ kind: "item", articleId: null, title: "Paket", description: "", quantity: "1", unitCode: "C62", unitPrice: "500.00", taxRate: "19", optional: false }],
+    } as never)
+    await api.offersFinalize(offer.id)
+    await api.offersAccept(offer.id, [])
+
+    const own = await api.timelineForCustomer(acme.id, false)
+    const kinds = own.map((e) => e.kind)
+    expect(kinds).not.toContain("note")
+    expect(kinds).toEqual(expect.arrayContaining(["invoiceIssued", "invoicePaid", "invoiceCancelled", "offerCreated", "offerAccepted", "change"]))
+    expect(kinds.filter((k) => k === "invoiceIssued")).toHaveLength(2)
+    const cancelled = own.find((e) => e.kind === "invoiceCancelled")!
+    expect(cancelled).toMatchObject({ invoiceId: second.id, cancellationId: storno.id, cancellationNumber: storno.number })
+    const ats = own.map((e) => e.at)
+    expect([...ats].sort().reverse()).toEqual(ats)
+
+    const all = await api.timelineForCustomer(acme.id, true)
+    const n = all.find((e) => e.kind === "note")!
+    expect(n).toMatchObject({ noteId: note.id, customerId: anna.id, title: "Erstgespräch" })
+    expect(all.some((e) => e.kind === "change" && e.customerId === anna.id)).toBe(true)
+
+    const page = await api.timelineForCustomer(acme.id, true, 2)
+    expect(page).toEqual(all.slice(0, 2))
+    const next = await api.timelineForCustomer(acme.id, true, 50, page[1].at)
+    expect(next.every((e) => e.at < page[1].at)).toBe(true)
+  })
+
+  it("shows documents to a contact person who is the attention", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    const anna = await api.customersCreate(person("Anna", "Muster", acme.id))
+    const draft = await api.invoicesCreateDraft(acme.id)
+    await api.invoicesUpdateDraft(draft.id, {
+      ...draft, attentionId: anna.id,
+      lines: [{ articleId: null, title: "Beratung", description: "", quantity: "1", unitCode: "HUR", unitPrice: "100.00", taxRate: "19", timeEntryIds: [], offerLineId: null }],
+    } as never)
+    await api.invoicesIssue(draft.id)
+    const entries = await api.timelineForCustomer(anna.id, false)
+    expect(entries.find((e) => e.kind === "invoiceIssued")).toMatchObject({ invoiceId: draft.id, customerId: anna.id })
+  })
+})
+
+describe("fake saved views and project contacts", () => {
+  it("saves, renames and deletes views with unique names per list", async () => {
+    const api = createFakeApi()
+    const [lead] = await api.crmStatuses("company")
+    const personLead = (await api.crmStatuses("person"))[0]
+    const v = await api.savedViewSave(null, { list: "customers", name: "Leads", columns: [], sort: null, filters: [{ kind: "status", value: [lead.id] }] })
+    expect(v.position).toBe(1)
+    await expect(api.savedViewSave(null, { list: "customers", name: "leads", columns: [], sort: null, filters: [] })).rejects.toMatchObject({
+      issues: [{ field: "name", message: "Ansicht gibt es bereits" }],
+    })
+    await expect(api.savedViewSave(null, { list: "customers", name: "P", columns: [], sort: null, filters: [{ kind: "status", value: [personLead.id] }] })).rejects.toMatchObject({ code: "validation" })
+    const w = await api.savedViewSave(null, { list: "contacts", name: "Leads", columns: [], sort: null, filters: [] })
+    expect(w.position).toBe(1)
+    expect((await api.savedViewRename(v.id, "Neue")).name).toBe("Neue")
+    expect((await api.savedViewSave(v.id, { list: "customers", name: "Neue", columns: ["city"], sort: null, filters: [] })).columns).toEqual(["city"])
+    await expect(api.savedViewSave(v.id, { list: "contacts", name: "X", columns: [], sort: null, filters: [] })).rejects.toMatchObject({ code: "validation" })
+    await api.savedViewDelete(v.id)
+    expect(await api.savedViews("customers")).toEqual([])
+    expect((await api.savedViews("contacts")).map((x) => x.name)).toEqual(["Leads"])
+  })
+
+  it("validates project contacts and drops people who leave the company", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    const other = await api.customersCreate(company("Other"))
+    const anna = await api.customersCreate(person("Anna", "Muster", acme.id))
+    const bob = await api.customersCreate(person("Bob", "Bau", other.id))
+    const solo = await api.customersCreate(person("Solo", "Selbst", null))
+    await expect(api.projectsCreate(project(acme.id, { contacts: [{ personId: bob.id, role: "" }] }))).rejects.toMatchObject({
+      issues: [{ field: "contacts", message: "Ansprechperson gehört nicht zur Firma des Projekts" }],
+    })
+    await expect(api.projectsCreate(project(solo.id, { contacts: [{ personId: anna.id, role: "" }] }))).rejects.toMatchObject({
+      issues: [{ field: "contacts", message: "Ansprechpersonen gibt es nur bei Firmen als Empfänger" }],
+    })
+    await expect(api.projectsCreate(project(acme.id, { contacts: [{ personId: anna.id, role: "" }, { personId: anna.id, role: "" }] }))).rejects.toMatchObject({
+      issues: [{ field: "contacts", message: "Ansprechperson ist doppelt" }],
+    })
+    const p = await api.projectsCreate(project(acme.id, { contacts: [{ personId: anna.id, role: " Technik " }] }))
+    expect(p.contacts).toEqual([{ personId: anna.id, role: "Technik", position: 0 }])
+    await api.customersUpdate(anna.id, person("Anna", "Muster", other.id))
+    expect((await api.projectsGet(p.id)).contacts).toEqual([])
+  })
+})
+
+describe("fake split data models", () => {
+  it("keeps company and person fields apart and shows both under customer", async () => {
+    const api = createFakeApi()
+    const field = { key: null, fieldType: "text" as const, required: false, options: [], linkModel: null, showOnDocuments: false }
+    const branch = await api.customFieldCreate("company", { ...field, label: "Branche" })
+    const ext = await api.customFieldCreate("person", { ...field, label: "Branche" })
+    expect(branch).toMatchObject({ model: "company", appliesTo: "company", key: "branche" })
+    expect(ext).toMatchObject({ model: "person", appliesTo: "person", key: "branche" })
+    expect((await api.customFields("company")).map((f) => f.id)).toEqual([branch.id])
+    expect((await api.customFields("person")).map((f) => f.id)).toEqual([ext.id])
+    expect((await api.customFields("customer")).map((f) => f.id).sort()).toEqual([branch.id, ext.id].sort())
+    const acme = await api.customersCreate(company("ACME", { custom: { [branch.id]: { type: "text", value: "Bau" } } }))
+    expect(await api.customValues("company", acme.id)).toEqual({ [branch.id]: { type: "text", value: "Bau" } })
+    expect(await api.customValues("customer", acme.id)).toEqual({ [branch.id]: { type: "text", value: "Bau" } })
+    expect((await api.customersChanges(acme.id)).map((c) => c.field)).toEqual(["created"])
+    await api.customersUpdate(acme.id, company("ACME", { customerNumber: acme.customerNumber, custom: { [branch.id]: { type: "text", value: "Handel" } } }))
+    expect((await api.customersChanges(acme.id))[0]).toMatchObject({ field: `custom:${branch.id}`, oldValue: "Bau", newValue: "Handel" })
+  })
+})

@@ -17,7 +17,9 @@ export const APPLIES_TO: { value: AppliesTo; label: string }[] = [
   { value: "person", label: "Kontakte" },
 ]
 
-export const modelLabel = (m: CustomModel) => MODELS.find((x) => x.value === m)?.label ?? m
+const OTHER_LABELS: Partial<Record<CustomModel, string>> = { company: "Firma", person: "Kontakt", note: "Notiz" }
+
+export const modelLabel = (m: CustomModel) => MODELS.find((x) => x.value === m)?.label ?? OTHER_LABELS[m] ?? m
 
 export const TYPE_LABEL: Record<FieldType, string> = {
   text: "Text",

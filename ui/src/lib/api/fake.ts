@@ -1,4 +1,5 @@
 import { ApiError, type BillingsApi } from "./client"
+import { createCrmStore } from "./fake.crm"
 import { createCustomStore } from "./fake.custom"
 import type { AddressBookInfo } from "./generated/AddressBookInfo"
 import type { ContactAccount } from "./generated/ContactAccount"
@@ -271,13 +272,13 @@ export function createFakeApi(
     recordIds: (model) => {
       const ids = {
         customer: () => [...customers.keys()].filter((k) => !deleted.has(k)),
-        company: () => [...customers.keys()].filter((k) => !deleted.has(k)),
-        person: () => [...customers.keys()].filter((k) => !deleted.has(k)),
+        company: () => [...customers.values()].filter((c) => !deleted.has(c.id) && c.kind === "company").map((c) => c.id),
+        person: () => [...customers.values()].filter((c) => !deleted.has(c.id) && c.kind === "person").map((c) => c.id),
         article: () => [...articles.keys()],
         project: () => [...projects.keys()],
         offer: () => [...offers.keys()],
         invoice: () => [...invoices.keys()],
-        note: () => [],
+        note: () => crm.noteIds(),
       }
       return ids[model]()
     },
@@ -287,6 +288,8 @@ export function createFakeApi(
         settings[k] = settings[k].replaceAll(`{${prefix}.${from}}`, `{${prefix}.${to}}`)
     },
   })
+
+  const crm = createCrmStore({ id, today, customers, deleted, invoices, offers, projects, custom: customStore, settings: () => settings })
 
   const validateCustomer = (input: CustomerInput, own: string | null = null) => {
     const issues = []
@@ -320,17 +323,18 @@ export function createFakeApi(
     }
   }
 
-  const createCustomer = (raw: CustomerInput): Customer => {
+  const createCustomer = (raw: CustomerInput, source: "manual" | "addressbook" = "manual"): Customer => {
     const input = normalizeCustomer(raw)
     validateCustomer(input)
     const { custom, ...fields } = input
     if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
     const c: Customer = {
-      ...fields, companyId: fields.companyId ?? null, statusId: fields.statusId ?? null, tagIds: [],
+      ...fields, companyId: fields.companyId ?? null, statusId: crm.settleStatus(fields.kind, fields.statusId, null), tagIds: [],
       id: id(), createdAt: today, updatedAt: today,
     }
-    customStore.write("customer", c.id, custom, true)
+    customStore.write(c.kind, c.id, custom, true)
     customers.set(c.id, c)
+    crm.recordChanges(null, c, source)
     return c
   }
 
@@ -349,6 +353,8 @@ export function createFakeApi(
       .filter((c) => !deleted.has(c.id))
       .filter((c) => (!filter.kind || c.kind === filter.kind) && (!filter.companyId || c.companyId === filter.companyId))
       .filter((c) => !filter.billableOnly || isBillable(c))
+      .filter((c) => !filter.statusIds?.length || filter.statusIds.includes(c.statusId ?? ""))
+      .filter((c) => !filter.tagIds?.length || c.tagIds.some((t) => filter.tagIds!.includes(t)))
       .filter((c) => !q || [c.companyName, c.contactName, c.firstName, c.lastName, c.customerNumber, c.city].some((f) => f.toLowerCase().includes(q)))
       .sort((a, b) => displayName(a).toLowerCase().localeCompare(displayName(b).toLowerCase()))
       .map((c) => structuredClone(c))
@@ -507,6 +513,7 @@ export function createFakeApi(
     if (!input.name.trim())
       throw new ApiError({ code: "validation", message: "ungültig", issues: [{ field: "name", message: "Name fehlt" }] })
     const { contacts, ...rest } = input
+    if (contacts) crm.checkProjectContacts(input.customerId, contacts)
     // Wie billings-core: ohne Angabe unverändert, bei neuem Empfänger leer.
     const kept = current && current.customerId === input.customerId ? current.contacts : []
     return {
@@ -608,7 +615,7 @@ export function createFakeApi(
     return inv
   }
 
-  const api: Omit<BillingsApi, keyof typeof customStore.api> = {
+  const api: Omit<BillingsApi, keyof typeof customStore.api | keyof typeof crm.api> = {
     async appVersion() {
       return seed.version ?? "0.0.0"
     },
@@ -630,7 +637,7 @@ export function createFakeApi(
         : { ...base, state: "invalid", message: "Prüfsumme stimmt nicht – vermutlich ein Tippfehler" }
     },
     async settingsGet() {
-      return structuredClone(settings)
+      return structuredClone({ ...settings, statusAfterFirstInvoiceCompany: crm.after.company, statusAfterFirstInvoicePerson: crm.after.person })
     },
     async settingsSave(s) {
       track("settingsSave", [s])
@@ -728,9 +735,14 @@ export function createFakeApi(
       }
       const { custom, ...fields } = input
       if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
-      customStore.write("customer", customerId, custom, true)
-      const c = { ...current, ...fields, statusId: fields.statusId ?? current.statusId, updatedAt: today }
+      const statusId = crm.settleStatus(fields.kind, fields.statusId, current.kind === fields.kind ? current.statusId : null)
+      const valuesBefore = customStore.snapshot("customer", customerId)
+      customStore.write(fields.kind, customerId, custom, true)
+      const c = { ...current, ...fields, statusId, updatedAt: today }
       customers.set(customerId, c)
+      crm.recordChanges(current, c, "manual")
+      crm.recordCustomChanges(customerId, valuesBefore, customStore.snapshot("customer", customerId), "manual")
+      if (current.kind === "person" && current.companyId && current.companyId !== c.companyId) crm.dropProjectContact(customerId, current.companyId)
       return structuredClone(c)
     },
     async customersDelete(customerId) {
@@ -740,8 +752,13 @@ export function createFakeApi(
         throw validation("id", "Hat laufende Projekte – erst abschließen")
       for (const p of contactsOf(customerId)) {
         const number = p.customerNumber || nextCustomerNumber()
-        customers.set(p.id, { ...p, companyId: null, customerNumber: number, updatedAt: today })
+        const before = customers.get(p.id)!
+        const released = { ...before, companyId: null, customerNumber: number, updatedAt: today }
+        crm.recordChanges(before, released, "system")
+        customers.set(p.id, released)
+        crm.dropProjectContact(p.id, customerId)
       }
+      if (customers.get(customerId)!.kind === "person") crm.dropProjectContact(customerId)
       deleted.add(customerId)
       for (const inv of invoices.values()) if (inv.attentionId === customerId && inv.status === "draft") inv.attentionId = null
       for (const o of offers.values()) if (o.attentionId === customerId && (o.status === "draft" || o.status === "open")) o.attentionId = null
@@ -812,7 +829,7 @@ export function createFakeApi(
         }
         input = { ...(companyId ? blank : billing), kind: "person", companyId }
       }
-      const customer = createCustomer(applyFields(input, fields))
+      const customer = createCustomer(applyFields(input, fields), "addressbook")
       links.set(customer.id, { externalId, choice, base: fields })
       return structuredClone(customer)
     },
@@ -821,6 +838,7 @@ export function createFakeApi(
       if (!c) throw validation("externalId", "Kontakt nicht gefunden")
       const fields = contactFields(c, choice)
       const updated = applyFields(customers.get(customerId)!, fields)
+      crm.recordChanges(customers.get(customerId)!, updated, "addressbook")
       customers.set(customerId, updated)
       links.set(customerId, { externalId, choice, base: fields })
       return structuredClone(updated)
@@ -867,6 +885,7 @@ export function createFakeApi(
       const updated = { ...customers.get(customerId)! }
       for (const d of decisions) if (d.take) updated[d.field] = now[d.field]
       if (updated.kind === "person") updated.contactName = fullName(updated.firstName, updated.lastName)
+      crm.recordChanges(customers.get(customerId)!, updated, "addressbook")
       customers.set(customerId, updated)
       l.base = now
       return structuredClone(updated)
@@ -1103,6 +1122,8 @@ export function createFakeApi(
       }
       stored.lines = inv.lines
       stored.customerName = inv.customerName
+      crm.stamp(`issued:${stored.id}`)
+      crm.applyFirstInvoice(stored.customerId)
       return structuredClone(stored)
     },
     async invoicesMarkPaid(invoiceId, paidOn) {
@@ -1150,6 +1171,7 @@ export function createFakeApi(
       storno.pdfFile = `invoices/2026/${storno.number}.pdf`
       sequence = { ...sequence, nextNumber: sequence.nextNumber + 1 }
       invoices.set(storno.id, storno)
+      crm.stamp(`issued:${storno.id}`)
       inv.status = "cancelled"
       inv.cancelledById = storno.id
       return structuredClone(storno)
@@ -1220,6 +1242,7 @@ export function createFakeApi(
     },
     async projectsDelete(projectId) {
       projects.delete(projectId)
+      crm.dropProjectLinks(projectId)
     },
     async projectsStats(projectId) {
       const p = projects.get(projectId)
@@ -1344,6 +1367,7 @@ export function createFakeApi(
         invoiceIds: [], invoices: [], billing: [], billingMode: null, remainingNet: null, confirmations: [], createdAt: today, updatedAt: `${today}T00:00:00.${++idCounter}Z`,
       }
       offers.set(o.id, o)
+      crm.stamp(`offerCreated:${o.id}`)
       return offerView(o)
     },
     async offersUpdateDraft(offerId, input) {
@@ -1385,10 +1409,12 @@ export function createFakeApi(
       o.lines = o.lines.map((l) => ({ ...l, accepted: !l.optional || acceptedOptional.includes(l.id) }))
       o.status = "accepted"
       o.acceptedAt = today
+      crm.stamp(`offerAccepted:${o.id}`)
       return offerView(o)
     },
     async offersReject(offerId) {
       offer(offerId).status = "rejected"
+      crm.stamp(`offerRejected:${offerId}`)
       return offerView(offer(offerId))
     },
     async offersReopen(offerId) {
@@ -1534,7 +1560,7 @@ export function createFakeApi(
       return refresh(inv)
     },
   }
-  return Object.assign(api, customStore.api, {
+  return Object.assign(api, customStore.api, crm.api, {
     calls,
     setContact: (c: Contact) => void contactStore.set(c.reference.externalId, c),
     removeContact: (externalId: string) => void contactStore.delete(externalId),

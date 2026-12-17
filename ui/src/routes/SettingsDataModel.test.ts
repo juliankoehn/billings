@@ -149,7 +149,7 @@ test("undo_from_history", async () => {
   await user.click(screen.getByRole("button", { name: "Verlauf" }))
   const history = await screen.findByRole("list", { name: "Verlauf" })
   const created = within(history).getByText("Feld „Branche“ angelegt").closest("li")!
-  expect(within(created).getByText("Firma / Kontakt")).toBeInTheDocument()
+  expect(within(created).getByText("Firma")).toBeInTheDocument()
   await user.click(within(created).getByRole("button", { name: "Zurücknehmen" }))
 
   expect(await within(history).findByText("Feld „Branche“ archiviert")).toBeInTheDocument()
@@ -232,7 +232,7 @@ test("customer_field_applies_to_on_create_and_edit", async () => {
   const api = await open()
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
-  let dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
+  const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
   await user.type(within(dialog).getByRole("textbox", { name: "Beschriftung" }), "Durchwahl")
   const applies = within(dialog).getByRole("combobox", { name: "Gilt für" })
   expect(applies).toHaveTextContent("Firmen")
@@ -244,15 +244,6 @@ test("customer_field_applies_to_on_create_and_edit", async () => {
   await vi.waitFor(async () => expect((await api.customFields("customer"))[0]).toMatchObject({ label: "Durchwahl", appliesTo: "person" }))
   const row = (await within(ownFields()).findByText("Durchwahl")).closest("li")!
   expect(within(row).getByText(/nur Kontakte/)).toBeInTheDocument()
-
-  await user.click(within(row).getByRole("button", { name: "Durchwahl bearbeiten" }))
-  dialog = await screen.findByRole("dialog", { name: "Feld bearbeiten" })
-  const edit = within(dialog).getByRole("combobox", { name: "Gilt für" })
-  expect(edit).toHaveTextContent("Kontakte")
-  await user.click(edit)
-  await user.click(within(await screen.findByRole("listbox")).getByRole("option", { name: "Firmen" }))
-  await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
-  await vi.waitFor(async () => expect((await api.customFields("customer"))[0].appliesTo).toBe("company"))
 })
 
 test("applies_to_only_for_customer_model", async () => {

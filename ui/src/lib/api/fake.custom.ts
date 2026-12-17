@@ -17,7 +17,10 @@ import type { TypeChangePreview } from "./generated/TypeChangePreview"
 
 const MAX_FIELDS_PER_MODEL = 100
 const NIL = "00000000-0000-0000-0000-000000000000"
-const LISTS = ["customers", "contacts", "articles", "projects", "offers", "invoices"]
+const LISTS = ["customers", "contacts", "articles", "projects", "offers", "invoices", "notes"]
+/** Firma und Kontakt liegen beide in `customers`; `customer` ist die gemeinsame Sicht. */
+const PEOPLE: CustomModel[] = ["customer", "company", "person"]
+const storage = (model: CustomModel): CustomModel => (PEOPLE.includes(model) ? "customer" : model)
 const TYPE_LABEL: Record<FieldType, string> = {
   text: "Text", longText: "Langer Text", number: "Zahl", amount: "Betrag", date: "Datum", boolean: "Ja/Nein",
   select: "Auswahl", multiSelect: "Mehrfachauswahl", email: "E-Mail", phone: "Telefon", url: "Link",
@@ -79,8 +82,8 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
   const views = new Map<string, ListView>()
 
   const valuesOf = (model: CustomModel) => {
-    let m = values.get(model)
-    if (!m) values.set(model, (m = new Map()))
+    let m = values.get(storage(model))
+    if (!m) values.set(storage(model), (m = new Map()))
     return m
   }
   const field = (fieldId: string): CustomField => {
@@ -88,8 +91,11 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
     if (!f) throw new ApiError({ code: "notFound", message: "nicht gefunden", issues: [] })
     return f
   }
+  const rank = (m: CustomModel) => (m === "person" ? 1 : 0)
   const ofModel = (model: CustomModel) =>
-    [...fields.values()].filter((f) => f.model === model).sort((a, b) => a.position - b.position)
+    [...fields.values()]
+      .filter((f) => (model === "customer" ? f.model === "company" || f.model === "person" : f.model === model))
+      .sort((a, b) => rank(a.model) - rank(b.model) || a.position - b.position)
   const record = (kind: Revision["kind"], f: { model: CustomModel; id: string }, before: unknown, after: unknown, backup: string | null = null) => {
     const nr = (revisions[revisions.length - 1]?.nr ?? 0) + 1
     const undoable = kind !== "fieldDeleted" && kind !== "fieldTypeChanged"
@@ -249,6 +255,8 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
       const label = input.label.trim()
       if (!label) throw invalid("label", "Beschriftung fehlt")
       if (input.fieldType === "unsupported") throw invalid("fieldType", "Feldtyp wird nicht unterstützt")
+      // Wie der Core: `customer` + Art wird zum Modell Firma bzw. Kontakt.
+      if (model === "customer") model = input.appliesTo === "person" ? "person" : "company"
       const key = input.key?.trim() || deriveKey(label)
       if (!validKey(key))
         throw invalid("key", "Schlüssel: Kleinbuchstaben, Ziffern und _, beginnt mit einem Buchstaben, höchstens 40 Zeichen")
@@ -266,8 +274,7 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
         required: input.required, options, linkModel: input.fieldType === "link" ? input.linkModel : null,
         showOnDocuments: input.showOnDocuments, position: existing.length, status: "active",
         createdAt: now(), updatedAt: now(),
-        appliesTo:
-          model === "customer" ? (input.appliesTo ?? "company") : model === "company" || model === "person" ? model : null,
+        appliesTo: model === "company" || model === "person" ? model : null,
       }
       fields.set(f.id, f)
       record("fieldCreated", f, null, f)
@@ -290,7 +297,6 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
         if (n > 0) throw invalid("options", `Option „${removed.label}“ wird von ${n} Datensätzen verwendet – blende sie stattdessen aus`)
       }
       Object.assign(f, { label, key: patch.key, required: patch.required, options, showOnDocuments: patch.showOnDocuments })
-      if (f.model === "customer" && patch.appliesTo) f.appliesTo = patch.appliesTo
       if (before.key !== patch.key) onKeyChange?.(f.model, before.key, patch.key)
       touch(f)
       const kind: Revision["kind"] =
@@ -447,7 +453,12 @@ export function createCustomStore({ id, now, recordIds, onKeyChange }: CustomSto
     },
   }
 
-  return { write, requiredIssues, api }
+  /** Aktuelle Werte eines Datensatzes (Kopie). */
+  const snapshot = (model: CustomModel, recordId: string): CustomValues => structuredClone(valuesOf(model).get(recordId) ?? {})
+  /** Anzeigetext eines Werts wie `format_value` im Core (vereinfacht). */
+  const displayValue = (fieldId: string, x: CustomValue) => display(x, fields.get(fieldId))
+
+  return { write, requiredIssues, snapshot, displayValue, fields: ofModel, api }
 
   function checkTypeChange(f: CustomField, to: FieldType) {
     changeable(f)

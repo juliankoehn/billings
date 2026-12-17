@@ -53,7 +53,8 @@ pub struct TimelineInvoice {
     pub at: DateTime<Utc>,
     pub customer_id: Uuid,
     pub invoice_id: Uuid,
-    pub kind: InvoiceKind,
+    /// Art der Rechnung; nicht `kind`, das ist schon die Art des Eintrags.
+    pub invoice_kind: InvoiceKind,
     pub number: Option<String>,
     pub invoice_date: NaiveDate,
     #[ts(type = "string")]

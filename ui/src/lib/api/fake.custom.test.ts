@@ -17,7 +17,7 @@ describe("fake custom fields", () => {
   it("derives the key from the label and rejects duplicates and empty labels", async () => {
     const api = createFakeApi()
     const f = await api.customFieldCreate("customer", field("Größe (cm)"))
-    expect(f).toMatchObject({ key: "groesse_cm", status: "active", position: 0, model: "customer" })
+    expect(f).toMatchObject({ key: "groesse_cm", status: "active", position: 0, model: "company" })
     expect(f.column).toMatch(/^f_[0-9a-f]{32}$/)
     await expect(api.customFieldCreate("customer", field("Größe cm"))).rejects.toMatchObject({
       issues: [{ field: "key", message: "Schlüssel ist bereits vergeben" }],

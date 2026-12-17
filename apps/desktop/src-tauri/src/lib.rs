@@ -3,6 +3,7 @@ mod commands;
 mod contacts;
 #[cfg(target_os = "macos")]
 mod contacts_mac;
+mod crm;
 mod custom_fields;
 mod environment;
 mod integrations;
@@ -61,6 +62,33 @@ pub fn run() {
             custom_fields::custom_filter,
             custom_fields::list_view_get,
             custom_fields::list_view_save,
+            crm::crm_statuses_list,
+            crm::crm_status_create,
+            crm::crm_status_update,
+            crm::crm_statuses_reorder,
+            crm::crm_status_archive,
+            crm::crm_status_unarchive,
+            crm::crm_status_delete,
+            crm::crm_status_after_first_invoice,
+            crm::crm_status_set_after_first_invoice,
+            crm::tags_list,
+            crm::tag_create,
+            crm::tag_update,
+            crm::tag_archive,
+            crm::tag_unarchive,
+            crm::customers_set_tags,
+            crm::customers_changes,
+            crm::notes_list,
+            crm::notes_get,
+            crm::notes_create,
+            crm::notes_update,
+            crm::notes_delete,
+            crm::timeline_for_customer,
+            crm::saved_views_list,
+            crm::saved_view_save,
+            crm::saved_view_rename,
+            crm::saved_view_delete,
+            crm::custom_list_filter,
             commands::app_version,
             commands::app_update_allowed,
             commands::app_open_data_dir,

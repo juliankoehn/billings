@@ -233,7 +233,7 @@ export function createFakeApi(
   const createCustomer = (input: CustomerInput): Customer => {
     validateCustomer(input)
     const { custom, ...fields } = input
-    const c: Customer = { ...fields, id: id(), createdAt: today, updatedAt: today }
+    const c: Customer = { ...fields, companyId: fields.companyId ?? null, id: id(), createdAt: today, updatedAt: today }
     customStore.write("customer", c.id, custom, true)
     customers.set(c.id, c)
     return c
@@ -243,7 +243,8 @@ export function createFakeApi(
     createCustomer({
       customerNumber: "", companyName: "", contactName: "", street: "Hauptstraße 1", postalCode: "10115",
       city: "Berlin", country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic",
-      paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd", ...c,
+      paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd",
+      kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "", ...c,
     })
   }
 
@@ -628,7 +629,7 @@ export function createFakeApi(
         throw validation("externalId", "Kontakt ist bereits mit einem Kunden verknüpft")
       const fields = contactFields(c, choice)
       const customer = createCustomer({
-        customerNumber: "", ...extra, ...fields,
+        customerNumber: "", kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "", ...extra, ...fields,
       })
       links.set(customer.id, { externalId, choice, base: fields })
       return structuredClone(customer)

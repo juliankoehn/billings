@@ -74,6 +74,7 @@ test("archive_shows_usage", async () => {
       customerNumber: "", companyName: "ACME GmbH", contactName: "", street: "Hauptstraße 1", postalCode: "10115",
       city: "Berlin", country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic",
       paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd",
+      kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "",
       custom: { [f.id]: { type: "text", value: "Handel" } },
     })
     await api.listViewSave("customers", { columns: [f.id], sort: null })
@@ -118,6 +119,7 @@ test("type_change_shows_failures", async () => {
         customerNumber: "", companyName: name, contactName: "", street: "Hauptstraße 1", postalCode: "10115",
         city: "Berlin", country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic",
         paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd",
+        kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "",
         custom: { [f.id]: { type: "text", value } },
       })
     }

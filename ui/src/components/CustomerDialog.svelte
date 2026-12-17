@@ -42,6 +42,7 @@
   const empty = (): CustomerInput => ({
     customerNumber: "", companyName: "", contactName: "", street: "", postalCode: "", city: "", country: "DE",
     email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null, paymentMethodIds: null, eInvoiceFormat: "zugferd",
+    kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "",
   })
 
   let input = $state<CustomerInput>(empty())

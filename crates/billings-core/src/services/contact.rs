@@ -2,7 +2,7 @@ use super::Core;
 use super::customer::{apply_contact_fields, load_customer};
 use crate::contact::{Contact, ContactField, ContactFields, ContactSource, LinkChoice};
 use crate::error::{CoreError, Result};
-use crate::model::customer::{Customer, CustomerInput, EInvoiceFormat};
+use crate::model::customer::{Customer, CustomerInput, CustomerKind, EInvoiceFormat};
 use crate::model::{now, parse_ts, ts};
 use crate::tax::TaxMode;
 use chrono::{DateTime, Utc};
@@ -60,6 +60,16 @@ fn field_value(c: &Customer, f: ContactField) -> &str {
         ContactField::Country => &c.country,
         ContactField::Email => &c.email,
     }
+}
+
+/// Felder, die der Abgleich für diese Art vergleicht: Firmen haben keinen Ansprechpartner in
+/// `contact_name` (abgeleitet leer), Personen keinen Firmennamen.
+fn compared(c: &Customer, f: ContactField) -> bool {
+    !matches!(
+        (c.kind, f),
+        (CustomerKind::Company, ContactField::ContactName)
+            | (CustomerKind::Person, ContactField::CompanyName)
+    )
 }
 
 fn input_value(i: &CustomerInput, f: ContactField) -> &str {
@@ -789,7 +799,8 @@ impl ContactService<'_> {
             let fields: Vec<FieldChange> = ContactField::ALL
                 .iter()
                 .filter(|f| {
-                    now_fields.get(**f) != row.base.get(**f)
+                    compared(&customer, **f)
+                        && now_fields.get(**f) != row.base.get(**f)
                         && now_fields.get(**f) != field_value(&customer, **f)
                 })
                 .map(|f| FieldChange {

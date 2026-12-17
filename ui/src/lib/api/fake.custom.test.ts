@@ -10,7 +10,7 @@ const field = (label: string, over: Partial<FieldInput> = {}): FieldInput => ({
 const customer = (name: string, custom?: CustomerInput["custom"]): CustomerInput => ({
   customerNumber: "", companyName: name, contactName: "", street: "Hauptstraße 1", postalCode: "10115", city: "Berlin",
   country: "DE", email: "", vatId: "", leitwegId: "", note: "", taxMode: "domestic", paymentDays: null,
-  paymentMethodIds: null, eInvoiceFormat: "zugferd", custom,
+  paymentMethodIds: null, eInvoiceFormat: "zugferd", kind: "company", companyId: null, firstName: "", lastName: "", position: "", phone: "", mobile: "", custom,
 })
 
 describe("fake custom fields", () => {

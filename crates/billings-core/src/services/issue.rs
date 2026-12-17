@@ -35,27 +35,6 @@ pub struct IssueCheck {
     pub earlier_than_last_issued: Option<NaiveDate>,
 }
 
-fn customer_input(c: &Customer) -> CustomerInput {
-    CustomerInput {
-        customer_number: c.customer_number.clone(),
-        company_name: c.company_name.clone(),
-        contact_name: c.contact_name.clone(),
-        street: c.street.clone(),
-        postal_code: c.postal_code.clone(),
-        city: c.city.clone(),
-        country: c.country.clone(),
-        email: c.email.clone(),
-        vat_id: c.vat_id.clone(),
-        leitweg_id: c.leitweg_id.clone(),
-        note: c.note.clone(),
-        tax_mode: c.tax_mode,
-        payment_days: c.payment_days,
-        payment_method_ids: c.payment_method_ids.clone(),
-        e_invoice_format: c.e_invoice_format,
-        custom: None,
-    }
-}
-
 fn mandatory_issues(
     inv: &Invoice,
     customer: &Customer,
@@ -128,7 +107,7 @@ fn mandatory_issues(
             "Für Positionen mit 0 % fehlt der Hinweis auf die Steuerbefreiung (Einstellungen → Steuer)",
         ));
     }
-    if let Err(CoreError::Validation(v)) = customer_input(customer).validate() {
+    if let Err(CoreError::Validation(v)) = CustomerInput::from(customer).validate() {
         issues.extend(
             v.into_iter()
                 .map(|i| ValidationIssue::new(format!("customer.{}", i.field), i.message)),

@@ -1,13 +1,15 @@
 use super::Core;
 use super::custom_fields::{atomic, write_values};
 use super::settings::{load_settings, save_settings};
-use crate::error::Result;
+use crate::error::{CoreError, Result};
 use crate::model::custom::CustomModel;
-use crate::model::customer::{Customer, CustomerInput};
+use crate::model::customer::{
+    Customer, CustomerFilter, CustomerInput, CustomerKind, full_name, split_name,
+};
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::numbering::format_number;
 use crate::tax::TaxMode;
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 use uuid::Uuid;
 
 pub struct CustomerService<'a> {
@@ -15,7 +17,8 @@ pub struct CustomerService<'a> {
 }
 
 const COLUMNS: &str = "id, customer_number, company_name, contact_name, street, postal_code, city, country, \
-    email, vat_id, leitweg_id, note, tax_mode, payment_days, created_at, updated_at, payment_methods, e_invoice_format";
+    email, vat_id, leitweg_id, note, tax_mode, payment_days, created_at, updated_at, payment_methods, e_invoice_format, \
+    kind, company_id, first_name, last_name, position, phone, mobile";
 
 fn tax_mode_str(m: TaxMode) -> &'static str {
     match m {
@@ -63,6 +66,16 @@ fn from_row(r: &Row) -> rusqlite::Result<Customer> {
                     Box::new(e),
                 )
             })?,
+        kind: CustomerKind::parse(&r.get::<_, String>(18)?),
+        company_id: r
+            .get::<_, Option<String>>(19)?
+            .map(|s| parse_uuid(&s))
+            .transpose()?,
+        first_name: r.get(20)?,
+        last_name: r.get(21)?,
+        position: r.get(22)?,
+        phone: r.get(23)?,
+        mobile: r.get(24)?,
     })
 }
 
@@ -85,12 +98,86 @@ fn normalized(mut input: CustomerInput) -> CustomerInput {
         &mut input.email,
         &mut input.vat_id,
         &mut input.leitweg_id,
+        &mut input.first_name,
+        &mut input.last_name,
+        &mut input.position,
+        &mut input.phone,
+        &mut input.mobile,
     ] {
         *s = s.trim().to_string();
     }
     input.country = input.country.trim().to_ascii_uppercase();
     input.vat_id = input.vat_id.replace(' ', "");
+    // Alte Eingabeform (Privatkunde: nur `contact_name`, kein Firmenname) wird zur Person.
+    if input.kind == CustomerKind::Company
+        && input.company_name.is_empty()
+        && input.first_name.is_empty()
+        && input.last_name.is_empty()
+        && !input.contact_name.is_empty()
+    {
+        input.kind = CustomerKind::Person;
+        (input.first_name, input.last_name) = split_name(&input.contact_name);
+    }
+    // `contact_name` wird nur noch abgeleitet: Person → voller Name, Firma → leer.
+    match input.kind {
+        CustomerKind::Person => {
+            input.company_name = String::new();
+            input.contact_name = full_name(&input.first_name, &input.last_name);
+            if input.company_id.is_some() {
+                // Personen mit Firma sind keine Empfänger und haben keine Kundennummer.
+                input.customer_number = String::new();
+            }
+        }
+        CustomerKind::Company => {
+            input.first_name = String::new();
+            input.last_name = String::new();
+            input.contact_name = String::new();
+        }
+    }
     input
+}
+
+/// `company_id` muss auf eine nicht gelöschte Firma zeigen (nicht auf sich selbst).
+fn check_company(conn: &Connection, input: &CustomerInput, own: Option<Uuid>) -> Result<()> {
+    let Some(company) = input.company_id else {
+        return Ok(());
+    };
+    let ok = own != Some(company)
+        && conn
+            .query_row(
+                "SELECT kind = 'company' AND deleted_at IS NULL FROM customers WHERE id = ?1",
+                [company.to_string()],
+                |r| r.get::<_, bool>(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+    if ok {
+        Ok(())
+    } else {
+        Err(CoreError::invalid("companyId", "Firma nicht gefunden"))
+    }
+}
+
+/// Nächste freie Kundennummer; zählt `next_customer_number` weiter.
+fn next_customer_number(conn: &Connection) -> Result<String> {
+    let mut settings = load_settings(conn)?;
+    let today = chrono::Local::now().date_naive();
+    let mut n = settings.next_customer_number.max(1);
+    let number = loop {
+        let candidate = format_number(&settings.customer_number_format, n, today)?;
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM customers WHERE customer_number = ?1)",
+            [&candidate],
+            |r| r.get(0),
+        )?;
+        n += 1;
+        if !taken {
+            break candidate;
+        }
+    };
+    settings.next_customer_number = n;
+    save_settings(conn, settings)?;
+    Ok(number)
 }
 
 /// Setzt die Kontaktfelder direkt (Adressbuch-Abgleich); umgeht die Sperre bewusst.
@@ -119,6 +206,14 @@ pub(crate) fn apply_contact_fields(
 
 impl CustomerService<'_> {
     pub fn list(&self, query: Option<String>) -> Result<Vec<Customer>> {
+        self.list_filtered(CustomerFilter {
+            query,
+            ..Default::default()
+        })
+    }
+
+    /// Nicht gelöschte Firmen und Personen, gefiltert und nach Anzeigename sortiert.
+    pub fn list_filtered(&self, filter: CustomerFilter) -> Result<Vec<Customer>> {
         let conn = self.core.conn();
         let mut stmt = conn.prepare(&format!(
             "SELECT {COLUMNS} FROM customers WHERE deleted_at IS NULL"
@@ -126,7 +221,13 @@ impl CustomerService<'_> {
         let mut all: Vec<Customer> = stmt
             .query_map([], from_row)?
             .collect::<rusqlite::Result<_>>()?;
-        if let Some(q) = query
+        all.retain(|c| {
+            filter.kind.is_none_or(|k| c.kind == k)
+                && filter.company_id.is_none_or(|id| c.company_id == Some(id))
+                && (!filter.billable_only || c.is_billable())
+        });
+        if let Some(q) = filter
+            .query
             .map(|q| q.trim().to_lowercase())
             .filter(|q| !q.is_empty())
         {
@@ -134,6 +235,8 @@ impl CustomerService<'_> {
                 [
                     &c.company_name,
                     &c.contact_name,
+                    &c.first_name,
+                    &c.last_name,
                     &c.customer_number,
                     &c.city,
                 ]
@@ -143,6 +246,15 @@ impl CustomerService<'_> {
         }
         all.sort_by_key(|c| c.display_name().to_lowercase());
         Ok(all)
+    }
+
+    /// Nicht gelöschte Personen einer Firma, nach Name sortiert.
+    pub fn contacts_of(&self, company_id: Uuid) -> Result<Vec<Customer>> {
+        self.list_filtered(CustomerFilter {
+            kind: Some(CustomerKind::Person),
+            company_id: Some(company_id),
+            ..Default::default()
+        })
     }
 
     pub fn get(&self, id: Uuid) -> Result<Customer> {
@@ -158,31 +270,15 @@ impl CustomerService<'_> {
     pub(crate) fn create_on(&self, conn: &Connection, input: CustomerInput) -> Result<Customer> {
         let mut input = normalized(input);
         input.validate()?;
+        check_company(conn, &input, None)?;
         let id = Uuid::now_v7();
         let t = ts(now());
-        if input.customer_number.is_empty() {
-            let mut settings = load_settings(conn)?;
-            let today = chrono::Local::now().date_naive();
-            let mut n = settings.next_customer_number.max(1);
-            loop {
-                let candidate = format_number(&settings.customer_number_format, n, today)?;
-                let taken: bool = conn.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM customers WHERE customer_number = ?1)",
-                    [&candidate],
-                    |r| r.get(0),
-                )?;
-                n += 1;
-                if !taken {
-                    input.customer_number = candidate;
-                    break;
-                }
-            }
-            settings.next_customer_number = n;
-            save_settings(conn, settings)?;
-        }
         atomic(conn, || {
+            if input.is_billable() && input.customer_number.is_empty() {
+                input.customer_number = next_customer_number(conn)?;
+            }
             conn.execute(
-            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17)"),
+            &format!("INSERT INTO customers ({COLUMNS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)"),
             params![
                 id.to_string(),
                 input.customer_number,
@@ -200,7 +296,14 @@ impl CustomerService<'_> {
                 input.payment_days,
                 t,
                 input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?,
-                input.e_invoice_format.as_str()
+                input.e_invoice_format.as_str(),
+                input.kind.as_str(),
+                input.company_id.map(|c| c.to_string()),
+                input.first_name,
+                input.last_name,
+                input.position,
+                input.phone,
+                input.mobile
             ],
             )?;
             if let Some(values) = &input.custom {
@@ -212,18 +315,32 @@ impl CustomerService<'_> {
     }
 
     pub fn update(&self, id: Uuid, input: CustomerInput) -> Result<Customer> {
-        let input = normalized(input);
+        let mut input = normalized(input);
         input.validate()?;
         let conn = self.core.conn();
         let current = load_customer(&conn, id)?;
+        check_company(&conn, &input, Some(id))?;
+        if current.kind == CustomerKind::Company
+            && input.kind == CustomerKind::Person
+            && has_contacts(&conn, id)?
+        {
+            return Err(CoreError::invalid(
+                "kind",
+                "Firma hat Kontakte – erst von der Firma lösen",
+            ));
+        }
         if super::contact::is_linked(&conn, id, self.core.machine_id())? {
             super::contact::ensure_contact_fields_unchanged(&current, &input)?;
         }
         atomic(&conn, || {
+            if input.is_billable() && input.customer_number.is_empty() {
+                input.customer_number = next_customer_number(&conn)?;
+            }
             conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
              city=?7, country=?8, email=?9, vat_id=?10, leitweg_id=?11, note=?12, tax_mode=?13, payment_days=?14,
-             updated_at=?15, payment_methods=?16, e_invoice_format=?17 WHERE id=?1",
+             updated_at=?15, payment_methods=?16, e_invoice_format=?17, kind=?18, company_id=?19,
+             first_name=?20, last_name=?21, position=?22, phone=?23, mobile=?24 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_number,
@@ -241,7 +358,14 @@ impl CustomerService<'_> {
                 input.payment_days,
                 ts(now()),
                 input.payment_method_ids.as_ref().map(serde_json::to_string).transpose()?,
-                input.e_invoice_format.as_str()
+                input.e_invoice_format.as_str(),
+                input.kind.as_str(),
+                input.company_id.map(|c| c.to_string()),
+                input.first_name,
+                input.last_name,
+                input.position,
+                input.phone,
+                input.mobile
             ],
             )?;
             if let Some(values) = &input.custom {
@@ -252,19 +376,52 @@ impl CustomerService<'_> {
         load_customer(&conn, id)
     }
 
+    /// Löscht weich. Kontakte einer Firma werden gelöst (`company_id = NULL`) und damit
+    /// Privatkontakte mit eigener Kundennummer.
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let conn = self.core.conn();
         load_customer(&conn, id)?;
         if super::project::customer_has_projects(&conn, id)? {
-            return Err(crate::error::CoreError::invalid(
+            return Err(CoreError::invalid(
                 "id",
                 "Kunde hat laufende Projekte – erst abschließen",
             ));
         }
-        conn.execute(
-            "UPDATE customers SET deleted_at = ?2 WHERE id = ?1",
-            params![id.to_string(), ts(now())],
-        )?;
-        Ok(())
+        let t = ts(now());
+        atomic(&conn, || {
+            let contacts: Vec<(String, String)> = {
+                let mut stmt = conn.prepare(
+                    "SELECT id, customer_number FROM customers
+                     WHERE company_id = ?1 AND deleted_at IS NULL ORDER BY rowid",
+                )?;
+                stmt.query_map([id.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            for (person, number) in contacts {
+                let number = if number.is_empty() {
+                    next_customer_number(&conn)?
+                } else {
+                    number
+                };
+                conn.execute(
+                    "UPDATE customers SET company_id = NULL, customer_number = ?2, updated_at = ?3
+                     WHERE id = ?1",
+                    params![person, number, t],
+                )?;
+            }
+            conn.execute(
+                "UPDATE customers SET deleted_at = ?2 WHERE id = ?1",
+                params![id.to_string(), t],
+            )?;
+            Ok(())
+        })
     }
+}
+
+fn has_contacts(conn: &Connection, company: Uuid) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM customers WHERE company_id = ?1 AND deleted_at IS NULL)",
+        [company.to_string()],
+        |r| r.get(0),
+    )?)
 }

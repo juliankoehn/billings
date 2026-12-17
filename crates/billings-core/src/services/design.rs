@@ -131,6 +131,13 @@ impl DesignService<'_> {
             e_invoice_format: EInvoiceFormat::default(),
             created_at: now,
             updated_at: now,
+            kind: Default::default(),
+            company_id: None,
+            first_name: String::new(),
+            last_name: String::new(),
+            position: String::new(),
+            phone: String::new(),
+            mobile: String::new(),
         };
         let line = |position: u32, title: &str, description: &str, qty, unit: &str, price| Line {
             id: Uuid::nil(),

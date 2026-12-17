@@ -23,7 +23,8 @@ fn create_customer_copies_contact_fields_and_links() {
     let t = common::core();
     let c = create(&t, &src(), "c-1").unwrap();
     assert_eq!(c.company_name, "Beispiel GmbH");
-    assert_eq!(c.contact_name, "Erika Beispiel");
+    // Firmen tragen keinen Ansprechpartner mehr in `contact_name` (abgeleitet: leer).
+    assert_eq!(c.contact_name, "");
     assert_eq!(
         (c.street.as_str(), c.city.as_str()),
         ("Werkstraße 2", "Kiel")

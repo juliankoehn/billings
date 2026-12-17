@@ -56,6 +56,7 @@ impl Core {
         let mut conn = Connection::open(data_dir.join("billings.sqlite3"))?;
         db::configure(&conn)?;
         db::migrate(&mut conn)?;
+        custom_fields::verify_schema(&conn)?;
         let machine_id = load_or_create_machine_id(&conn)?;
         Ok(Core {
             conn: Mutex::new(conn),

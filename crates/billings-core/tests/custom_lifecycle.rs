@@ -140,7 +140,7 @@ fn delete_requires_archived_and_makes_backup() {
     let e = cf.delete_field(f.id).unwrap_err();
     assert_eq!(
         message(e),
-        "Nur archivierte Felder lassen sich endgültig löschen"
+        "Nur archivierte oder beschädigte Felder lassen sich endgültig löschen"
     );
     assert!(!t.dir.path().join("backups").exists());
 

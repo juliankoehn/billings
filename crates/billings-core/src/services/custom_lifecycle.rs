@@ -32,11 +32,7 @@ const NOT_CHANGEABLE: &str =
 
 /// Feld mit geprüfter Spalte: fehlt sie, ist das Feld beschädigt.
 fn field_now(conn: &Connection, id: Uuid) -> Result<CustomField> {
-    let mut f = load_field(conn, id)?;
-    if !existing_columns(conn, f.model.ext_table())?.contains(&f.column) {
-        f.status = FieldStatus::Damaged;
-    }
-    Ok(f)
+    load_field(conn, id)
 }
 
 fn ensure_changeable(f: &CustomField) -> Result<()> {
@@ -636,30 +632,36 @@ impl CustomFieldService<'_> {
         Ok(name)
     }
 
-    /// Löscht ein archiviertes Feld samt Spalte, nach einer Sicherung. Nicht zurücknehmbar.
+    /// Löscht ein archiviertes Feld samt Spalte, nach einer Sicherung. Ein beschädigtes Feld
+    /// (Spalte fehlt) lässt sich ebenfalls löschen: dann entfällt nur der Metadateneintrag und
+    /// die Sicherung. Nicht zurücknehmbar.
     pub fn delete_field(&self, id: Uuid) -> Result<Revision> {
-        let deletable = |f: &CustomField| {
-            if f.status == FieldStatus::Archived {
-                Ok(())
-            } else {
-                Err(CoreError::invalid(
-                    "status",
-                    "Nur archivierte Felder lassen sich endgültig löschen",
-                ))
-            }
+        let deletable = |f: &CustomField| match f.status {
+            FieldStatus::Archived | FieldStatus::Damaged => Ok(()),
+            _ => Err(CoreError::invalid(
+                "status",
+                "Nur archivierte oder beschädigte Felder lassen sich endgültig löschen",
+            )),
         };
-        deletable(&field_now(&self.core.conn(), id)?)?;
-        let backup = self.backup_before_change()?;
+        let first = field_now(&self.core.conn(), id)?;
+        deletable(&first)?;
+        let backup = if first.status == FieldStatus::Archived {
+            Some(self.backup_before_change()?)
+        } else {
+            None
+        };
         let conn = self.core.conn();
         let tx = conn.unchecked_transaction()?;
         let before = field_now(&tx, id)?;
         deletable(&before)?;
         // Spaltenname stammt ausschließlich aus `custom_fields.column`.
-        tx.execute_batch(&format!(
-            "ALTER TABLE \"{}\" DROP COLUMN \"{}\"",
-            before.model.ext_table(),
-            before.column
-        ))?;
+        if existing_columns(&tx, before.model.ext_table())?.contains(&before.column) {
+            tx.execute_batch(&format!(
+                "ALTER TABLE \"{}\" DROP COLUMN \"{}\"",
+                before.model.ext_table(),
+                before.column
+            ))?;
+        }
         tx.execute("DELETE FROM custom_fields WHERE id = ?1", [id.to_string()])?;
         let nr = write_revision(
             &tx,
@@ -668,7 +670,7 @@ impl CustomFieldService<'_> {
             id,
             Some(serde_json::to_value(&before)?),
             None,
-            Some(&backup),
+            backup.as_deref(),
         )?;
         tx.commit()?;
         find_revision(&conn, nr)

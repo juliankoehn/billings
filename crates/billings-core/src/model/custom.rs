@@ -413,3 +413,50 @@ impl From<WireValue> for CustomValue {
         }
     }
 }
+
+/// Bedingung an ein eigenes Feld; mehrere Filter werden mit UND verknüpft.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FieldFilter {
+    pub field_id: Uuid,
+    pub op: FilterOp,
+}
+
+/// Filteroperation; welche zu welchem Feldtyp passt, prüft `filter_ids`:
+/// `Contains` Text-artige Felder, `Range` Zahl, Betrag und Datum (ISO, beide Grenzen
+/// einschließlich), `Is` Ja/Nein, `AnyOf` Auswahl und Mehrfachauswahl (Options-IDs),
+/// `LinkIs` Verknüpfung, `Empty` alle Typen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "op", content = "value", rename_all = "camelCase")]
+#[ts(export)]
+pub enum FilterOp {
+    Contains(String),
+    Range {
+        from: Option<String>,
+        to: Option<String>,
+    },
+    Is(bool),
+    AnyOf(Vec<String>),
+    LinkIs(Uuid),
+    Empty(bool),
+}
+
+/// Gespeicherte Listenansicht. `columns` enthält Feld-IDs eigener Felder oder feste
+/// Systemspalten-Schlüssel, nie SQL-Spaltennamen (die ändern sich bei Typänderungen).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ListView {
+    pub columns: Vec<String>,
+    pub sort: Option<ListSort>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ListSort {
+    /// Feld-ID oder Systemspalten-Schlüssel.
+    pub column: String,
+    pub descending: bool,
+}

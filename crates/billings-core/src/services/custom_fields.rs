@@ -2,14 +2,16 @@ use super::Core;
 use super::custom_lifecycle::{guard_option_removal, rewrite_placeholders, undo_blockers};
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::{
-    CustomField, CustomModel, CustomValue, CustomValues, FieldInput, FieldOption, FieldPatch,
-    FieldStatus, FieldType, Revision, RevisionKind, derive_key, is_valid_key,
+    CustomField, CustomModel, CustomValue, CustomValues, FieldFilter, FieldInput, FieldOption,
+    FieldPatch, FieldStatus, FieldType, FilterOp, ListView, Revision, RevisionKind, derive_key,
+    is_valid_key, parse_decimal_input,
 };
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::pdf::document::{fmt_date, fmt_decimal, fmt_money};
 use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Transaction, params, params_from_iter};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use std::collections::{BTreeMap, HashSet};
 use uuid::Uuid;
 
@@ -18,6 +20,10 @@ pub const MAX_FIELDS_PER_MODEL: usize = 100;
 pub struct CustomFieldService<'a> {
     pub(crate) core: &'a Core,
 }
+
+const UNSUPPORTED_MSG: &str =
+    "Mit neuerer Billings-Version angelegt; in dieser Version nicht änderbar";
+const DAMAGED_MSG: &str = "Die Spalte des Felds fehlt; das Feld lässt sich nur noch löschen";
 
 const FIELD_COLUMNS: &str = "id, model, column_name, key, label, field_type, required, options, \
      link_model, show_on_documents, position, archived_at, damaged, created_at, updated_at";
@@ -78,6 +84,40 @@ pub(super) fn existing_columns(conn: &Connection, table: &str) -> Result<HashSet
     Ok(names)
 }
 
+/// Gleicht `custom_fields.damaged` mit den tatsächlichen Spalten der Begleittabellen ab: 1,
+/// wenn die Spalte fehlt, sonst 0. Löscht nichts. Beim Öffnen aufgerufen.
+pub(crate) fn verify_schema(conn: &Connection) -> Result<()> {
+    let rows = {
+        let mut stmt = conn.prepare("SELECT id, model, column_name, damaged FROM custom_fields")?;
+        stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, bool>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    let mut present: std::collections::HashMap<CustomModel, HashSet<String>> = Default::default();
+    for (id, model, column, damaged) in rows {
+        let Some(model) = CustomModel::from_db(&model) else {
+            continue;
+        };
+        if let std::collections::hash_map::Entry::Vacant(e) = present.entry(model) {
+            e.insert(existing_columns(conn, model.ext_table())?);
+        }
+        let missing = !present[&model].contains(&column);
+        if missing != damaged {
+            conn.execute(
+                "UPDATE custom_fields SET damaged = ?2 WHERE id = ?1",
+                params![id, missing],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn load_fields(conn: &Connection, model: CustomModel) -> Result<Vec<CustomField>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT {FIELD_COLUMNS} FROM custom_fields WHERE model = ?1 ORDER BY position, created_at"
@@ -103,6 +143,10 @@ pub(super) fn load_field(conn: &Connection, id: Uuid) -> Result<CustomField> {
         )
         .optional()?
         .ok_or(CoreError::NotFound)?;
+    let mut f = f;
+    if !existing_columns(conn, f.model.ext_table())?.contains(&f.column) {
+        f.status = FieldStatus::Damaged;
+    }
     Ok(f)
 }
 
@@ -222,6 +266,11 @@ pub(super) fn update_field_in(
     validate_key(&key)?;
 
     let before = load_field(tx, id)?;
+    match before.status {
+        FieldStatus::Unsupported => return Err(CoreError::invalid("status", UNSUPPORTED_MSG)),
+        FieldStatus::Damaged => return Err(CoreError::invalid("status", DAMAGED_MSG)),
+        FieldStatus::Active | FieldStatus::Archived => {}
+    }
     let options = if matches!(
         before.field_type,
         FieldType::Select | FieldType::MultiSelect
@@ -651,6 +700,9 @@ pub(crate) fn write_values(
             .and_then(|id| fields.iter().find(|f| f.id == id));
         match field {
             Some(f) if f.status == FieldStatus::Active => {}
+            Some(f) if f.status == FieldStatus::Unsupported => {
+                issues.push(field_issue(f, UNSUPPORTED_MSG));
+            }
             Some(f) => issues.push(field_issue(
                 f,
                 format!("Feld „{}“ ist nicht beschreibbar", f.label),
@@ -834,5 +886,220 @@ pub fn format_value(
             .link_model
             .and_then(|m| link_display(conn, m, *id))
             .unwrap_or_else(|| "(gelöscht)".into()),
+    }
+}
+
+// --- Filter und Listenansichten ----------------------------------------------------------
+
+const LISTS: [&str; 5] = ["customers", "articles", "projects", "offers", "invoices"];
+
+fn filter_error(msg: impl Into<String>) -> CoreError {
+    CoreError::invalid("filters", msg)
+}
+
+/// Bedingung und gebundene Werte eines Filters; `col` ist der aus `custom_fields` stammende,
+/// bereits quotierte Spaltenbezug.
+fn filter_clause(field: &CustomField, op: &FilterOp, col: &str) -> Result<(String, Vec<Value>)> {
+    use FieldType as T;
+    let mismatch = || {
+        filter_error(format!(
+            "Filter passt nicht zum Feldtyp von „{}“",
+            field.label
+        ))
+    };
+    let ft = field.field_type;
+    Ok(match op {
+        FilterOp::Empty(true) => (format!("({col} IS NULL OR {col} = '')"), vec![]),
+        FilterOp::Empty(false) => (format!("({col} IS NOT NULL AND {col} <> '')"), vec![]),
+        FilterOp::Contains(text) => {
+            if !matches!(ft, T::Text | T::LongText | T::Email | T::Phone | T::Url) {
+                return Err(mismatch());
+            }
+            let escaped = text
+                .replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_");
+            (
+                format!("{col} LIKE ? ESCAPE '\\'"),
+                vec![Value::Text(format!("%{escaped}%"))],
+            )
+        }
+        FilterOp::Range { from, to } => {
+            let bounds = [(from, ">="), (to, "<=")];
+            let mut parts = Vec::new();
+            let mut args = Vec::new();
+            for (bound, cmp) in bounds {
+                let Some(b) = bound.as_deref().map(str::trim).filter(|b| !b.is_empty()) else {
+                    continue;
+                };
+                match ft {
+                    T::Number | T::Amount => {
+                        let n = parse_decimal_input(b)
+                            .and_then(|d| d.to_f64())
+                            .ok_or_else(|| filter_error(format!("Keine gültige Zahl: {b}")))?;
+                        parts.push(format!("CAST({col} AS REAL) {cmp} ?"));
+                        args.push(Value::Real(n));
+                    }
+                    T::Date => {
+                        let d: chrono::NaiveDate = b
+                            .parse()
+                            .map_err(|_| filter_error(format!("Kein gültiges Datum: {b}")))?;
+                        parts.push(format!("{col} {cmp} ?"));
+                        args.push(Value::Text(d.to_string()));
+                    }
+                    _ => return Err(mismatch()),
+                }
+            }
+            if !matches!(ft, T::Number | T::Amount | T::Date) {
+                return Err(mismatch());
+            }
+            if parts.is_empty() {
+                ("1".into(), vec![])
+            } else {
+                (format!("({})", parts.join(" AND ")), args)
+            }
+        }
+        FilterOp::Is(b) => {
+            if ft != T::Boolean {
+                return Err(mismatch());
+            }
+            (format!("{col} = ?"), vec![Value::Integer(i64::from(*b))])
+        }
+        FilterOp::AnyOf(ids) => {
+            if !matches!(ft, T::Select | T::MultiSelect) {
+                return Err(mismatch());
+            }
+            if ids.is_empty() {
+                return Err(filter_error("Mindestens eine Option ist nötig"));
+            }
+            let marks = vec!["?"; ids.len()].join(", ");
+            let args = ids.iter().map(|i| Value::Text(i.clone())).collect();
+            if ft == T::Select {
+                (format!("{col} IN ({marks})"), args)
+            } else {
+                (
+                    format!("EXISTS (SELECT 1 FROM json_each({col}) WHERE value IN ({marks}))"),
+                    args,
+                )
+            }
+        }
+        FilterOp::LinkIs(id) => {
+            if ft != T::Link {
+                return Err(mismatch());
+            }
+            (format!("{col} = ?"), vec![Value::Text(id.to_string())])
+        }
+    })
+}
+
+/// Ob ein Listenspaltenschlüssel ein SQL-Spaltenname eigener Felder (`f_<32 Hex>`) ist.
+fn is_sql_column(s: &str) -> bool {
+    s.strip_prefix("f_")
+        .is_some_and(|h| h.len() == 32 && h.chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+impl CustomFieldService<'_> {
+    /// IDs der nicht gelöschten Datensätze, die alle Filter erfüllen (UND). Ein Filter auf ein
+    /// nicht aktives oder unbekanntes Feld oder mit unpassender Operation ist ein Fehler.
+    pub fn filter_ids(&self, model: CustomModel, filters: Vec<FieldFilter>) -> Result<Vec<Uuid>> {
+        let conn = self.core.conn();
+        let fields = load_fields(&conn, model)?;
+        let mut clauses = Vec::new();
+        let mut args: Vec<Value> = Vec::new();
+        for f in &filters {
+            let field = fields
+                .iter()
+                .find(|x| x.id == f.field_id)
+                .ok_or_else(|| filter_error("Unbekanntes Feld"))?;
+            if field.status != FieldStatus::Active {
+                return Err(filter_error(format!(
+                    "Nach Feld „{}“ lässt sich nicht filtern",
+                    field.label
+                )));
+            }
+            // Spaltenname stammt ausschließlich aus `custom_fields.column`; Werte sind gebunden.
+            let col = format!("x.\"{}\"", field.column);
+            let (sql, a) = filter_clause(field, &f.op, &col)?;
+            clauses.push(sql);
+            args.extend(a);
+        }
+        let live = match model {
+            CustomModel::Customer | CustomModel::Article => "m.deleted_at IS NULL",
+            _ => "1",
+        };
+        let mut sql = format!(
+            "SELECT m.id FROM {} m LEFT JOIN \"{}\" x ON x.\"{}\" = m.id WHERE {live}",
+            model.table(),
+            model.ext_table(),
+            model.id_column()
+        );
+        for c in &clauses {
+            sql.push_str(&format!(" AND {c}"));
+        }
+        sql.push_str(" ORDER BY m.id");
+        let mut stmt = conn.prepare(&sql)?;
+        let ids = stmt
+            .query_map(params_from_iter(args), |r| {
+                parse_uuid(&r.get::<_, String>(0)?)
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(ids)
+    }
+
+    /// Gespeicherte Spalten und Sortierung einer Liste; `None`, wenn nichts gespeichert ist.
+    pub fn list_view(&self, list: &str) -> Result<Option<ListView>> {
+        check_list(list)?;
+        let row = self
+            .core
+            .conn()
+            .query_row(
+                "SELECT columns, sort FROM list_views WHERE list = ?1",
+                [list],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?)),
+            )
+            .optional()?;
+        row.map(|(columns, sort)| {
+            Ok(ListView {
+                columns: serde_json::from_str(&columns)?,
+                sort: sort.map(|s| serde_json::from_str(&s)).transpose()?,
+            })
+        })
+        .transpose()
+    }
+
+    /// Speichert Spalten und Sortierung einer Liste. Einträge sind Feld-IDs oder feste
+    /// Systemspalten-Schlüssel, nie SQL-Spaltennamen.
+    pub fn save_list_view(&self, list: &str, view: ListView) -> Result<()> {
+        check_list(list)?;
+        let keys = view
+            .columns
+            .iter()
+            .chain(view.sort.iter().map(|s| &s.column));
+        for k in keys {
+            if k.trim().is_empty() || is_sql_column(k) {
+                return Err(CoreError::invalid(
+                    "columns",
+                    "Spalten sind Feld-IDs oder Systemspalten, keine Datenbankspalten",
+                ));
+            }
+        }
+        self.core.conn().execute(
+            "INSERT INTO list_views (list, columns, sort) VALUES (?1, ?2, ?3) \
+             ON CONFLICT(list) DO UPDATE SET columns = excluded.columns, sort = excluded.sort",
+            params![
+                list,
+                serde_json::to_string(&view.columns)?,
+                view.sort.map(|s| serde_json::to_string(&s)).transpose()?
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+fn check_list(list: &str) -> Result<()> {
+    if LISTS.contains(&list) {
+        Ok(())
+    } else {
+        Err(CoreError::invalid("list", "Unbekannte Liste"))
     }
 }

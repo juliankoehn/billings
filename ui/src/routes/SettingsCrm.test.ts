@@ -5,13 +5,12 @@ import { createFakeApi } from "../lib/api/fake"
 
 type Api = ReturnType<typeof createFakeApi>
 
-async function open(setup?: (api: Api) => Promise<void>) {
+async function open(setup?: (api: Api) => Promise<void>, hash = "#/settings/datamodel/company/status") {
   const api = createFakeApi()
   await setup?.(api)
-  window.location.hash = "#/settings/datamodel"
+  window.location.hash = hash
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: "Einstellungen" })
-  await screen.findByRole("list", { name: "Systemfelder" })
   return api
 }
 
@@ -19,15 +18,18 @@ const statusList = () => screen.findByRole("list", { name: "Status" })
 const labels = (list: HTMLElement) =>
   within(list).getAllByRole("textbox").map((i) => (i as HTMLInputElement).value)
 
-test("status_section_only_for_company_and_contact", async () => {
+test("status_page_only_for_company_and_contact", async () => {
   await open()
-  const user = userEvent.setup()
   expect(await screen.findByRole("heading", { name: "Status" })).toBeInTheDocument()
   expect(labels(await statusList())).toEqual(["Lead", "Interessent", "Kunde", "Inaktiv"])
-  await user.click(screen.getByRole("tab", { name: "Kontakt" }))
+  window.location.hash = "#/settings/datamodel/person/status"
+  window.dispatchEvent(new HashChangeEvent("hashchange"))
+  expect(await screen.findByRole("link", { name: "Kontakt" })).toHaveAttribute("href", "#/settings/datamodel/person")
   expect(labels(await statusList())).toEqual(["Lead", "Interessent", "Kunde", "Inaktiv"])
-  await user.click(screen.getByRole("tab", { name: "Projekt" }))
-  await vi.waitFor(() => expect(screen.queryByRole("list", { name: "Status" })).toBeNull())
+  window.location.hash = "#/settings/datamodel/project/status"
+  window.dispatchEvent(new HashChangeEvent("hashchange"))
+  expect(await screen.findByRole("table", { name: "Felder" })).toBeInTheDocument()
+  expect(screen.queryByRole("list", { name: "Status" })).toBeNull()
 })
 
 test("renames_and_recolors_a_status", async () => {
@@ -109,7 +111,9 @@ test("status_after_first_invoice", async () => {
   await user.click(screen.getByRole("option", { name: "nicht ändern" }))
   await vi.waitFor(async () => expect(await api.crmStatusAfterFirstInvoice("company")).toBeNull())
 
-  await user.click(screen.getByRole("tab", { name: "Kontakt" }))
+  window.location.hash = "#/settings/datamodel/person/status"
+  window.dispatchEvent(new HashChangeEvent("hashchange"))
+  await screen.findByRole("link", { name: "Kontakt" })
   const person = await screen.findByRole("combobox", { name: "Nach erster Rechnung" })
   await vi.waitFor(() => expect(person).toHaveTextContent("Kunde"))
   await user.click(person)
@@ -118,12 +122,15 @@ test("status_after_first_invoice", async () => {
   await vi.waitFor(async () => expect(await api.crmStatusAfterFirstInvoice("person")).toBe(interested.id))
 })
 
-test("manages_tags_below_the_models", async () => {
+test("manages_tags_on_their_own_page", async () => {
   const api = await open(async (api) => {
     await api.tagCreate("VIP", "purple")
-  })
+  }, "#/settings/tags")
   const user = userEvent.setup()
-  expect(screen.getByRole("heading", { name: "Tags" })).toBeInTheDocument()
+  const nav = screen.getByRole("navigation", { name: "Einstellungen" })
+  expect(within(nav).getByRole("link", { name: "Tags" })).toHaveAttribute("aria-current", "page")
+  expect(await screen.findByRole("heading", { name: "Tags" })).toBeInTheDocument()
+  expect(screen.queryByRole("table", { name: "Felder" })).toBeNull()
   const list = await screen.findByRole("list", { name: "Tags" })
   expect(labels(list)).toEqual(["VIP"])
 

@@ -4,6 +4,9 @@ import { tick } from "svelte"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
 
+const section = async (name: string) =>
+  within(await screen.findByRole("navigation", { name: "Einstellungen" })).getByRole("link", { name })
+
 async function open(api = createFakeApi({ nextNumber: 43 })) {
   window.location.hash = "#/settings"
   render(App, { props: { api } })
@@ -15,7 +18,7 @@ async function open(api = createFakeApi({ nextNumber: 43 })) {
 test("saves the tax number", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Steuer" }))
+  await user.click(await section("Steuer"))
   await user.type(screen.getByRole("textbox", { name: "Steuernummer" }), "215/5555/1234")
   await user.click(screen.getByRole("button", { name: "Speichern" }))
   await tick()
@@ -26,7 +29,7 @@ test("saves the tax number", async () => {
 test("shows the next invoice number and rejects a pattern without sequence", async () => {
   await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
+  await user.click(await section("Nummernkreise"))
   expect(await screen.findByText("Nächste Nummer: 2026-0043")).toBeInTheDocument()
   const format = screen.getByRole("textbox", { name: "Nummernformat" })
   await user.clear(format)
@@ -40,7 +43,7 @@ test("shows the next invoice number and rejects a pattern without sequence", asy
 test("small business switch is saved", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Steuer" }))
+  await user.click(await section("Steuer"))
   await user.click(screen.getByRole("switch", { name: "Kleinunternehmer (§ 19 UStG)" }))
   await user.click(screen.getByRole("button", { name: "Speichern" }))
   const saved = api.calls.settingsSave.at(-1)![0] as { smallBusiness: boolean }
@@ -50,7 +53,7 @@ test("small business switch is saved", async () => {
 test("customer number format is configurable", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
+  await user.click(await section("Nummernkreise"))
   const format = screen.getByRole("textbox", { name: "Format Kundennummer" })
   expect(format).toHaveValue("K-{NNNN}")
   await user.clear(format)
@@ -64,7 +67,7 @@ test("customer number format is configurable", async () => {
 test("project number range is configurable", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
+  await user.click(await section("Nummernkreise"))
   const format = screen.getByRole("textbox", { name: "Format Projektnummer" })
   expect(format).toHaveValue("P-{NNNN}")
   await user.clear(format)
@@ -78,7 +81,7 @@ test("project number range is configurable", async () => {
 test("number ranges are no longer on the invoice tab", async () => {
   await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  await user.click(await section("Rechnungen"))
   expect(screen.queryByRole("textbox", { name: "Nummernformat" })).not.toBeInTheDocument()
   expect(screen.queryByRole("textbox", { name: "Format Kundennummer" })).not.toBeInTheDocument()
 })
@@ -86,7 +89,7 @@ test("number ranges are no longer on the invoice tab", async () => {
 test("tax rates are added and removed immediately with confirmation", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Steuer" }))
+  await user.click(await section("Steuer"))
   await user.click(screen.getByRole("button", { name: "Steuersatz hinzufügen" }))
   const dialog = await screen.findByRole("dialog", { name: "Steuersatz hinzufügen" })
   await user.type(within(dialog).getByRole("textbox", { name: "Satz in %" }), "7,5")
@@ -102,14 +105,14 @@ test("tax rates are added and removed immediately with confirmation", async () =
 test("info tab shows the installed version", async () => {
   await open(createFakeApi({ version: "0.4.2" }))
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Info" }))
+  await user.click(await section("Info"))
   expect(await screen.findByText("Version 0.4.2")).toBeInTheDocument()
 })
 
 test("offer number ranges are configurable", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Nummernkreise" }))
+  await user.click(await section("Nummernkreise"))
   const offer = screen.getByRole("textbox", { name: "Format Angebotsnummer" })
   expect(offer).toHaveValue("AN-{YYYY}-{NNNN}")
   await user.clear(offer)
@@ -125,7 +128,7 @@ test("offer number ranges are configurable", async () => {
 test("offer validity and texts are saved", async () => {
   const api = await open()
   const user = userEvent.setup()
-  await user.click(screen.getByRole("tab", { name: "Angebote" }))
+  await user.click(await section("Angebote"))
   const days = screen.getByRole("textbox", { name: "Angebote gültig (Tage)" })
   await user.clear(days)
   await user.type(days, "14")

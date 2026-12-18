@@ -10,61 +10,161 @@ const textField = (label: string, extra: Partial<FieldInput> = {}): FieldInput =
   label, key: null, fieldType: "text", required: false, options: [], linkModel: null, showOnDocuments: false, ...extra,
 })
 
-async function open(setup?: (api: Api) => Promise<void>) {
+async function start(hash: string, setup?: (api: Api) => Promise<void>) {
   const api = createFakeApi()
   await setup?.(api)
-  window.location.hash = "#/settings/datamodel"
+  window.location.hash = hash
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: "Einstellungen" })
-  await screen.findByRole("list", { name: "Systemfelder" })
   return api
 }
 
-const ownFields = () => screen.getByRole("list", { name: "Eigene Felder" })
+async function open(setup?: (api: Api) => Promise<void>, model = "company") {
+  const api = await start(`#/settings/datamodel/${model}`, setup)
+  await screen.findByRole("table", { name: "Felder" })
+  await screen.findByRole("rowgroup", { name: "Systemfelder" })
+  return api
+}
 
-test("route_opens_datamodel_tab_between_data_and_integrations", async () => {
-  await open()
-  expect(screen.getByRole("tab", { name: "Datenmodell" })).toHaveAttribute("aria-selected", "true")
-  const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-  expect(tabs.indexOf("Datenmodell")).toBe(tabs.indexOf("Daten") + 1)
-  expect(tabs.indexOf("Integrationen")).toBe(tabs.indexOf("Datenmodell") + 1)
+const ownFields = () => screen.getByRole("rowgroup", { name: "Eigene Felder" })
+const systemFields = () => screen.getByRole("rowgroup", { name: "Systemfelder" })
+const rowOf = (group: HTMLElement, name: string) => within(group).getByText(name, { selector: "td *, td" }).closest("tr")!
+const fieldPage = () => screen.findByRole("form", { name: /Feld (hinzufügen|bearbeiten)/ })
+
+test("overview_lists_seven_models_with_counts", async () => {
+  await start("#/settings/datamodel", async (api) => {
+    await api.customFieldCreate("company", textField("Branche"))
+    await api.customFieldCreate("company", textField("Größe"))
+    const old = await api.customFieldCreate("company", textField("Alt"))
+    await api.customFieldArchive(old.id)
+    await api.customFieldCreate("article", textField("EAN"))
+  })
+  const table = await screen.findByRole("table", { name: "Modelle" })
+  const rows = within(table).getAllByRole("row").slice(1)
+  expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent?.trim())).toEqual([
+    "Firma", "Kontakt", "Notiz", "Projekt", "Angebot", "Rechnung", "Artikel",
+  ])
+  await vi.waitFor(() => expect(within(rows[0]).getAllByRole("cell")[1]).toHaveTextContent("2"))
+  expect(within(rows[6]).getAllByRole("cell")[1]).toHaveTextContent("1")
+  expect(within(rows[1]).getAllByRole("cell")[1]).toHaveTextContent("0")
+  expect(within(rows[0]).getAllByRole("cell")[2]).toHaveTextContent("Standard")
+  expect(within(rows[0]).getByRole("link", { name: "Firma" })).toHaveAttribute("href", "#/settings/datamodel/company")
+  const nav = screen.getByRole("navigation", { name: "Einstellungen" })
+  expect(within(nav).getByRole("link", { name: "Datenmodell" })).toHaveAttribute("aria-current", "page")
+  expect(screen.queryByRole("tablist")).toBeNull()
 })
 
-test("adds_field_with_suggested_key", async () => {
+test("overview_row_opens_model_page", async () => {
+  await start("#/settings/datamodel")
+  const user = userEvent.setup()
+  await user.click(within(await screen.findByRole("table", { name: "Modelle" })).getByRole("link", { name: "Artikel" }))
+  expect(await screen.findByRole("heading", { name: "Artikel" })).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/datamodel/article")
+  expect(rowOf(await screen.findByRole("rowgroup", { name: "Systemfelder" }), "Bezeichnung")).toBeTruthy()
+  await user.click(screen.getByRole("link", { name: "Datenmodell", current: false }))
+  expect(await screen.findByRole("table", { name: "Modelle" })).toBeInTheDocument()
+})
+
+test("model_page_puts_add_button_before_table", async () => {
+  await open()
+  const add = screen.getByRole("button", { name: "Feld hinzufügen" })
+  const table = screen.getByRole("table", { name: "Felder" })
+  expect(add.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  expect(screen.getByRole("button", { name: "Verlauf" })).toBeInTheDocument()
+  const heads = within(table).getAllByRole("columnheader").map((h) => h.textContent?.trim())
+  expect(heads.slice(0, 5)).toEqual(["Name", "Typ", "Pflicht", "Auf Dokumenten", "Herkunft"])
+  expect(screen.queryByRole("tablist")).toBeNull()
+})
+
+test("system_fields_are_locked_except_status", async () => {
+  await open()
+  const system = systemFields()
+  const name = rowOf(system, "Name")
+  expect(within(name).getByText("System")).toBeInTheDocument()
+  expect(within(name).getByText("gesperrt")).toBeInTheDocument()
+  expect(within(name).queryByRole("link")).toBeNull()
+  expect(within(name).queryByRole("button")).toBeNull()
+  const status = rowOf(system, "Status")
+  expect(within(status).getByText("Auswahl")).toBeInTheDocument()
+  expect(within(status).getByRole("link", { name: "Status" })).toHaveAttribute("href", "#/settings/datamodel/company/status")
+  expect(within(system).getAllByRole("link")).toHaveLength(1)
+})
+
+test("article_has_no_status_and_no_documents_switch", async () => {
+  await open(undefined, "article")
+  const user = userEvent.setup()
+  expect(within(systemFields()).queryByText("Status")).toBeNull()
+  expect(within(systemFields()).queryAllByRole("link")).toHaveLength(0)
+  await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
+  const form = await fieldPage()
+  expect(within(form).queryByRole("switch", { name: "Auf Dokumenten zeigen" })).toBeNull()
+  expect(within(form).getByRole("switch", { name: "Pflichtfeld" })).toBeInTheDocument()
+})
+
+test("status_row_opens_status_page", async () => {
+  await open()
+  const user = userEvent.setup()
+  await user.click(within(systemFields()).getByRole("link", { name: "Status" }))
+  expect(window.location.hash).toBe("#/settings/datamodel/company/status")
+  expect(await screen.findByRole("list", { name: "Status" })).toBeInTheDocument()
+  expect(screen.queryByRole("table", { name: "Felder" })).toBeNull()
+  await user.click(screen.getByRole("link", { name: "Firma" }))
+  expect(await screen.findByRole("table", { name: "Felder" })).toBeInTheDocument()
+})
+
+test("adds_field_with_suggested_key_and_returns", async () => {
   const api = await open()
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
-  await user.type(within(dialog).getByRole("textbox", { name: "Beschriftung" }), "Größe (cm)")
-  const key = within(dialog).getByRole("textbox", { name: "Schlüssel" })
+  const form = await fieldPage()
+  expect(window.location.hash).toBe("#/settings/datamodel/company/new")
+  expect(screen.queryByRole("dialog")).toBeNull()
+  await user.type(within(form).getByRole("textbox", { name: "Beschriftung" }), "Größe (cm)")
+  const key = within(form).getByRole("textbox", { name: "Schlüssel" })
   expect(key).toHaveValue("groesse_cm")
 
   await user.clear(key)
   await user.type(key, "masse")
-  await user.type(within(dialog).getByRole("textbox", { name: "Beschriftung" }), " innen")
+  await user.type(within(form).getByRole("textbox", { name: "Beschriftung" }), " innen")
   expect(key).toHaveValue("masse")
 
-  await user.click(within(dialog).getByRole("button", { name: "Feld anlegen" }))
-  expect(await within(ownFields()).findByText("Größe (cm) innen")).toBeInTheDocument()
-  expect(screen.queryByRole("dialog", { name: "Feld hinzufügen" })).toBeNull()
-  const [field] = await api.customFields("customer")
+  await user.click(within(form).getByRole("button", { name: "Feld anlegen" }))
+  expect(await within(await screen.findByRole("rowgroup", { name: "Eigene Felder" })).findByText("Größe (cm) innen")).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/datamodel/company")
+  const [field] = await api.customFields("company")
   expect(field).toMatchObject({ label: "Größe (cm) innen", key: "masse", fieldType: "text" })
+  const row = rowOf(ownFields(), "Größe (cm) innen")
+  expect(within(row).getByText("Eigen")).toBeInTheDocument()
 })
 
-test("system_fields_are_locked", async () => {
-  await open()
+test("cancel_on_field_page_returns_to_model", async () => {
+  await open(undefined, "person")
   const user = userEvent.setup()
-  const system = screen.getByRole("list", { name: "Systemfelder" })
-  const firma = within(system).getByText("Firma").closest("li")!
-  expect(within(firma).getByText("gesperrt")).toBeInTheDocument()
-  expect(within(system).queryAllByRole("button")).toHaveLength(0)
-
-  await user.click(screen.getByRole("tab", { name: "Artikel" }))
-  expect(await within(screen.getByRole("list", { name: "Systemfelder" })).findByText("Bezeichnung")).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
-  expect(within(dialog).queryByRole("switch", { name: "Auf Dokumenten zeigen" })).toBeNull()
-  expect(within(dialog).getByRole("switch", { name: "Pflichtfeld" })).toBeInTheDocument()
+  const form = await fieldPage()
+  await user.click(within(form).getByRole("button", { name: "Abbrechen" }))
+  expect(await screen.findByRole("table", { name: "Felder" })).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/datamodel/person")
+})
+
+test("edits_field_on_its_page", async () => {
+  const api = await open(async (api) => {
+    await api.customFieldCreate("company", textField("Branche"))
+  })
+  const user = userEvent.setup()
+  const [f] = await api.customFields("company")
+  await user.click(within(ownFields()).getByRole("link", { name: "Branche" }))
+  expect(window.location.hash).toBe(`#/settings/datamodel/company/${f.id}`)
+  const form = await fieldPage()
+  const label = within(form).getByRole("textbox", { name: "Beschriftung" })
+  await vi.waitFor(() => expect(label).toHaveValue("Branche"))
+  await user.clear(label)
+  await user.type(label, "Sektor")
+  await user.click(within(form).getByRole("switch", { name: "Pflichtfeld" }))
+  await user.click(within(form).getByRole("button", { name: "Speichern" }))
+  expect(await within(await screen.findByRole("rowgroup", { name: "Eigene Felder" })).findByText("Sektor")).toBeInTheDocument()
+  expect((await api.customFields("company"))[0]).toMatchObject({ label: "Sektor", required: true })
+  expect(within(rowOf(ownFields(), "Sektor")).getAllByRole("cell")[2]).toHaveTextContent("Ja")
 })
 
 test("archive_shows_usage", async () => {
@@ -86,7 +186,22 @@ test("archive_shows_usage", async () => {
   await user.click(within(ask).getByRole("button", { name: "Archivieren" }))
 
   await vi.waitFor(async () => expect((await api.customFields("customer"))[0].status).toBe("archived"))
-  expect(within(ownFields()).queryByText("Branche")).toBeNull()
+  await vi.waitFor(() => expect(within(ownFields()).queryByText("Branche")).toBeNull())
+})
+
+test("archive_from_field_page_returns_to_model", async () => {
+  const api = await open(async (api) => {
+    await api.customFieldCreate("company", textField("Branche"))
+  })
+  const user = userEvent.setup()
+  await user.click(within(ownFields()).getByRole("link", { name: "Branche" }))
+  const form = await fieldPage()
+  await user.click(within(form).getByRole("button", { name: "Archivieren…" }))
+  const ask = await screen.findByRole("alertdialog", { name: "Feld „Branche“ archivieren?" })
+  await user.click(within(ask).getByRole("button", { name: "Archivieren" }))
+  await vi.waitFor(async () => expect((await api.customFields("company"))[0].status).toBe("archived"))
+  expect(await screen.findByRole("button", { name: "Archiviert (1)" })).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/datamodel/company")
 })
 
 test("delete_only_from_archived_with_backup_hint", async () => {
@@ -99,7 +214,9 @@ test("delete_only_from_archived_with_backup_hint", async () => {
   expect(within(ownFields()).getByText("Aktiv")).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /Endgültig löschen/ })).toBeNull()
 
-  await user.click(screen.getByRole("button", { name: "Archivierte Felder (1)" }))
+  const toggle = screen.getByRole("button", { name: "Archiviert (1)" })
+  expect(toggle.compareDocumentPosition(screen.getByRole("table", { name: "Felder" })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+  await user.click(toggle)
   const archived = await screen.findByRole("list", { name: "Archivierte Felder" })
   expect(within(archived).getByRole("button", { name: "Alt wiederherstellen" })).toBeInTheDocument()
   await user.click(within(archived).getByRole("button", { name: "Alt endgültig löschen…" }))
@@ -125,36 +242,38 @@ test("type_change_shows_failures", async () => {
     }
   })
   const user = userEvent.setup()
-  await user.click(within(ownFields()).getByRole("button", { name: "Mitarbeiter bearbeiten" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld bearbeiten" })
-  expect(within(dialog).queryByRole("combobox", { name: "Typ" })).toBeNull()
-  expect(within(dialog).getByText("Text")).toBeInTheDocument()
+  await user.click(within(ownFields()).getByRole("link", { name: "Mitarbeiter" }))
+  const form = await fieldPage()
+  expect(within(form).queryByRole("combobox", { name: "Typ" })).toBeNull()
+  expect(await within(form).findByText("Text")).toBeInTheDocument()
 
-  await user.click(within(dialog).getByRole("button", { name: "Typ ändern…" }))
-  await user.click(within(dialog).getByRole("combobox", { name: "Neuer Typ" }))
+  await user.click(within(form).getByRole("button", { name: "Typ ändern…" }))
+  await user.click(within(form).getByRole("combobox", { name: "Neuer Typ" }))
   await user.click(await screen.findByRole("option", { name: "Zahl" }))
-  expect(await within(dialog).findByText("3 Werte lassen sich nicht umwandeln: viele, ca. 5, ?")).toBeInTheDocument()
-  expect(within(dialog).getByText(/Vorher wird eine Sicherung angelegt\./)).toBeInTheDocument()
-  await user.click(within(dialog).getByRole("button", { name: "Typ ändern" }))
+  expect(await within(form).findByText("3 Werte lassen sich nicht umwandeln: viele, ca. 5, ?")).toBeInTheDocument()
+  expect(within(form).getByText(/Vorher wird eine Sicherung angelegt\./)).toBeInTheDocument()
+  await user.click(within(form).getByRole("button", { name: "Typ ändern" }))
 
   await vi.waitFor(async () => expect((await api.customFields("customer"))[0].fieldType).toBe("number"))
-  expect(screen.queryByRole("dialog", { name: "Feld bearbeiten" })).toBeNull()
+  expect(await screen.findByRole("table", { name: "Felder" })).toBeInTheDocument()
 })
 
-test("undo_from_history", async () => {
+test("history_opens_in_a_drawer_filtered_to_the_model", async () => {
   const api = await open(async (api) => {
     await api.customFieldCreate("customer", textField("Branche"))
+    await api.customFieldCreate("article", textField("EAN"))
   })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Verlauf" }))
-  const history = await screen.findByRole("list", { name: "Verlauf" })
+  const drawer = await screen.findByRole("dialog", { name: "Verlauf" })
+  const history = within(drawer).getByRole("list", { name: "Verlauf" })
+  expect(within(history).queryByText("Feld „EAN“ angelegt")).toBeNull()
   const created = within(history).getByText("Feld „Branche“ angelegt").closest("li")!
-  expect(within(created).getByText("Firma")).toBeInTheDocument()
   await user.click(within(created).getByRole("button", { name: "Zurücknehmen" }))
 
   expect(await within(history).findByText("Feld „Branche“ archiviert")).toBeInTheDocument()
   expect((await api.customFields("customer"))[0].status).toBe("archived")
-  expect(within(ownFields()).queryByText("Branche")).toBeNull()
+  await vi.waitFor(() => expect(within(ownFields()).queryByText("Branche")).toBeNull())
 })
 
 test("reorders_with_move_buttons", async () => {
@@ -167,21 +286,21 @@ test("reorders_with_move_buttons", async () => {
   await user.click(within(ownFields()).getByRole("button", { name: "Zweites nach oben" }))
   await vi.waitFor(async () => expect((await api.customFields("customer")).map((f) => f.label)).toEqual(["Zweites", "Erstes"]))
   await vi.waitFor(() =>
-    expect(within(ownFields()).getAllByRole("listitem").map((li) => li.querySelector(".label")?.textContent)).toEqual(["Zweites", "Erstes"]),
+    expect(within(ownFields()).getAllByRole("row").map((r) => r.querySelector(".label")?.textContent)).toEqual(["Zweites", "Erstes"]),
   )
 })
 
-test("validation_error_shown_in_dialog", async () => {
+test("validation_error_shown_on_field_page", async () => {
   await open(async (api) => {
     await api.customFieldCreate("customer", textField("Branche"))
   })
   const user = userEvent.setup()
   await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
-  await user.type(within(dialog).getByRole("textbox", { name: "Beschriftung" }), "Branche")
-  await user.click(within(dialog).getByRole("button", { name: "Feld anlegen" }))
-  expect(await within(dialog).findByText("Schlüssel ist bereits vergeben")).toBeInTheDocument()
-  expect(screen.getByRole("dialog", { name: "Feld hinzufügen" })).toBeInTheDocument()
+  const form = await fieldPage()
+  await user.type(within(form).getByRole("textbox", { name: "Beschriftung" }), "Branche")
+  await user.click(within(form).getByRole("button", { name: "Feld anlegen" }))
+  expect(await within(form).findByText("Schlüssel ist bereits vergeben")).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/datamodel/company/new")
 })
 
 test("damaged_field_is_read_only_with_badge", async () => {
@@ -191,30 +310,31 @@ test("damaged_field_is_read_only_with_badge", async () => {
     const list = api.customFields.bind(api)
     api.customFields = async (model) => (await list(model)).map((x) => (x.id === f.id ? { ...x, status: "damaged" as const } : x))
   })
-  const row = within(ownFields()).getByText("Kaputt").closest("li")!
+  const row = rowOf(ownFields(), "Kaputt")
   expect(within(row).getByText("Beschädigt")).toBeInTheDocument()
   expect(within(row).getByText(/Spalte fehlt/)).toBeInTheDocument()
-  expect(within(row).queryByRole("button", { name: "Kaputt bearbeiten" })).toBeNull()
+  expect(within(row).queryByRole("link", { name: "Kaputt" })).toBeNull()
   expect(within(row).queryByRole("button", { name: "Kaputt archivieren" })).toBeNull()
 })
 
-test("key_change_survives_saving_other_settings_tab", async () => {
+test("key_change_survives_saving_other_settings_section", async () => {
   const api = await open(async (api) => {
     await api.customFieldCreate("customer", textField("Branche"))
     const s = await api.settingsGet()
     await api.settingsSave({ ...s, introText: "Branche {kunde.branche}", offerIntroText: "Für {kunde.branche}" })
   })
   const user = userEvent.setup()
-  await user.click(await within(ownFields()).findByRole("button", { name: "Branche bearbeiten" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld bearbeiten" })
-  const key = within(dialog).getByRole("textbox", { name: "Schlüssel" })
+  await user.click(await within(ownFields()).findByRole("link", { name: "Branche" }))
+  const form = await fieldPage()
+  const key = within(form).getByRole("textbox", { name: "Schlüssel" })
+  await vi.waitFor(() => expect(key).toHaveValue("branche"))
   await user.clear(key)
   await user.type(key, "sektor")
-  await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
+  await user.click(within(form).getByRole("button", { name: "Speichern" }))
   await vi.waitFor(async () => expect((await api.settingsGet()).introText).toBe("Branche {kunde.sektor}"))
-  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Feld bearbeiten" })).toBeNull())
+  await screen.findByRole("table", { name: "Felder" })
 
-  await user.click(within(screen.getByRole("tablist", { name: "Bereiche der Einstellungen" })).getByRole("tab", { name: "Rechnung" }))
+  await user.click(within(screen.getByRole("navigation", { name: "Einstellungen" })).getByRole("link", { name: "Rechnungen" }))
   expect(await screen.findByRole("textbox", { name: "Einleitungstext" })).toHaveValue("Branche {kunde.sektor}")
   await user.click(screen.getByRole("button", { name: "Speichern" }))
   await vi.waitFor(() => expect(api.calls.settingsSave?.length).toBe(2))
@@ -223,37 +343,24 @@ test("key_change_survives_saving_other_settings_tab", async () => {
   expect(saved.offerIntroText).toBe("Für {kunde.sektor}")
 })
 
-test("models_are_listed_separately_without_applies_to", async () => {
-  await open()
-  const user = userEvent.setup()
-  const models = screen.getByRole("tablist", { name: "Modelle" })
-  expect(within(models).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Firma", "Kontakt", "Projekt", "Angebot", "Rechnung", "Artikel", "Notiz"])
-  expect(within(models).getByRole("tab", { name: "Firma" })).toHaveAttribute("aria-selected", "true")
-  for (const name of ["Firma", "Kontakt", "Notiz"]) {
-    await user.click(within(models).getByRole("tab", { name }))
-    await user.click(await screen.findByRole("button", { name: "Feld hinzufügen" }))
-    const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
-    expect(within(dialog).queryByText("Gilt für")).toBeNull()
-    await user.click(within(dialog).getByRole("button", { name: "Abbrechen" }))
-    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Feld hinzufügen" })).toBeNull())
-  }
-  expect(screen.queryByText("Gilt für")).toBeNull()
-})
-
 test("contact_fields_live_in_their_own_model", async () => {
   const api = await open(async (api) => {
     await api.customFieldCreate("company", textField("Branche"))
-  })
+  }, "person")
   const user = userEvent.setup()
-  expect(within(ownFields()).getByText("Branche")).toBeInTheDocument()
-  await user.click(screen.getByRole("tab", { name: "Kontakt" }))
-  await vi.waitFor(() => expect(within(ownFields()).queryByText("Branche")).toBeNull())
+  expect(within(ownFields()).queryByText("Branche")).toBeNull()
+  expect(within(systemFields()).getByText("Vorname")).toBeInTheDocument()
   await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
-  const dialog = await screen.findByRole("dialog", { name: "Feld hinzufügen" })
-  await user.type(within(dialog).getByRole("textbox", { name: "Beschriftung" }), "Durchwahl")
-  await user.click(within(dialog).getByRole("button", { name: "Feld anlegen" }))
-  expect(await within(ownFields()).findByText("Durchwahl")).toBeInTheDocument()
+  const form = await fieldPage()
+  expect(within(form).queryByText("Gilt für")).toBeNull()
+  await user.type(within(form).getByRole("textbox", { name: "Beschriftung" }), "Durchwahl")
+  await user.click(within(form).getByRole("button", { name: "Feld anlegen" }))
+  expect(await within(await screen.findByRole("rowgroup", { name: "Eigene Felder" })).findByText("Durchwahl")).toBeInTheDocument()
   expect((await api.customFields("person")).map((f) => f.label)).toEqual(["Durchwahl"])
   expect((await api.customFields("company")).map((f) => f.label)).toEqual(["Branche"])
-  expect(screen.queryByText(/nur Kontakte|nur Firmen/)).toBeNull()
+})
+
+test("unknown_model_falls_back_to_overview", async () => {
+  await start("#/settings/datamodel/unknown")
+  expect(await screen.findByRole("table", { name: "Modelle" })).toBeInTheDocument()
 })

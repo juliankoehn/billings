@@ -50,7 +50,7 @@
 </script>
 
 <section class="crm-tags" aria-labelledby="tags-heading">
-  <h3 class="group" id="tags-heading">Tags</h3>
+  <h2 class="section-title" id="tags-heading">Tags</h2>
   <p class="muted intro">Tags gelten gemeinsam für Firmen und Kontakte. Archivierte Tags bleiben an Datensätzen, lassen sich aber nicht neu vergeben.</p>
   {#if tags.length}
     <ul class="crm-rows" aria-label="Tags">

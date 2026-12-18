@@ -1,33 +1,39 @@
 <script lang="ts">
   import { Button } from "@ui-sdk/svelte/button"
   import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox"
-  import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
   import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
   import { Input } from "@ui-sdk/svelte/input"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
-  import { CheckIcon } from "@lucide/svelte"
+  import { CheckIcon, ChevronLeftIcon } from "@lucide/svelte"
   import { untrack } from "svelte"
   import { toApiError, useApi } from "../../lib/api/client"
   import type { CustomField } from "../../lib/api/generated/CustomField"
   import type { CustomModel } from "../../lib/api/generated/CustomModel"
   import type { FieldType } from "../../lib/api/generated/FieldType"
   import type { TypeChangePreview } from "../../lib/api/generated/TypeChangePreview"
+  import { useRouter } from "../../lib/router.svelte"
   import { toast } from "../../lib/toast"
   import TextField from "../TextField.svelte"
+  import FieldConfirm from "./FieldConfirm.svelte"
   import { LINK_TARGETS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
 
   interface Props {
-    open: boolean
     model: CustomModel
-    field: CustomField | null
-    onsaved: () => void
+    /** `null`: neues Feld anlegen. */
+    fieldId: string | null
+    onchange?: () => void
   }
 
   type OptionDraft = { uid: number; id: string; label: string; hidden: boolean }
 
-  let { open = $bindable(), model, field, onsaved }: Props = $props()
+  const { model, fieldId, onchange }: Props = $props()
   const api = useApi()
+  const router = useRouter()
+  const back = $derived(`#/settings/datamodel/${model}`)
+  let field = $state<CustomField | null>(null)
+  let loaded = $state(false)
+  let confirm = $state<FieldConfirm>()
   const SHOWN_FAILURES = 10
 
   let label = $state("")
@@ -53,8 +59,27 @@
   const retypeChoices = $derived(TYPES.filter((t) => t !== field?.fieldType))
 
   $effect(() => {
-    if (open) untrack(reset)
+    if (!fieldId) {
+      untrack(reset)
+      loaded = true
+      return
+    }
+    api
+      .customFields(model)
+      .then((list) => {
+        field = list.find((f) => f.id === fieldId) ?? null
+        reset()
+      })
+      .catch((e) => toast(toApiError(e).message))
+      .finally(() => (loaded = true))
   })
+
+  const editable = $derived(!field || field.status === "active")
+
+  function done() {
+    onchange?.()
+    router.navigate(back)
+  }
 
   $effect(() => {
     if (!keyTouched) key = suggestKey(label)
@@ -130,8 +155,7 @@
         })
         toast(`Feld „${created.label}“ angelegt`)
       }
-      open = false
-      onsaved()
+      done()
     } catch (e) {
       take(e)
     } finally {
@@ -145,8 +169,7 @@
     try {
       const changed = await api.customFieldChangeType(field.id, retypeTo)
       toast(`Typ von „${changed.label}“ geändert`, { description: "Vorher wurde eine Sicherung angelegt." })
-      open = false
-      onsaved()
+      done()
     } catch (e) {
       previewError = toApiError(e).message
     } finally {
@@ -157,12 +180,19 @@
   const plural = (n: number) => (n === 1 ? "1 Wert lässt" : `${n} Werte lassen`)
 </script>
 
-<Dialog bind:open container={document.body}>
-  <DialogBackdrop />
-  <DialogContent class="form-dialog">
-    <DialogTitle>{field ? "Feld bearbeiten" : "Feld hinzufügen"}</DialogTitle>
-    <DialogDescription>Eigenes Feld am Modell {modelLabel(model)}.</DialogDescription>
-    <form onsubmit={submit} class="dialog-form">
+<div class="dm-page field-page">
+  <a class="back" href={back}><ChevronLeftIcon aria-hidden="true" class="icon" />{modelLabel(model)}</a>
+  {#if !loaded}
+    <p class="muted">Lädt …</p>
+  {:else if fieldId && !field}
+    <p class="muted">Dieses Feld gibt es nicht mehr.</p>
+  {:else if !editable}
+    <h2 class="section-title">{field?.label}</h2>
+    <p class="muted">Dieses Feld lässt sich hier nicht bearbeiten.</p>
+  {:else}
+    <h2 class="section-title" id="field-heading">{field ? "Feld bearbeiten" : "Feld hinzufügen"}</h2>
+    <p class="muted lead">Eigenes Feld am Modell {modelLabel(model)}.</p>
+    <form onsubmit={submit} class="dialog-form" aria-labelledby="field-heading">
       {#if general}<p class="bad wide" role="alert">{general}</p>{/if}
       <TextField label="Beschriftung" bind:value={label} error={issues.label} />
       <TextField
@@ -272,15 +302,35 @@
         </Field>
       {/if}
 
-      <div class="dialog-actions wide">
-        <DialogClose type="button">Abbrechen</DialogClose>
+      <div class="form-actions wide">
+        {#if field}
+          <Button type="button" class="quiet-button archive" disabled={saving} onclick={() => field && confirm?.archive(field)}>Archivieren…</Button>
+        {/if}
+        <Button type="button" onclick={() => router.navigate(back)}>Abbrechen</Button>
         <Button type="submit" data-variant="solid" disabled={saving}>{field ? "Speichern" : "Feld anlegen"}</Button>
       </div>
     </form>
-  </DialogContent>
-</Dialog>
+  {/if}
+</div>
+
+<FieldConfirm bind:this={confirm} ondone={(ok) => { if (ok) done() }} />
 
 <style>
+  .field-page {
+    max-width: 44rem;
+  }
+  .lead {
+    margin: -0.5rem 0 1rem;
+  }
+  .form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.5rem;
+  }
+  .form-actions :global(.archive) {
+    margin-inline-end: auto;
+  }
   .switch-row,
   .check-row {
     display: flex;

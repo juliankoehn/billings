@@ -86,7 +86,7 @@
 </script>
 
 <section class="crm-status" aria-labelledby="status-heading">
-  <h3 class="group" id="status-heading">Status</h3>
+  <h2 class="section-title" id="status-heading">Status</h2>
   <ul class="crm-rows" aria-label="Status">
     {#each statuses as s, index (s.id)}
       <li data-archived={s.archived ? "" : undefined}>

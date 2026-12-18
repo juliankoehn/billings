@@ -46,6 +46,7 @@ pub fn line(title: &str, qty: Decimal, price: Decimal, rate: Decimal) -> LineInp
         tax_rate: rate,
         time_entry_ids: Vec::new(),
         offer_line_id: None,
+        quantity_locked: false,
     }
 }
 

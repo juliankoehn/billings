@@ -4,4 +4,8 @@ export type TimeEntryInput = { projectId: string, date: string, minutes: number,
 /**
  * Leistung des Eintrags; ohne Angabe die Standard-Leistung des Projekts.
  */
-articleId: string | null, billable: boolean, };
+articleId: string | null, billable: boolean, 
+/**
+ * Menge bei Tages-, Mengen- und Pauschalbuchungen (Leistung nicht in Stunden); bei Zeit ignoriert.
+ */
+quantity?: string | null, };

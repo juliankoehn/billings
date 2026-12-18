@@ -1,4 +1,5 @@
 <script lang="ts">
+  const UNIT_SHORT: Record<string, string> = { HUR: "h", DAY: "Tag", MON: "Mon.", H87: "Stk.", LS: "pausch." }
   import type { Booking } from "../../lib/api/generated/Booking"
   import { formatDate, formatMoney, formatNumber } from "../../lib/format"
 
@@ -42,7 +43,7 @@
         <td>{b.projectName ?? ""}</td>
         <td>{b.service}</td>
         <td class="title">{b.title}</td>
-        <td class="num">{formatNumber(b.quantity)} {b.unitCode === "HUR" ? "h" : ""}</td>
+        <td class="num">{formatNumber(b.quantity)} {UNIT_SHORT[b.unitCode] ?? ""}</td>
         <td class="num">{formatMoney(b.net)}</td>
       </tr>
     {/each}

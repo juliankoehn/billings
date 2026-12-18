@@ -108,6 +108,7 @@ fn as_input(inv: &Invoice) -> Vec<LineInput> {
             tax_rate: l.tax_rate,
             time_entry_ids: Vec::new(),
             offer_line_id: l.offer_line_id,
+            quantity_locked: false,
         })
         .collect()
 }
@@ -146,6 +147,7 @@ fn offer_line_ids_survive_draft_edit() {
         tax_rate: dec!(19),
         time_entry_ids: Vec::new(),
         offer_line_id: None,
+        quantity_locked: false,
     });
     let saved = t
         .core

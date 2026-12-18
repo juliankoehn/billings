@@ -62,6 +62,8 @@ pub struct ProjectRate {
     pub effective_rate: Decimal,
     #[ts(type = "string")]
     pub tax_rate: Decimal,
+    /// Einheit des Produkts: `HUR` = Zeitbuchung, sonst Buchung mit Menge (Tag, Pauschale, Stück …).
+    pub unit_code: String,
 }
 
 /// Ansprechperson eines Projekts: Kontakt der Empfänger-Firma mit Rolle.

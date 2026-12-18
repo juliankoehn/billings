@@ -35,6 +35,7 @@ fn product(t: &TestCore, title: &str, unit: &str) -> Uuid {
             unit_code: unit.into(),
             unit_price: dec!(100),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id
@@ -214,6 +215,7 @@ fn service_groups_follow_article_id() {
         unit_code: "HUR".into(),
         unit_price: dec!(100),
         tax_rate: dec!(19),
+        custom: None,
     };
     t.core.articles().update(p, input.clone()).unwrap();
     let r = t.core.reports().run(&year(2026)).unwrap();

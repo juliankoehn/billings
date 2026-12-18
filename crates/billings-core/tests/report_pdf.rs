@@ -42,6 +42,7 @@ fn seed(t: &TestCore) -> String {
             unit_code: "HUR".into(),
             unit_price: dec!(100),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id;

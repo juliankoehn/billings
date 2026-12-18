@@ -350,7 +350,10 @@ fn system_fields_json_is_up_to_date() {
         });
     let path = dir.join("systemFields.json");
     let want = system_fields_json();
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    // Windows-Checkouts können die Datei mit CRLF auschecken (core.autocrlf).
+    let have = std::fs::read_to_string(&path)
+        .unwrap_or_default()
+        .replace("\r\n", "\n");
     if have != want {
         std::fs::write(&path, &want).unwrap();
         panic!(

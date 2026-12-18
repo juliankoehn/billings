@@ -33,6 +33,7 @@
     articleId: string
     title: string
     catalogPrice: string
+    unitCode: string
     hourlyRate: string
   }
 
@@ -43,6 +44,8 @@
 
   let catalog = $state<Article[]>([])
   let taxRates = $state<string[]>([])
+  let units = $state<{ code: string; label: string }[]>([])
+  let newUnit = $state("HUR")
   let customer = $state<string | null>(null)
   let name = $state("")
   let number = $state("")
@@ -68,7 +71,9 @@
   /** Ansprechpersonen gehören zur Empfänger-Firma: Wechselt der Empfänger, entfallen sie. */
   const recipientChanged = $derived(!!project && customer !== project.customerId)
   const dropsContacts = $derived(recipientChanged && (project?.contacts.length ?? 0) > 0)
-  const hourProducts = $derived(catalog.filter((a) => a.unitCode === "HUR" && !rates.some((r) => r.articleId === a.id)))
+  const products = $derived(catalog.filter((a) => !rates.some((r) => r.articleId === a.id)))
+  const unitName = (code: string) => units.find((u) => u.code === code)?.label ?? code
+  const per = (code: string) => (code === "HUR" ? "h" : unitName(code))
   const toInput = (v: string | null) => (v ?? "").replace(".", ",")
 
   $effect(() => {
@@ -89,7 +94,7 @@
     includeTimeReport = project?.includeTimeReport ?? true
     notes = project?.notes ?? ""
     rates = (project?.rates ?? []).map((r) => ({
-      articleId: r.articleId, title: r.title, catalogPrice: r.catalogPrice, hourlyRate: toInput(r.hourlyRate),
+      articleId: r.articleId, title: r.title, catalogPrice: r.catalogPrice, unitCode: r.unitCode, hourlyRate: toInput(r.hourlyRate),
     }))
     customFields = null
     customValues = {}
@@ -102,6 +107,7 @@
     void Promise.all([api.articlesList(), api.settingsGet()]).then(([a, s]) => {
       catalog = a
       taxRates = s.taxRates
+      units = s.units
       newTax = s.taxRates[0] ?? "19"
     })
   })
@@ -109,7 +115,7 @@
   function addFromCatalog(articleId: string | null) {
     const a = catalog.find((x) => x.id === articleId)
     if (!a) return
-    rates.push({ articleId: a.id, title: a.title, catalogPrice: a.unitPrice, hourlyRate: "" })
+    rates.push({ articleId: a.id, title: a.title, catalogPrice: a.unitPrice, unitCode: a.unitCode, hourlyRate: "" })
   }
 
   function moveUp(index: number) {
@@ -124,9 +130,9 @@
     if (unitPrice === null) localErrors.newRate = "Keine gültige Zahl, z. B. 95,00"
     if (unitPrice === null || !newTitle.trim()) return
     try {
-      const a = await api.articlesCreate({ title: newTitle, description: "", unitCode: "HUR", unitPrice, taxRate: newTax })
+      const a = await api.articlesCreate({ title: newTitle, description: "", unitCode: newUnit, unitPrice, taxRate: newTax })
       catalog = [...catalog, a]
-      rates.push({ articleId: a.id, title: a.title, catalogPrice: a.unitPrice, hourlyRate: "" })
+      rates.push({ articleId: a.id, title: a.title, catalogPrice: a.unitPrice, unitCode: a.unitCode, hourlyRate: "" })
       toast("Leistung im Produktkatalog angelegt")
       creating = false
       newTitle = ""
@@ -246,24 +252,24 @@
             {#each rates as r, i (r.articleId)}
               <li>
                 <span class="title">{r.title}{#if i === 0}<span class="std"> · Standard</span>{/if}</span>
-                <span class="catalog">Katalog {formatMoney(r.catalogPrice)}/h</span>
-                <Input bind:value={r.hourlyRate} inputmode="decimal" placeholder="eigener Satz" aria-label={`Projektsatz ${r.title}`} aria-invalid={err(`rate.${i}`) ? "true" : undefined} />
+                <span class="catalog">Katalog {formatMoney(r.catalogPrice)}/{per(r.unitCode)}</span>
+                <Input bind:value={r.hourlyRate} inputmode="decimal" placeholder="eigener Preis" aria-label={`Projektpreis ${r.title}`} aria-invalid={err(`rate.${i}`) ? "true" : undefined} />
                 {#if i > 0}<Button type="button" aria-label={`${r.title} nach oben`} onclick={() => moveUp(i)}><ArrowUp size={16} aria-hidden="true" /></Button>{/if}
                 <Button type="button" aria-label={`${r.title} entfernen`} onclick={() => rates.splice(i, 1)}><Trash2 size={16} aria-hidden="true" /></Button>
               </li>
             {/each}
           </ul>
         {:else}
-          <p class="hint">Noch keine Leistungen. Ohne Leistung fragt „Stunden abrechnen“ nach dem Satz.</p>
+          <p class="hint">Noch keine Leistungen. Ohne Leistung fragt „Buchungen abrechnen“ nach dem Stundensatz. Eine Leistung bestimmt auch die Buchungsart: Stunde = Zeit, Tag, Stück oder Pauschale = Menge.</p>
         {/if}
         {#if errors.for("rates")}<p class="error" role="alert">{errors.for("rates")}</p>{/if}
         <div class="add">
           <Field>
             <FieldLabel>Aus Katalog übernehmen</FieldLabel>
-            <Select value={null} onValueChange={(v) => addFromCatalog(v as string | null)} items={hourProducts.map((a) => ({ value: a.id, label: a.title }))}>
-              <SelectTrigger><SelectValue placeholder={hourProducts.length ? "Stunden-Produkt wählen" : "keine weiteren Stunden-Produkte"} /></SelectTrigger>
+            <Select value={null} onValueChange={(v) => addFromCatalog(v as string | null)} items={products.map((a) => ({ value: a.id, label: a.title }))}>
+              <SelectTrigger><SelectValue placeholder={products.length ? "Produkt wählen" : "keine weiteren Produkte"} /></SelectTrigger>
               <SelectContent>
-                {#each hourProducts as a (a.id)}<SelectItem value={a.id}>{a.title} · {formatMoney(a.unitPrice)}/h</SelectItem>{/each}
+                {#each products as a (a.id)}<SelectItem value={a.id}>{a.title} · {formatMoney(a.unitPrice)}/{per(a.unitCode)}</SelectItem>{/each}
               </SelectContent>
             </Select>
           </Field>
@@ -272,7 +278,14 @@
         {#if creating}
           <div class="new-service">
             <TextField label="Bezeichnung der Leistung" bind:value={newTitle} error={localErrors.newTitle ?? errors.for("title")} />
-            <TextField label="Stundensatz" bind:value={newRate} inputmode="decimal" error={localErrors.newRate ?? errors.for("unitPrice")} placeholder="95,00" />
+            <Field>
+              <FieldLabel>Buchungsart</FieldLabel>
+              <Select bind:value={newUnit} items={units.map((u) => ({ value: u.code, label: u.code === "HUR" ? "Zeit (Stunden)" : u.label }))}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>{#each units as u (u.code)}<SelectItem value={u.code}>{u.code === "HUR" ? "Zeit (Stunden)" : u.label}</SelectItem>{/each}</SelectContent>
+              </Select>
+            </Field>
+            <TextField label={newUnit === "HUR" ? "Stundensatz" : `Preis je ${unitName(newUnit)}`} bind:value={newRate} inputmode="decimal" error={localErrors.newRate ?? errors.for("unitPrice")} placeholder="95,00" />
             <Field>
               <FieldLabel>Steuersatz</FieldLabel>
               <Select bind:value={newTax} items={taxRates.map((r) => ({ value: r, label: `${r} %` }))}>

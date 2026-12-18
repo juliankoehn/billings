@@ -49,6 +49,9 @@ import type { OrderConfirmation } from "./generated/OrderConfirmation"
 import type { OrderConfirmationInput } from "./generated/OrderConfirmationInput"
 import type { InvoiceDesign } from "./generated/InvoiceDesign"
 import type { LetterheadSlot } from "./generated/LetterheadSlot"
+import type { MailAccount } from "./generated/MailAccount"
+import type { MailClientInfo } from "./generated/MailClientInfo"
+import type { MailSettings } from "./generated/MailSettings"
 import type { Settings } from "./generated/Settings"
 import type { ValidationIssue } from "./generated/ValidationIssue"
 import type { CustomField } from "./generated/CustomField"
@@ -145,6 +148,12 @@ export interface BillingsApi {
   invoicesMarkUnpaid(id: string): Promise<Invoice>
   invoicesCancel(id: string): Promise<Invoice>
   invoicesOpenPdf(id: string): Promise<void>
+  /** Bereitet die Rechnungsmail mit PDF im eingestellten Mailprogramm vor (sendet nicht). */
+  invoicesComposeMail(id: string): Promise<void>
+  mailClients(): Promise<MailClientInfo[]>
+  mailAccounts(client: string): Promise<MailAccount[]>
+  mailSettingsGet(): Promise<MailSettings>
+  mailSettingsSave(settings: MailSettings): Promise<MailSettings>
   invoicesRevealXml(id: string): Promise<void>
   invoicesSavePdfAs(id: string): Promise<string | null>
   articlesList(): Promise<Article[]>

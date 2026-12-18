@@ -64,7 +64,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Project> {
 
 fn load_rates(conn: &Connection, project_id: Uuid) -> Result<Vec<ProjectRate>> {
     let mut stmt = conn.prepare(
-        "SELECT s.article_id, a.title, a.unit_price, s.hourly_rate, a.tax_rate
+        "SELECT s.article_id, a.title, a.unit_price, s.hourly_rate, a.tax_rate, a.unit_code
          FROM project_services s JOIN articles a ON a.id = s.article_id
          WHERE s.project_id = ?1 ORDER BY s.position",
     )?;
@@ -79,6 +79,7 @@ fn load_rates(conn: &Connection, project_id: Uuid) -> Result<Vec<ProjectRate>> {
                 hourly_rate,
                 effective_rate: hourly_rate.unwrap_or(catalog_price),
                 tax_rate: Decimal::from_str(&r.get::<_, String>(4)?).map_err(conv)?,
+                unit_code: r.get(5)?,
             })
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -265,20 +266,15 @@ fn validate(conn: &Connection, input: &ProjectInput, current: Option<Uuid>) -> R
     }
     let mut seen = Vec::new();
     for rate in &input.rates {
-        let unit: Option<String> = conn
+        let exists: Option<i64> = conn
             .query_row(
-                "SELECT unit_code FROM articles WHERE id = ?1 AND deleted_at IS NULL",
+                "SELECT 1 FROM articles WHERE id = ?1 AND deleted_at IS NULL",
                 [rate.article_id.to_string()],
                 |r| r.get(0),
             )
             .optional()?;
-        match unit {
-            None => issues.push(ValidationIssue::new("rates", "Leistung nicht gefunden")),
-            Some(u) if u != "HUR" => issues.push(ValidationIssue::new(
-                "rates",
-                "Leistung muss in Stunden abgerechnet werden",
-            )),
-            Some(_) => {}
+        if exists.is_none() {
+            issues.push(ValidationIssue::new("rates", "Leistung nicht gefunden"));
         }
         if seen.contains(&rate.article_id) {
             issues.push(ValidationIssue::new("rates", "Leistung ist doppelt"));
@@ -287,7 +283,7 @@ fn validate(conn: &Connection, input: &ProjectInput, current: Option<Uuid>) -> R
         if rate.hourly_rate.is_some_and(|v| v < Decimal::ZERO) {
             issues.push(ValidationIssue::new(
                 "rates",
-                "Stundensatz darf nicht negativ sein",
+                "Preis darf nicht negativ sein",
             ));
         }
     }
@@ -642,7 +638,7 @@ pub(crate) fn compute_stats(
     let mut nonbillable_minutes = 0u32;
     let mut unbilled = Decimal::ZERO;
     let mut stmt = conn.prepare(
-        "SELECT minutes, billable, invoice_id IS NULL, article_id FROM time_entries
+        "SELECT minutes, billable, invoice_id IS NULL, article_id, quantity FROM time_entries
          WHERE project_id = ?1 AND running_since IS NULL",
     )?;
     let rows = stmt.query_map([p.id.to_string()], |r| {
@@ -651,10 +647,11 @@ pub(crate) fn compute_stats(
             r.get::<_, bool>(1)?,
             r.get::<_, bool>(2)?,
             r.get::<_, Option<String>>(3)?,
+            r.get::<_, Option<String>>(4)?,
         ))
     })?;
     for row in rows {
-        let (minutes, billable, open, article) = row?;
+        let (minutes, billable, open, article, quantity) = row?;
         if !billable {
             nonbillable_minutes += minutes;
         } else if open {
@@ -664,7 +661,10 @@ pub(crate) fn compute_stats(
                 .or_else(|| p.rates.first())
                 .map(|r| r.effective_rate)
                 .unwrap_or_default();
-            unbilled += minutes_to_hours(minutes) * rate;
+            unbilled += match quantity {
+                Some(q) => Decimal::from_str(&q).map_err(conv)? * rate,
+                None => minutes_to_hours(minutes) * rate,
+            };
         }
     }
 

@@ -58,6 +58,7 @@
   let related = $state<Invoice | null>(null)
   let products = $state<Article[]>([])
   let settings = $state<Settings | null>(null)
+  let mailReady = $state(false)
   let customerId = $state<string | null>(null)
   let attentionId = $state<string | null>(null)
   let invoiceDate = $state<string | null>(null)
@@ -133,6 +134,7 @@
       unitPrice: toInput(l.unitPrice),
       taxRate: l.taxRate,
       timeEntryIds: l.timeEntryIds,
+      quantityLocked: l.quantityLocked ?? false,
       offerLineId: l.offerLineId ?? null,
     }))
   }
@@ -144,6 +146,7 @@
     if (loaded) [customFields, customValues] = loaded
     products = prods
     settings = s
+    mailReady = !!(await api.mailSettingsGet().catch(() => null))?.client
     load(inv)
     ready = true
   })
@@ -197,6 +200,7 @@
         unitPrice: parsed[i].unitPrice!,
         taxRate: l.taxRate,
         timeEntryIds: [...l.timeEntryIds],
+        quantityLocked: l.quantityLocked ?? false,
         offerLineId: l.offerLineId,
       })),
     }
@@ -336,6 +340,15 @@
     }
   }
 
+  async function composeMail(invoiceId: string) {
+    try {
+      await api.invoicesComposeMail(invoiceId)
+      toast("Mail vorbereitet", { description: "Bitte im Mailprogramm prüfen und absenden." })
+    } catch (e) {
+      toast("Mail konnte nicht vorbereitet werden", { description: toApiError(e).message })
+    }
+  }
+
   async function duplicate() {
     if (!readOnly && !(await flush())) {
       toast("Bitte zuerst die markierten Eingaben korrigieren")
@@ -401,6 +414,7 @@
       {#if readOnly}
         <Button onclick={() => openPdf(id)}>PDF öffnen</Button>
         <Button onclick={() => savePdf(id)}>PDF speichern unter…</Button>
+        {#if mailReady && invoice.pdfFile}<Button onclick={() => composeMail(id)}>Per Mail senden</Button>{/if}
         {#if invoice.xmlFile}<Button onclick={() => api.invoicesRevealXml(id).catch((e) => toast("XML nicht gefunden", { description: toApiError(e).message }))}>E-Rechnung (XML) zeigen</Button>{/if}
         {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
         {#if isClaim(invoice.kind) && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}

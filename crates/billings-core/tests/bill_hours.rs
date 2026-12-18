@@ -85,6 +85,7 @@ impl Fixture {
                 note: note.into(),
                 article_id: service,
                 billable: true,
+                quantity: None,
             })
             .unwrap()
             .id
@@ -106,6 +107,7 @@ impl Fixture {
                 unit_price: None,
                 tax_rate: None,
                 time_report: false,
+                overrides: Vec::new(),
             },
             d(2026, 12, 2),
         )
@@ -245,6 +247,7 @@ fn autosave_keeps_links_and_quantity() {
             tax_rate: l.tax_rate,
             time_entry_ids: l.time_entry_ids.clone(),
             offer_line_id: l.offer_line_id,
+            quantity_locked: l.quantity_locked,
         })
         .collect();
     lines.push(line("Extra", dec!(1), dec!(10), dec!(19)));
@@ -319,6 +322,7 @@ fn customer_change_blocked_with_hour_lines() {
                 tax_rate: l.tax_rate,
                 time_entry_ids: l.time_entry_ids.clone(),
                 offer_line_id: l.offer_line_id,
+                quantity_locked: l.quantity_locked,
             })
             .collect(),
     );
@@ -395,6 +399,7 @@ fn nonbillable_entries_rejected() {
                 note: String::new(),
                 article_id: None,
                 billable: false,
+                quantity: None,
             })
             .unwrap()
             .id;
@@ -437,6 +442,7 @@ fn bill_without_services_needs_rate() {
             note: String::new(),
             article_id: None,
             billable: true,
+            quantity: None,
         })
         .unwrap()
         .id;
@@ -449,6 +455,7 @@ fn bill_without_services_needs_rate() {
         unit_price: None,
         tax_rate: None,
         time_report: true,
+        overrides: Vec::new(),
     };
     let err = t
         .core

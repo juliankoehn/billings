@@ -24,6 +24,9 @@ import type { NumberSequence } from "./generated/NumberSequence"
 import type { Project } from "./generated/Project"
 import type { ProjectInput } from "./generated/ProjectInput"
 import type { ProjectStats } from "./generated/ProjectStats"
+import type { MailAccount } from "./generated/MailAccount"
+import type { MailClientInfo } from "./generated/MailClientInfo"
+import type { MailSettings } from "./generated/MailSettings"
 import type { Settings } from "./generated/Settings"
 import type { TimeEntry } from "./generated/TimeEntry"
 import type { Offer } from "./generated/Offer"
@@ -83,6 +86,8 @@ export function defaultSettings(): Settings {
     confirmationIntroText: "Vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihren Auftrag zu unserem Angebot {Nummer} vom {Datum}.",
     paymentMethods: [],
     zugferd: true,
+    invoiceMailSubject: "Rechnung {Nummer}",
+    invoiceMailBody: "Guten Tag,\n\nanbei erhalten Sie die Rechnung {Nummer} über {Betrag}. Bitte überweisen Sie den Betrag bis zum {Faellig}.\n\nMit freundlichen Grüßen\n{Firma}",
     design: {
       layout: "classic",
       accent: "#1e4078",
@@ -143,6 +148,9 @@ export interface FakeSeed {
   /** Lokale Uhrzeit „jetzt“ (`YYYY-MM-DDTHH:MM`) für Aktivitäten; Standard `today` 09:00. */
   now?: string
   version?: string
+  /** Wählbare Mailprogramme; Standard: ein Test-Mailprogramm mit einem Konto. */
+  mailClients?: MailClientInfo[]
+  mailAccounts?: MailAccount[]
 }
 
 const CONTACT_FIELDS: ContactField[] = ["companyName", "firstName", "lastName", "street", "postalCode", "city", "country", "email", "phone"]
@@ -246,6 +254,9 @@ export function createFakeApi(
 ): BillingsApi & { calls: Record<string, unknown[][]>; setContact(c: Contact): void; removeContact(id: string): void } {
   const today = seed.today ?? "2026-12-01"
   let settings: Settings = { ...defaultSettings(), ...seed.settings }
+  let mailSettings: MailSettings = { client: null, account: null }
+  const mailClients: MailClientInfo[] = seed.mailClients ?? [{ id: "fake-mail", name: "Test-Mail", available: true, supportsAccounts: true }]
+  const mailAccounts: MailAccount[] = seed.mailAccounts ?? [{ id: "ich@example.de", label: "ich@example.de" }]
   let sequence: NumberSequence = { nextNumber: seed.nextNumber ?? 1, year: null }
   const customers = new Map<string, Customer>()
   const invoices = new Map<string, Invoice>()
@@ -617,7 +628,7 @@ export function createFakeApi(
         const a = articles.get(r.articleId)!
         return {
           articleId: r.articleId, title: a.title, catalogPrice: a.unitPrice, hourlyRate: r.hourlyRate,
-          effectiveRate: r.hourlyRate ?? a.unitPrice, taxRate: a.taxRate,
+          effectiveRate: r.hourlyRate ?? a.unitPrice, taxRate: a.taxRate, unitCode: a.unitCode,
         }
       }),
       createdAt, updatedAt: today,
@@ -679,7 +690,7 @@ export function createFakeApi(
       openMinutes: openOf(p).reduce((s, e) => s + e.minutes, 0),
       nonbillableMinutes: mineEntries(p.id).filter((e) => !e.billable && !e.runningSince).reduce((s, e) => s + e.minutes, 0),
       unbilledValue: p.rates.length
-        ? fix(openOf(p).reduce((s, e) => s + (e.minutes / 60) * Number(rateOf(p, e.articleId)?.effectiveRate ?? 0), 0))
+        ? fix(openOf(p).reduce((s, e) => s + (e.quantity !== null ? Number(e.quantity) : e.minutes / 60) * Number(rateOf(p, e.articleId)?.effectiveRate ?? 0), 0))
         : null,
       amountRatio: ratio(billedNet, p.budgetAmount),
       hoursRatio: ratio(billedHours, p.budgetHours),
@@ -1337,6 +1348,28 @@ export function createFakeApi(
     async invoicesOpenPdf(invoiceId) {
       track("invoicesOpenPdf", [invoiceId])
     },
+    async invoicesComposeMail(invoiceId) {
+      track("invoicesComposeMail", [invoiceId])
+      const inv = get(invoiceId)
+      if (!mailSettings.client) throw validation("client", "Kein Mailprogramm eingestellt")
+      if (!inv.pdfFile) throw validation("pdfFile", "Nur gestellte Rechnungen können per Mail gesendet werden")
+    },
+    async mailClients() {
+      return structuredClone(mailClients)
+    },
+    async mailAccounts(client) {
+      track("mailAccounts", [client])
+      return client === "fake-mail" ? structuredClone(mailAccounts) : []
+    },
+    async mailSettingsGet() {
+      return { ...mailSettings }
+    },
+    async mailSettingsSave(m) {
+      track("mailSettingsSave", [m])
+      const client = m.client?.trim() || null
+      mailSettings = { client, account: client ? m.account?.trim() || null : null }
+      return { ...mailSettings }
+    },
     async invoicesRevealXml(invoiceId) {
       track("invoicesRevealXml", [invoiceId])
     },
@@ -1420,10 +1453,13 @@ export function createFakeApi(
       track("timeCreate", [input])
       const p = projects.get(input.projectId)
       if (!p) throw notFound()
-      if (input.minutes < 1 || input.minutes > 1440) throw entryError("Dauer zwischen 1 Minute und 24 Stunden", "minutes")
       const articleId = input.articleId ?? p.rates[0]?.articleId ?? null
+      const byQuantity = (p.rates.find((r) => r.articleId === articleId)?.unitCode ?? "HUR") !== "HUR"
+      const quantity = byQuantity ? (input.quantity ?? null) : null
+      if (byQuantity && !(Number(quantity) > 0)) throw entryError("Menge größer 0, höchstens 4 Nachkommastellen", "quantity")
+      if (!byQuantity && (input.minutes < 1 || input.minutes > 1440)) throw entryError("Dauer zwischen 1 Minute und 24 Stunden", "minutes")
       const e: TimeEntry = {
-        id: id(), projectId: p.id, date: input.date, minutes: input.minutes, note: input.note.trim(), user: "",
+        id: id(), projectId: p.id, date: input.date, minutes: byQuantity ? 0 : input.minutes, quantity, note: input.note.trim(), user: "",
         runningSince: null, invoiceId: null, invoiceNumber: null, articleId,
         serviceTitle: p.rates.find((r) => r.articleId === articleId)?.title ?? null,
         billable: input.billable && p.billable, createdAt: new Date(Date.now() + idCounter).toISOString(), updatedAt: today,
@@ -1433,7 +1469,7 @@ export function createFakeApi(
     },
     async timeUpdate(entryId, input) {
       const e = editable(entryId)
-      Object.assign(e, { date: input.date, minutes: input.minutes, note: input.note.trim(), billable: input.billable, articleId: input.articleId ?? e.articleId })
+      Object.assign(e, { date: input.date, minutes: input.minutes, quantity: input.quantity ?? null, note: input.note.trim(), billable: input.billable, articleId: input.articleId ?? e.articleId })
       return withInvoice(e)
     },
     async timeDelete(entryId) {
@@ -1446,7 +1482,7 @@ export function createFakeApi(
       if (!p) throw notFound()
       stopTimer()
       const e: TimeEntry = {
-        id: id(), projectId, date: today, minutes: 0, note: "", user: "", runningSince: new Date().toISOString(),
+        id: id(), projectId, date: today, minutes: 0, quantity: null, note: "", user: "", runningSince: new Date().toISOString(),
         invoiceId: null, invoiceNumber: null, articleId: p.rates[0]?.articleId ?? null, serviceTitle: p.rates[0]?.title ?? null,
         billable: p.billable, createdAt: new Date().toISOString(), updatedAt: today,
       }
@@ -1484,16 +1520,23 @@ export function createFakeApi(
           input.grouping === "single" ? [[list, list.map(describe).join("\n")]]
           : input.grouping === "perDay" ? [...new Set(list.map((e) => e.date))].map((d) => [list.filter((e) => e.date === d), d.split("-").reverse().join(".")])
           : list.map((e) => [[e], describe(e)])
-        return groups.map(([g, description]) => ({
-          articleId: service, title: rate?.title ?? input.title ?? "Stunden", description,
-          quantity: billedHours(g.map((e) => e.minutes), p.billingIncrementMinutes), unitCode: "HUR",
-          unitPrice: rate?.effectiveRate ?? input.unitPrice!, taxRate: rate?.taxRate ?? input.taxRate ?? settings.taxRates[0],
-          timeEntryIds: g.map((e) => e.id),
-          offerLineId: null,
-        }))
+        const over = input.overrides?.find((o) => (o.articleId ?? null) === (service ?? null))
+        if (over?.quantity && groups.length !== 1) throw entryError("Eine feste Menge geht nur bei einer Position je Leistung – „Zusammenfassen“ wählen", "overrides")
+        return groups.map(([g, description]) => {
+          const byQuantity = g.some((e) => e.quantity !== null)
+          return {
+            articleId: service, title: rate?.title ?? input.title ?? "Stunden", description,
+            quantity: over?.quantity ?? (byQuantity ? String(g.reduce((s, e) => s + Number(e.quantity ?? 0), 0)) : billedHours(g.map((e) => e.minutes), p.billingIncrementMinutes)),
+            unitCode: over?.unitCode ?? (byQuantity ? (rate?.unitCode ?? "H87") : "HUR"),
+            unitPrice: over?.unitPrice ?? rate?.effectiveRate ?? input.unitPrice!, taxRate: rate?.taxRate ?? input.taxRate ?? settings.taxRates[0],
+            timeEntryIds: g.map((e) => e.id),
+            offerLineId: null,
+            quantityLocked: !!over?.quantity,
+          }
+        })
       })
       const draft = input.draftId ? get(input.draftId) : get((await api.invoicesCreateDraft(p.customerId)).id)
-      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, offerLineId: l.offerLineId ?? null }))
+      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, offerLineId: l.offerLineId ?? null, quantityLocked: l.quantityLocked }))
       return api.invoicesUpdateDraft(draft.id, {
         customerId: draft.customerId, invoiceDate: draft.invoiceDate, serviceTime: draft.serviceTime, paymentDays: draft.paymentDays,
         buyerReference: draft.buyerReference, orderReference: draft.orderReference, introText: draft.introText, closingText: draft.closingText,

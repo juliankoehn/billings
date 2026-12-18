@@ -22,6 +22,10 @@ pub struct TimeEntryInput {
     pub article_id: Option<Uuid>,
     #[serde(default = "yes")]
     pub billable: bool,
+    /// Menge bei Tages-, Mengen- und Pauschalbuchungen (Leistung nicht in Stunden); bei Zeit ignoriert.
+    #[serde(default)]
+    #[ts(type = "string | null", optional)]
+    pub quantity: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -40,6 +44,9 @@ pub struct TimeEntry {
     pub article_id: Option<Uuid>,
     pub service_title: Option<String>,
     pub billable: bool,
+    /// Gesetzt bei Tages-, Mengen- und Pauschalbuchungen; dann ist `minutes` 0.
+    #[ts(type = "string | null")]
+    pub quantity: Option<Decimal>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -82,4 +89,27 @@ pub struct BillHoursInput {
     pub tax_rate: Option<Decimal>,
     #[serde(default)]
     pub time_report: bool,
+    /// Übersteuerung je Leistung beim Abrechnen (Einheit, Menge, Preis).
+    #[serde(default)]
+    #[ts(as = "Option<Vec<BillOverride>>", optional)]
+    pub overrides: Vec<BillOverride>,
+}
+
+/// Übersteuert beim Abrechnen, wie die Buchungen einer Leistung in der Rechnung erscheinen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BillOverride {
+    /// Leistung; `None` für Zeit ohne Leistung.
+    #[serde(default)]
+    pub article_id: Option<Uuid>,
+    #[serde(default)]
+    pub unit_code: Option<String>,
+    /// Feste Menge statt der aus den Buchungen berechneten; nur bei einer Position je Leistung.
+    #[serde(default)]
+    #[ts(type = "string | null")]
+    pub quantity: Option<Decimal>,
+    #[serde(default)]
+    #[ts(type = "string | null")]
+    pub unit_price: Option<Decimal>,
 }

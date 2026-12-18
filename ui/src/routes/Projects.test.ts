@@ -77,9 +77,10 @@ test("adds a service from the catalog with own rate", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Projekt bearbeiten" })
   const pick = within(dialog).getByRole("combobox", { name: "Aus Katalog übernehmen" })
   await user.click(pick)
-  expect(screen.queryByRole("option", { name: /Workshop-Tag/ })).not.toBeInTheDocument()
+  // Auch Produkte mit anderer Einheit (Tag, Pauschale, Menge) sind als Leistung wählbar.
+  expect(screen.getByRole("option", { name: /Workshop-Tag · .*\/Tag/ })).toBeInTheDocument()
   await user.click(await screen.findByRole("option", { name: /Entwicklung/ }))
-  await user.type(within(dialog).getByRole("textbox", { name: "Projektsatz Entwicklung" }), "120")
+  await user.type(within(dialog).getByRole("textbox", { name: "Projektpreis Entwicklung" }), "120")
   await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
   await vi.waitFor(() => expect(api.calls.projectsUpdate).toHaveLength(1))
   expect(api.calls.projectsUpdate[0][1]).toMatchObject({ rates: [{ hourlyRate: "120" }] })

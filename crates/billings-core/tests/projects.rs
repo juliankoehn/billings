@@ -126,7 +126,13 @@ fn validation() {
     assert!(has("budgetHours", "Budget muss größer als 0 sein"));
     assert!(has("endDate", "Ende liegt vor dem Start"));
     assert!(has("color", "Unbekannte Farbe"));
-    assert!(has("rates", "Leistung muss in Stunden abgerechnet werden"));
+    // Tages-, Mengen- und Pauschal-Leistungen sind erlaubt; nur doppelte Leistungen nicht.
+    assert!(!has("rates", "Leistung nicht gefunden"));
+    assert_eq!(
+        issues.iter().filter(|(f, _)| f == "rates").count(),
+        1,
+        "{issues:?}"
+    );
     assert!(has("rates", "Leistung ist doppelt"));
 
     let missing = t.core.projects().create(input(Uuid::now_v7(), "x"));

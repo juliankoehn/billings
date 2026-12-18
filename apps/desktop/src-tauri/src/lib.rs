@@ -7,6 +7,8 @@ mod crm;
 mod custom_fields;
 mod environment;
 mod integrations;
+mod mail;
+mod mail_clients;
 mod secrets;
 
 use billings_core::Core;
@@ -149,6 +151,11 @@ pub fn run() {
             integrations::integrations_carddav_save,
             integrations::integrations_carddav_remove,
             integrations::integrations_open_apple_account,
+            mail::mail_clients,
+            mail::mail_accounts,
+            mail::mail_settings_get,
+            mail::mail_settings_save,
+            mail::invoices_compose_mail,
             commands::invoices_list,
             commands::invoices_get,
             commands::invoices_create_draft,

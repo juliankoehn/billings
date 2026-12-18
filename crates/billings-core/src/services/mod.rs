@@ -12,6 +12,7 @@ pub mod design;
 pub mod installment;
 pub mod invoice;
 pub mod issue;
+pub mod mail;
 pub mod offer;
 pub mod offer_pdf;
 pub mod project;
@@ -121,6 +122,10 @@ impl Core {
 
     pub fn contacts(&self) -> contact::ContactService<'_> {
         contact::ContactService { core: self }
+    }
+
+    pub fn mail(&self) -> mail::MailService<'_> {
+        mail::MailService { core: self }
     }
 
     pub fn contact_accounts(&self) -> contact_account::ContactAccountService<'_> {

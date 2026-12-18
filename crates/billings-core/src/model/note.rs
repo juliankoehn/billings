@@ -72,6 +72,19 @@ pub struct NoteInput {
     pub custom: Option<CustomValues>,
 }
 
+impl NoteInput {
+    /// Ob ein Systemfeld leer ist (für die Pflichtfelder aus `system_fields`).
+    pub(crate) fn is_blank(&self, key: &str) -> bool {
+        match key {
+            "title" => self.title.trim().is_empty(),
+            "body" => self.body.trim().is_empty(),
+            "notedAt" => self.noted_at.is_none(),
+            "links" => self.links.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 /// Filter für `NoteService::list`; beide Angaben werden mit UND verknüpft.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]

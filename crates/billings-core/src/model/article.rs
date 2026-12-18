@@ -1,5 +1,6 @@
 use crate::error::{CoreError, Result, ValidationIssue};
-use crate::model::custom::CustomValues;
+use crate::model::custom::{CustomModel, CustomValues};
+use crate::services::system_fields::missing;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -41,11 +42,18 @@ pub struct ArticleInput {
 }
 
 impl ArticleInput {
-    pub fn validate(&self, rates: &[Decimal]) -> Result<()> {
-        let mut issues = Vec::new();
-        if self.title.trim().is_empty() {
-            issues.push(ValidationIssue::new("title", "Bezeichnung fehlt"));
+    /// Ob ein Systemfeld leer ist (für die Pflichtfelder aus `system_fields`).
+    pub(crate) fn is_blank(&self, key: &str) -> bool {
+        match key {
+            "title" => self.title.trim().is_empty(),
+            "description" => self.description.trim().is_empty(),
+            "unitCode" => self.unit_code.trim().is_empty(),
+            _ => false,
         }
+    }
+
+    pub fn validate(&self, rates: &[Decimal]) -> Result<()> {
+        let mut issues = missing(CustomModel::Article, |k| self.is_blank(k));
         if self.unit_price.normalize().scale() > 4 {
             issues.push(ValidationIssue::new(
                 "unitPrice",

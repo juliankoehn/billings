@@ -1,0 +1,697 @@
+{
+  "article": [
+    {
+      "key": "title",
+      "label": "Bezeichnung",
+      "fieldType": "text",
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "description",
+      "label": "Beschreibung",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "unitCode",
+      "label": "Einheit",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "unitPrice",
+      "label": "Einzelpreis",
+      "fieldType": "amount",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "taxRate",
+      "label": "Steuersatz",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    }
+  ],
+  "company": [
+    {
+      "key": "companyName",
+      "label": "Name",
+      "fieldType": "text",
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "customerNumber",
+      "label": "Kundennummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "street",
+      "label": "Straße",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "postalCode",
+      "label": "PLZ",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "city",
+      "label": "Ort",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "country",
+      "label": "Land",
+      "fieldType": "select",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "email",
+      "label": "E-Mail",
+      "fieldType": "email",
+      "required": false,
+      "hint": "Pflicht bei XRechnung"
+    },
+    {
+      "key": "phone",
+      "label": "Telefon",
+      "fieldType": "phone",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "vatId",
+      "label": "USt-IdNr.",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht bei Reverse Charge"
+    },
+    {
+      "key": "leitwegId",
+      "label": "Leitweg-ID",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "taxMode",
+      "label": "Steuermodus",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "paymentDays",
+      "label": "Zahlungsziel",
+      "fieldType": "number",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "eInvoiceFormat",
+      "label": "E-Rechnungsformat",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    }
+  ],
+  "customer": [
+    {
+      "key": "companyName",
+      "label": "Name",
+      "fieldType": "text",
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "customerNumber",
+      "label": "Kundennummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "street",
+      "label": "Straße",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "postalCode",
+      "label": "PLZ",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "city",
+      "label": "Ort",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "country",
+      "label": "Land",
+      "fieldType": "select",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "email",
+      "label": "E-Mail",
+      "fieldType": "email",
+      "required": false,
+      "hint": "Pflicht bei XRechnung"
+    },
+    {
+      "key": "phone",
+      "label": "Telefon",
+      "fieldType": "phone",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "vatId",
+      "label": "USt-IdNr.",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht bei Reverse Charge"
+    },
+    {
+      "key": "leitwegId",
+      "label": "Leitweg-ID",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "taxMode",
+      "label": "Steuermodus",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "paymentDays",
+      "label": "Zahlungsziel",
+      "fieldType": "number",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "eInvoiceFormat",
+      "label": "E-Rechnungsformat",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "firstName",
+      "label": "Vorname",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Vor- oder Nachname ist Pflicht"
+    },
+    {
+      "key": "lastName",
+      "label": "Nachname",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Vor- oder Nachname ist Pflicht"
+    },
+    {
+      "key": "companyId",
+      "label": "Firma",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "position",
+      "label": "Position",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "mobile",
+      "label": "Mobil",
+      "fieldType": "phone",
+      "required": false,
+      "hint": null
+    }
+  ],
+  "invoice": [
+    {
+      "key": "number",
+      "label": "Rechnungsnummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "customerId",
+      "label": "Empfänger",
+      "fieldType": null,
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "attentionId",
+      "label": "Ansprechpartner",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "projectId",
+      "label": "Projekt",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "invoiceDate",
+      "label": "Rechnungsdatum",
+      "fieldType": "date",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "serviceTime",
+      "label": "Leistungszeitraum",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "paymentDays",
+      "label": "Zahlungsziel",
+      "fieldType": "number",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "buyerReference",
+      "label": "Käuferreferenz",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht bei XRechnung"
+    },
+    {
+      "key": "orderReference",
+      "label": "Bestellnummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "introText",
+      "label": "Einleitungstext",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "closingText",
+      "label": "Schlusstext",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "lines",
+      "label": "Positionen",
+      "fieldType": null,
+      "required": false,
+      "hint": "Pflicht beim Stellen"
+    },
+    {
+      "key": "paymentMethodIds",
+      "label": "Zahlungsarten",
+      "fieldType": null,
+      "required": false,
+      "hint": "Pflicht beim Stellen"
+    }
+  ],
+  "note": [
+    {
+      "key": "title",
+      "label": "Titel",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Titel oder Text ist Pflicht"
+    },
+    {
+      "key": "body",
+      "label": "Text",
+      "fieldType": "longText",
+      "required": false,
+      "hint": "Titel oder Text ist Pflicht"
+    },
+    {
+      "key": "notedAt",
+      "label": "Datum",
+      "fieldType": "date",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "links",
+      "label": "Verknüpfungen",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    }
+  ],
+  "offer": [
+    {
+      "key": "number",
+      "label": "Angebotsnummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "customerId",
+      "label": "Empfänger",
+      "fieldType": null,
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "attentionId",
+      "label": "Ansprechpartner",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "projectId",
+      "label": "Projekt",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "offerDate",
+      "label": "Angebotsdatum",
+      "fieldType": "date",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "validUntil",
+      "label": "Gültig bis",
+      "fieldType": "date",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "title",
+      "label": "Titel",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "introText",
+      "label": "Einleitungstext",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "closingText",
+      "label": "Schlusstext",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "lines",
+      "label": "Positionen",
+      "fieldType": null,
+      "required": false,
+      "hint": "Pflicht beim Abschließen"
+    },
+    {
+      "key": "paymentPlan",
+      "label": "Zahlungsplan",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    }
+  ],
+  "person": [
+    {
+      "key": "firstName",
+      "label": "Vorname",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Vor- oder Nachname ist Pflicht"
+    },
+    {
+      "key": "lastName",
+      "label": "Nachname",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Vor- oder Nachname ist Pflicht"
+    },
+    {
+      "key": "companyId",
+      "label": "Firma",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "position",
+      "label": "Position",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "customerNumber",
+      "label": "Kundennummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "email",
+      "label": "E-Mail",
+      "fieldType": "email",
+      "required": false,
+      "hint": "Pflicht bei XRechnung"
+    },
+    {
+      "key": "phone",
+      "label": "Telefon",
+      "fieldType": "phone",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "mobile",
+      "label": "Mobil",
+      "fieldType": "phone",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "street",
+      "label": "Straße",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "postalCode",
+      "label": "PLZ",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "city",
+      "label": "Ort",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "country",
+      "label": "Land",
+      "fieldType": "select",
+      "required": false,
+      "hint": "Pflicht beim Versand"
+    },
+    {
+      "key": "vatId",
+      "label": "USt-IdNr.",
+      "fieldType": "text",
+      "required": false,
+      "hint": "Pflicht bei Reverse Charge"
+    },
+    {
+      "key": "leitwegId",
+      "label": "Leitweg-ID",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "taxMode",
+      "label": "Steuermodus",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "paymentDays",
+      "label": "Zahlungsziel",
+      "fieldType": "number",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "eInvoiceFormat",
+      "label": "E-Rechnungsformat",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    }
+  ],
+  "project": [
+    {
+      "key": "customerId",
+      "label": "Empfänger",
+      "fieldType": null,
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "name",
+      "label": "Name",
+      "fieldType": "text",
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "number",
+      "label": "Projektnummer",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "status",
+      "label": "Status",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "notes",
+      "label": "Notizen",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "budgetAmount",
+      "label": "Budget",
+      "fieldType": "amount",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "budgetHours",
+      "label": "Budget in Stunden",
+      "fieldType": "number",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "billingIncrementMinutes",
+      "label": "Abrechnungstakt",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "billable",
+      "label": "Abrechenbar",
+      "fieldType": "boolean",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "startDate",
+      "label": "Beginn",
+      "fieldType": "date",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "endDate",
+      "label": "Ende",
+      "fieldType": "date",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "color",
+      "label": "Farbe",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "rates",
+      "label": "Stundensätze",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    }
+  ]
+}

@@ -141,6 +141,24 @@ pub struct DraftInput {
     pub custom: Option<CustomValues>,
 }
 
+impl DraftInput {
+    /// Ob ein Systemfeld leer ist (für die Pflichtfelder aus `system_fields`).
+    pub(crate) fn is_blank(&self, key: &str) -> bool {
+        match key {
+            "customerId" => self.customer_id.is_nil(),
+            "attentionId" => self.attention_id.is_none(),
+            "projectId" => self.project_id.is_none(),
+            "buyerReference" => self.buyer_reference.trim().is_empty(),
+            "orderReference" => self.order_reference.trim().is_empty(),
+            "introText" => self.intro_text.trim().is_empty(),
+            "closingText" => self.closing_text.trim().is_empty(),
+            "lines" => self.lines.is_empty(),
+            "paymentMethodIds" => self.payment_method_ids.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

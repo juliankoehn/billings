@@ -1,5 +1,6 @@
 use crate::error::{CoreError, Result, ValidationIssue};
-use crate::model::custom::CustomValues;
+use crate::model::custom::{CustomModel, CustomValues};
+use crate::services::system_fields::missing;
 use crate::tax::TaxMode;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -243,6 +244,30 @@ impl From<&Customer> for CustomerInput {
 }
 
 impl CustomerInput {
+    /// Ob ein Systemfeld leer ist (für die Pflichtfelder aus `system_fields`).
+    pub(crate) fn is_blank(&self, key: &str) -> bool {
+        let text = match key {
+            "customerNumber" => &self.customer_number,
+            "companyName" => &self.company_name,
+            "street" => &self.street,
+            "postalCode" => &self.postal_code,
+            "city" => &self.city,
+            "country" => &self.country,
+            "email" => &self.email,
+            "vatId" => &self.vat_id,
+            "leitwegId" => &self.leitweg_id,
+            "firstName" => &self.first_name,
+            "lastName" => &self.last_name,
+            "position" => &self.position,
+            "phone" => &self.phone,
+            "mobile" => &self.mobile,
+            "companyId" => return self.company_id.is_none(),
+            "paymentDays" => return self.payment_days.is_none(),
+            _ => return false,
+        };
+        text.trim().is_empty()
+    }
+
     /// Darf Empfänger von Dokumenten sein: Firma oder Person ohne Firma.
     pub fn is_billable(&self) -> bool {
         self.kind == CustomerKind::Company || self.company_id.is_none()
@@ -251,13 +276,14 @@ impl CustomerInput {
     /// Prüft die Felder je Art. Ob `company_id` auf eine Firma zeigt, prüft der Service.
     /// Die Anschrift ist beim Speichern nie Pflicht, erst wenn ein Dokument das Haus verlässt.
     pub fn validate(&self) -> Result<()> {
-        let mut issues = Vec::new();
         let blank = |s: &str| s.trim().is_empty();
+        let model = match self.kind {
+            CustomerKind::Company => CustomModel::Company,
+            CustomerKind::Person => CustomModel::Person,
+        };
+        let mut issues = missing(model, |k| self.is_blank(k));
         match self.kind {
             CustomerKind::Company => {
-                if blank(&self.company_name) {
-                    issues.push(ValidationIssue::new("companyName", "Firmenname fehlt"));
-                }
                 if self.company_id.is_some() {
                     issues.push(ValidationIssue::new(
                         "companyId",

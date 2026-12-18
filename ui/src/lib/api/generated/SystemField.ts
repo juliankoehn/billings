@@ -2,10 +2,19 @@
 import type { FieldType } from "./FieldType";
 
 /**
- * Fest eingebautes Feld eines Modells, nur zur Anzeige im Datenmodell.
+ * Fest eingebautes Feld eines Modells für die Anzeige im Datenmodell. Das Pflicht-Kennzeichen
+ * kommt aus derselben Tabelle, die die Validierung prüft.
  */
 export type SystemField = { key: string, label: string, 
 /**
  * `None` bei zusammengesetzten Feldern wie Positionen, die keinem Feldtyp entsprechen.
  */
-fieldType: FieldType | null, required: boolean, };
+fieldType: FieldType | null, 
+/**
+ * Speichern scheitert, solange das Feld leer ist.
+ */
+required: boolean, 
+/**
+ * Wann das Feld sonst Pflicht ist, z. B. „Pflicht beim Versand“.
+ */
+hint: string | null, };

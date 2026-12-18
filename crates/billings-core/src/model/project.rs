@@ -137,6 +137,25 @@ pub struct ProjectInput {
     pub contacts: Option<Vec<ProjectContactInput>>,
 }
 
+impl ProjectInput {
+    /// Ob ein Systemfeld leer ist (für die Pflichtfelder aus `system_fields`).
+    pub(crate) fn is_blank(&self, key: &str) -> bool {
+        match key {
+            "customerId" => self.customer_id.is_nil(),
+            "name" => self.name.trim().is_empty(),
+            "number" => self.number.trim().is_empty(),
+            "notes" => self.notes.trim().is_empty(),
+            "budgetAmount" => self.budget_amount.is_none(),
+            "budgetHours" => self.budget_hours.is_none(),
+            "startDate" => self.start_date.is_none(),
+            "endDate" => self.end_date.is_none(),
+            "color" => self.color.is_empty(),
+            "rates" => self.rates.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 impl Default for ProjectInput {
     fn default() -> Self {
         ProjectInput {

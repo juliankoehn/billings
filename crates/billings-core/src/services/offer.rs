@@ -7,6 +7,7 @@ use super::customer::{
 use super::invoice::{resolve_texts, unknown_placeholder_issues};
 use super::offer_pdf::offer_custom_records;
 use super::settings::load_settings;
+use super::system_fields::{missing, reject_missing};
 use crate::calc::{LineCalcInput, Totals, compute_totals};
 use crate::custom_text::document_values;
 use crate::error::{CoreError, Result, ValidationIssue};
@@ -420,6 +421,9 @@ impl OfferService<'_> {
     }
 
     pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Offer> {
+        reject_missing(missing(CustomModel::Offer, |k| {
+            k == "customerId" && customer_id.is_nil()
+        }))?;
         let conn = self.core.conn();
         check_recipient(&conn, customer_id, None)?;
         let settings = load_settings(&conn)?;
@@ -443,6 +447,7 @@ impl OfferService<'_> {
     }
 
     pub fn update_draft(&self, id: Uuid, mut input: OfferInput) -> Result<Offer> {
+        reject_missing(missing(CustomModel::Offer, |k| input.is_blank(k)))?;
         let mut conn = self.core.conn();
         let current = load_offer(&conn, id, today_local())?;
         if !matches!(current.status, OfferStatus::Draft | OfferStatus::Open) {

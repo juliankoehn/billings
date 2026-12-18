@@ -86,13 +86,13 @@ fn mandatory_issues(
         if co.email.trim().is_empty() {
             issues.push(ValidationIssue::new(
                 "company.email",
-                "XRechnung braucht deine E-Mail-Adresse (Einstellungen → Firma)",
+                "XRechnung braucht deine E-Mail-Adresse (Einstellungen → Unternehmen)",
             ));
         }
         if co.phone.trim().is_empty() {
             issues.push(ValidationIssue::new(
                 "company.phone",
-                "XRechnung braucht deine Telefonnummer (Einstellungen → Firma)",
+                "XRechnung braucht deine Telefonnummer (Einstellungen → Unternehmen)",
             ));
         }
     }

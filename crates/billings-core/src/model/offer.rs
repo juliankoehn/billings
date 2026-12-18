@@ -226,6 +226,23 @@ pub struct OfferInput {
     pub custom: Option<CustomValues>,
 }
 
+impl OfferInput {
+    /// Ob ein Systemfeld leer ist (für die Pflichtfelder aus `system_fields`).
+    pub(crate) fn is_blank(&self, key: &str) -> bool {
+        match key {
+            "customerId" => self.customer_id.is_nil(),
+            "attentionId" => self.attention_id.is_none(),
+            "projectId" => self.project_id.is_none(),
+            "title" => self.title.trim().is_empty(),
+            "introText" => self.intro_text.trim().is_empty(),
+            "closingText" => self.closing_text.trim().is_empty(),
+            "lines" => self.lines.is_empty(),
+            "paymentPlan" => self.payment_plan.is_empty(),
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

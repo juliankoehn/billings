@@ -675,3 +675,34 @@ mod design {
         );
     }
 }
+
+#[test]
+fn xrechnung_issues_name_the_current_settings_section() {
+    let t = setup();
+    let mut input = common::customer_input("Behörde");
+    input.e_invoice_format = billings_core::model::customer::EInvoiceFormat::Xrechnung;
+    input.email = "einkauf@example.org".into();
+    let c = t.core.customers().create(input).unwrap();
+    let inv = t
+        .core
+        .invoices()
+        .create_draft(c.id, d(2026, 12, 1))
+        .unwrap();
+    let check = t
+        .core
+        .invoices()
+        .issue_check(inv.id, d(2026, 12, 1))
+        .unwrap();
+    for field in ["company.email", "company.phone"] {
+        let issue = check
+            .issues
+            .iter()
+            .find(|i| i.field == field)
+            .unwrap_or_else(|| panic!("{field}: {:?}", check.issues));
+        assert!(
+            issue.message.contains("(Einstellungen → Unternehmen)"),
+            "{}",
+            issue.message
+        );
+    }
+}

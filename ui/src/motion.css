@@ -99,6 +99,34 @@ main {
   view-transition-name: page;
 }
 
+/* Kein Größen-Morph zwischen unterschiedlich hohen Seiten: der Bereich
+   springt sofort auf die neue Größe, nur die Inhalte blenden über. */
+:root[data-transition="nested"]::view-transition-group(page) {
+  animation: none;
+}
+
+:root[data-transition="nested"]::view-transition-old(page),
+:root[data-transition="nested"]::view-transition-new(page) {
+  height: auto;
+  object-fit: none;
+  object-position: top left;
+}
+
+:root[data-transition="nested"]::view-transition-old(page) {
+  animation: none;
+  opacity: 0;
+}
+
+:root[data-transition="nested"]::view-transition-new(page) {
+  animation: page-fade-in 160ms var(--ease-out) both;
+}
+
+@keyframes page-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
 ::view-transition-old(page) {
   animation: page-out var(--t-fast) var(--ease-in) both;
 }

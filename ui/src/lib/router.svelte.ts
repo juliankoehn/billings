@@ -91,6 +91,12 @@ function canonical(hash: string): string | null {
   return r.name === "companyNew" ? "#/companies/new" : "#/companies"
 }
 
+/**
+ * Fragt vor dem Verlassen der aktuellen Seite. `true`: sofort weiter. `false`: angehalten; die
+ * Seite ruft `proceed` später auf, wenn der Nutzer das Verlassen bestätigt.
+ */
+export type LeaveGuard = (proceed: () => void) => boolean
+
 export function createRouter() {
   const fix = () => {
     const to = canonical(window.location.hash)
@@ -98,13 +104,33 @@ export function createRouter() {
   }
   fix()
   let route = $state<Route>(parseHash(window.location.hash))
+  // Hash der angezeigten Seite, um einen abgelehnten Wechsel in der Adresszeile zurückzunehmen.
+  let shown = window.location.hash
+  let guard: LeaveGuard | null = null
   const set = (next: Route) => {
     if (JSON.stringify(next) === JSON.stringify(route)) return
     withTransition(() => (route = next), transitionScope(route, next))
   }
+  const show = (hash: string) => {
+    shown = hash
+    set(parseHash(hash))
+  }
+  const allowed = (proceed: () => void) => !guard || guard(proceed)
   const onHash = () => {
     fix()
-    set(parseHash(window.location.hash))
+    const to = window.location.hash
+    if (JSON.stringify(parseHash(to)) === JSON.stringify(route)) {
+      shown = to
+      return
+    }
+    // Link-Klick oder Browser-Zurück: die Adresse steht schon auf dem Ziel. Wird gefragt,
+    // bleibt bis zur Antwort die bisherige Seite samt Adresse stehen.
+    const proceed = () => {
+      history.replaceState(history.state, "", to)
+      show(to)
+    }
+    if (allowed(proceed)) show(to)
+    else history.replaceState(history.state, "", shown)
   }
   window.addEventListener("hashchange", onHash)
   return {
@@ -112,13 +138,23 @@ export function createRouter() {
       return route
     },
     navigate(path: string) {
-      window.location.hash = path
-      set(parseHash(path))
+      const go = () => {
+        window.location.hash = path
+        show(path)
+      }
+      if (allowed(go)) go()
     },
-    /** Wie `navigate`, ersetzt aber den Verlaufseintrag (Weiterleitungen). */
+    /** Wie `navigate`, ersetzt aber den Verlaufseintrag (Weiterleitungen); fragt nicht nach. */
     redirect(path: string) {
       history.replaceState(history.state, "", path)
-      set(parseHash(path))
+      show(path)
+    },
+    /** Setzt eine Rückfrage vor dem Verlassen; gibt die Funktion zum Entfernen zurück. */
+    block(next: LeaveGuard) {
+      guard = next
+      return () => {
+        if (guard === next) guard = null
+      }
     },
     destroy() {
       window.removeEventListener("hashchange", onHash)

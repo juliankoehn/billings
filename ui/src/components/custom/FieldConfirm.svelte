@@ -15,9 +15,11 @@
   interface Props {
     /** Nach jeder bestätigten Aktion, auch wenn sie scheiterte. */
     ondone: (ok: boolean) => void
+    /** Während der bestätigte Aufruf läuft: `true`, danach `false`. */
+    onbusy?: (busy: boolean) => void
   }
 
-  const { ondone }: Props = $props()
+  const { ondone, onbusy }: Props = $props()
   const api = useApi()
 
   let open = $state(false)
@@ -46,12 +48,14 @@
 
   async function perform(action: () => Promise<void>) {
     let ok = false
+    onbusy?.(true)
     try {
       await action()
       ok = true
     } catch (e) {
       toast(toApiError(e).message)
     } finally {
+      onbusy?.(false)
       ondone(ok)
     }
   }

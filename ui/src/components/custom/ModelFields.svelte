@@ -14,6 +14,7 @@
   import { FieldOrderRow, FieldOrderRowHandle, FieldOrderRows } from "./field-order"
   import { TYPE_LABEL, modelLabel } from "./labels"
   import RevisionList from "./RevisionList.svelte"
+  import { claimPageFocus } from "./page-focus"
 
   const STATUS_NOTE = {
     damaged: {
@@ -44,6 +45,7 @@
   let busy = $state(false)
   let historyOpen = $state(false)
   let confirm = $state<FieldConfirm>()
+  let root = $state<HTMLElement>()
 
   const active = $derived(fields.filter((f) => f.status !== "archived"))
   const archived = $derived(fields.filter((f) => f.status === "archived"))
@@ -61,7 +63,9 @@
   }
 
   $effect(() => {
-    load().catch((e) => toast(toApiError(e).message))
+    load()
+      .catch((e) => toast(toApiError(e).message))
+      .finally(() => void claimPageFocus(root))
   })
 
   async function run(action: () => Promise<void>) {
@@ -110,10 +114,10 @@
   const yes = (b: boolean) => (b ? "Ja" : "–")
 </script>
 
-<div class="dm-page model-page">
+<div class="dm-page model-page" bind:this={root}>
   <a class="back" href="#/settings/datamodel"><ChevronLeftIcon aria-hidden="true" class="icon" />Datenmodell</a>
   <header class="model-header">
-    <h2 class="section-title">{modelLabel(model)}</h2>
+    <h2 class="section-title" tabindex="-1">{modelLabel(model)}</h2>
     <div class="model-actions">
       <Button type="button" data-variant="solid" onclick={() => router.navigate(`${base}/new`)}><PlusIcon aria-hidden="true" />Feld hinzufügen</Button>
       <Button type="button" onclick={() => (historyOpen = true)}><HistoryIcon aria-hidden="true" />Verlauf</Button>
@@ -140,7 +144,7 @@
             </span>
           </td>
           <td>{s.fieldType ? TYPE_LABEL[s.fieldType] : "Zusammengesetzt"}</td>
-          <td>{yes(s.required)}</td>
+          <td>{#if s.required}Ja{:else if s.hint}<span class="hint">{s.hint}</span>{:else}–{/if}</td>
           <td>–</td>
           <td>System</td>
           <td></td>
@@ -238,7 +242,7 @@
   </DrawerContent>
 </Drawer>
 
-<FieldConfirm bind:this={confirm} ondone={() => { void load().catch(() => {}); onchange?.() }} />
+<FieldConfirm bind:this={confirm} onbusy={(b) => (busy = b)} ondone={() => { void load().catch(() => {}); onchange?.() }} />
 
 <style>
   .model-header {
@@ -278,6 +282,9 @@
   }
   .system {
     color: var(--quiet);
+  }
+  .hint {
+    font-size: 0.85rem;
   }
   .system .label {
     font-weight: 500;

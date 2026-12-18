@@ -18,6 +18,7 @@
   import ContactsIntegration from "../components/ContactsIntegration.svelte"
   import DataModel from "../components/custom/DataModel.svelte"
   import TagSettings from "../components/crm/TagSettings.svelte"
+  import ActivityTypeSettings from "../components/activity/ActivityTypeSettings.svelte"
   import SettingsNav from "../components/settings/SettingsNav.svelte"
   import { SETTINGS_SECTIONS, sectionOf } from "../components/settings/sections"
   import PaymentMethods from "../components/PaymentMethods.svelte"
@@ -128,7 +129,7 @@
   <SettingsNav current={tab} />
   <div class="settings-content" data-transition-scope>
     {#if settings}
-      {#if tab !== "datamodel" && tab !== "tags"}<h2 class="section-title">{section.label}</h2>{/if}
+      {#if tab !== "datamodel" && tab !== "tags" && tab !== "activity-types"}<h2 class="section-title">{section.label}</h2>{/if}
       {#if FORM_SECTIONS.includes(tab)}
         <form onsubmit={save}>
           {#if tab === "company"}
@@ -344,6 +345,8 @@
         <DataModel path={route?.sub ?? []} onchange={() => void modelChanged().catch(() => {})} />
       {:else if tab === "tags"}
         <TagSettings />
+      {:else if tab === "activity-types"}
+        <ActivityTypeSettings />
       {:else if tab === "integrations"}
         <ContactsIntegration />
       {:else if tab === "info"}

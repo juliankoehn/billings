@@ -23,6 +23,7 @@ export const SETTINGS_GROUPS: { label: string; sections: SettingsSection[] }[] =
     sections: [
       { id: "datamodel", label: "Datenmodell" },
       { id: "tags", label: "Tags" },
+      { id: "activity-types", label: "Aktivitätstypen" },
     ],
   },
   {

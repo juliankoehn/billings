@@ -41,6 +41,24 @@
   const route = $derived(router.route.name === "settings" ? router.route : null)
   const section = $derived(sectionOf(route?.tab))
   const tab = $derived(section.id)
+
+  // Beim Bereichswechsel nicht in der alten Scrollposition hängen bleiben:
+  // Ist der Inhalt schon über die Kopfzeile hinaus gescrollt, auf den Anfang
+  // des Inhalts zurück, sodass die (sticky) Navigation an ihrer Stelle bleibt.
+  let layout = $state<HTMLDivElement>()
+  let lastTab: string | undefined
+  $effect(() => {
+    const current = tab
+    if (lastTab !== undefined && lastTab !== current && layout) {
+      let scroller = layout.parentElement
+      while (scroller && !/(auto|scroll)/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement
+      if (scroller) {
+        const top = layout.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop
+        if (scroller.scrollTop > top) scroller.scrollTop = top
+      }
+    }
+    lastTab = current
+  })
   const FORM_SECTIONS = ["company", "tax", "invoice", "numbers", "offers"]
   // Vorgabetexte, die der Core bei einer Schlüsseländerung eines eigenen Felds umschreibt.
   const TEMPLATE_TEXTS = ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const
@@ -102,7 +120,7 @@
   <h1>Einstellungen</h1>
 </header>
 
-<div class="settings-layout">
+<div class="settings-layout" bind:this={layout}>
   <SettingsNav current={tab} />
   <div class="settings-content" data-transition-scope>
     {#if settings}

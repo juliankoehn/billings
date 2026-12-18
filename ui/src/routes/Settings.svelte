@@ -19,7 +19,7 @@
   import DataModel from "../components/custom/DataModel.svelte"
   import TagSettings from "../components/crm/TagSettings.svelte"
   import SettingsNav from "../components/settings/SettingsNav.svelte"
-  import { sectionOf } from "../components/settings/sections"
+  import { SETTINGS_SECTIONS, sectionOf } from "../components/settings/sections"
   import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
@@ -40,6 +40,10 @@
   let saving = $state(false)
   const route = $derived(router.route.name === "settings" ? router.route : null)
   const section = $derived(sectionOf(route?.tab))
+  // Unbekannter Bereich: Unternehmen zeigen und die Adresse dazu passend umschreiben.
+  $effect(() => {
+    if (route?.tab && !SETTINGS_SECTIONS.some((s) => s.id === route.tab)) router.redirect("#/settings/company")
+  })
   const tab = $derived(section.id)
 
   // Beim Bereichswechsel nicht in der alten Scrollposition hängen bleiben:

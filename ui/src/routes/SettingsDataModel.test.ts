@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
 import type { FieldInput } from "../lib/api/generated/FieldInput"
+import SYSTEM from "../lib/api/generated/systemFields.json"
 
 type Api = ReturnType<typeof createFakeApi>
 
@@ -44,9 +45,10 @@ test("overview_lists_seven_models_with_counts", async () => {
   expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent?.trim())).toEqual([
     "Firma", "Kontakt", "Notiz", "Projekt", "Angebot", "Rechnung", "Artikel",
   ])
-  await vi.waitFor(() => expect(within(rows[0]).getAllByRole("cell")[1]).toHaveTextContent("2"))
-  expect(within(rows[6]).getAllByRole("cell")[1]).toHaveTextContent("1")
-  expect(within(rows[1]).getAllByRole("cell")[1]).toHaveTextContent("0")
+  const company = SYSTEM.company.length
+  await vi.waitFor(() => expect(within(rows[0]).getAllByRole("cell")[1]).toHaveTextContent(`${company + 2} (2 eigene)`))
+  expect(within(rows[6]).getAllByRole("cell")[1]).toHaveTextContent(`${SYSTEM.article.length + 1} (1 eigene)`)
+  expect(within(rows[1]).getAllByRole("cell")[1].textContent?.trim()).toBe(`${SYSTEM.person.length}`)
   expect(within(rows[0]).getAllByRole("cell")[2]).toHaveTextContent("Standard")
   expect(within(rows[0]).getByRole("link", { name: "Firma" })).toHaveAttribute("href", "#/settings/datamodel/company")
   const nav = screen.getByRole("navigation", { name: "Einstellungen" })
@@ -363,4 +365,172 @@ test("contact_fields_live_in_their_own_model", async () => {
 test("unknown_model_falls_back_to_overview", async () => {
   await start("#/settings/datamodel/unknown")
   expect(await screen.findByRole("table", { name: "Modelle" })).toBeInTheDocument()
+})
+
+test("system_field_flags_and_hints_come_from_the_core", async () => {
+  await open()
+  const pflicht = (name: string) => within(rowOf(systemFields(), name)).getAllByRole("cell")[2]
+  expect(pflicht("Name")).toHaveTextContent("Ja")
+  expect(pflicht("USt-IdNr.")).toHaveTextContent("Pflicht bei Reverse Charge")
+  expect(pflicht("Straße")).toHaveTextContent("Pflicht beim Versand")
+  expect(pflicht("Steuermodus")).toHaveTextContent("–")
+})
+
+test("focus_moves_to_the_new_page_heading", async () => {
+  await start("#/settings/datamodel")
+  const user = userEvent.setup()
+  await user.click(within(await screen.findByRole("table", { name: "Modelle" })).getByRole("link", { name: "Artikel" }))
+  const heading = await screen.findByRole("heading", { level: 2, name: "Artikel" })
+  await vi.waitFor(() => expect(heading).toHaveFocus())
+  await screen.findByRole("rowgroup", { name: "Systemfelder" })
+  await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
+  const fieldHeading = await screen.findByRole("heading", { level: 2, name: "Feld hinzufügen" })
+  await vi.waitFor(() => expect(fieldHeading).toHaveFocus())
+  await user.click(within(await fieldPage()).getByRole("button", { name: "Abbrechen" }))
+  const back = await screen.findByRole("heading", { level: 2, name: "Artikel" })
+  await vi.waitFor(() => expect(back).toHaveFocus())
+  await user.click(screen.getByRole("link", { name: "Datenmodell", current: false }))
+  const overview = await screen.findByRole("heading", { level: 2, name: "Datenmodell" })
+  await vi.waitFor(() => expect(overview).toHaveFocus())
+})
+
+test("focus_returns_to_the_edited_row", async () => {
+  await open(async (api) => {
+    await api.customFieldCreate("company", textField("Branche"))
+  })
+  const user = userEvent.setup()
+  await user.click(within(ownFields()).getByRole("link", { name: "Branche" }))
+  const form = await fieldPage()
+  const label = within(form).getByRole("textbox", { name: "Beschriftung" })
+  await vi.waitFor(() => expect(label).toHaveValue("Branche"))
+  await user.clear(label)
+  await user.type(label, "Sektor")
+  await user.click(within(form).getByRole("button", { name: "Speichern" }))
+  const link = await within(await screen.findByRole("rowgroup", { name: "Eigene Felder" })).findByRole("link", { name: "Sektor" })
+  await vi.waitFor(() => expect(link).toHaveFocus())
+
+  await user.click(link)
+  await fieldPage()
+  await user.click(screen.getByRole("link", { name: "Firma" }))
+  const again = await within(await screen.findByRole("rowgroup", { name: "Eigene Felder" })).findByRole("link", { name: "Sektor" })
+  await vi.waitFor(() => expect(again).toHaveFocus())
+})
+
+test("focus_after_archive_from_field_page_goes_to_heading", async () => {
+  await open(async (api) => {
+    await api.customFieldCreate("company", textField("Branche"))
+  })
+  const user = userEvent.setup()
+  await user.click(within(ownFields()).getByRole("link", { name: "Branche" }))
+  await user.click(within(await fieldPage()).getByRole("button", { name: "Archivieren…" }))
+  const ask = await screen.findByRole("alertdialog", { name: "Feld „Branche“ archivieren?" })
+  await user.click(within(ask).getByRole("button", { name: "Archivieren" }))
+  await screen.findByRole("button", { name: "Archiviert (1)" })
+  await vi.waitFor(() => expect(screen.getByRole("heading", { level: 2, name: "Firma" })).toHaveFocus())
+})
+
+async function dirtyNewField() {
+  await open()
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Feld hinzufügen" }))
+  const form = await fieldPage()
+  await user.type(within(form).getByRole("textbox", { name: "Beschriftung" }), "Halb fertig")
+  return { user, form }
+}
+
+test("unsaved_field_asks_before_leaving_via_settings_nav", async () => {
+  const { user, form } = await dirtyNewField()
+  const nav = screen.getByRole("navigation", { name: "Einstellungen" })
+  await user.click(within(nav).getByRole("link", { name: "Rechnungen" }))
+  let ask = await screen.findByRole("alertdialog", { name: "Änderungen verwerfen?" })
+  await user.click(within(ask).getByRole("button", { name: "Weiter bearbeiten" }))
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  expect(within(form).getByRole("textbox", { name: "Beschriftung" })).toHaveValue("Halb fertig")
+  expect(window.location.hash).toBe("#/settings/datamodel/company/new")
+
+  await user.click(within(nav).getByRole("link", { name: "Rechnungen" }))
+  ask = await screen.findByRole("alertdialog", { name: "Änderungen verwerfen?" })
+  await user.click(within(ask).getByRole("button", { name: "Verwerfen" }))
+  expect(await screen.findByRole("textbox", { name: "Einleitungstext" })).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/invoice")
+})
+
+test("unsaved_field_asks_before_back_link_and_browser_back", async () => {
+  const { user } = await dirtyNewField()
+  await user.click(screen.getByRole("link", { name: "Firma" }))
+  let ask = await screen.findByRole("alertdialog", { name: "Änderungen verwerfen?" })
+  await user.click(within(ask).getByRole("button", { name: "Weiter bearbeiten" }))
+  await vi.waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+  expect(window.location.hash).toBe("#/settings/datamodel/company/new")
+  expect(await fieldPage()).toBeInTheDocument()
+
+  window.location.hash = "#/settings/datamodel/company"
+  ask = await screen.findByRole("alertdialog", { name: "Änderungen verwerfen?" })
+  expect(window.location.hash).toBe("#/settings/datamodel/company/new")
+  await user.click(within(ask).getByRole("button", { name: "Verwerfen" }))
+  expect(await screen.findByRole("table", { name: "Felder" })).toBeInTheDocument()
+  expect(window.location.hash).toBe("#/settings/datamodel/company")
+})
+
+test("saved_field_does_not_ask_and_replaces_history_entry", async () => {
+  const { user, form } = await dirtyNewField()
+  const length = history.length
+  await user.click(within(form).getByRole("button", { name: "Feld anlegen" }))
+  expect(await within(await screen.findByRole("rowgroup", { name: "Eigene Felder" })).findByText("Halb fertig")).toBeInTheDocument()
+  expect(screen.queryByRole("alertdialog")).toBeNull()
+  expect(window.location.hash).toBe("#/settings/datamodel/company")
+  expect(history.length).toBe(length)
+})
+
+test("load_error_is_not_reported_as_missing_field", async () => {
+  await start("#/settings/datamodel/company/abc", async (api) => {
+    api.customFields = async () => {
+      throw { kind: "io", message: "Datenbank gesperrt", issues: [] }
+    }
+  })
+  expect(await screen.findByText("Das Feld ließ sich nicht laden.")).toBeInTheDocument()
+  expect(screen.queryByText("Dieses Feld gibt es nicht mehr.")).toBeNull()
+})
+
+test("status_of_model_without_status_redirects_to_model", async () => {
+  await start("#/settings/datamodel/article/status")
+  expect(await screen.findByRole("table", { name: "Felder" })).toBeInTheDocument()
+  await vi.waitFor(() => expect(window.location.hash).toBe("#/settings/datamodel/article"))
+  expect(screen.queryByText("Dieses Feld gibt es nicht mehr.")).toBeNull()
+})
+
+test("archive_from_table_sets_page_busy", async () => {
+  let finish = () => {}
+  await open(async (api) => {
+    await api.customFieldCreate("company", textField("Erstes"))
+    await api.customFieldCreate("company", textField("Zweites"))
+    const archive = api.customFieldArchive.bind(api)
+    api.customFieldArchive = (id) => new Promise((resolve) => { finish = () => resolve(archive(id)) })
+  })
+  const user = userEvent.setup()
+  await user.click(within(ownFields()).getByRole("button", { name: "Erstes archivieren" }))
+  const ask = await screen.findByRole("alertdialog", { name: "Feld „Erstes“ archivieren?" })
+  await user.click(within(ask).getByRole("button", { name: "Archivieren" }))
+  await vi.waitFor(() => expect(within(ownFields()).getByRole("button", { name: "Zweites nach oben" })).toBeDisabled())
+  expect(within(ownFields()).getByRole("button", { name: "Zweites archivieren" })).toBeDisabled()
+  finish()
+  await vi.waitFor(() => expect(within(ownFields()).queryByText("Erstes")).toBeNull())
+  expect(within(ownFields()).getByRole("button", { name: "Zweites archivieren" })).toBeEnabled()
+})
+
+test("history_marks_revisions_of_the_shared_customer_model", async () => {
+  await open(async (api) => {
+    const old = await api.customFieldCreate("company", textField("Branche"))
+    await api.customFieldCreate("company", textField("Größe"))
+    // Vor der Trennung schrieb der Core Firmen- und Kontaktfelder unter dem Modell `customer`.
+    const list = api.customRevisions.bind(api)
+    api.customRevisions = async () => (await list()).map((r) => (r.fieldId === old.id ? { ...r, model: "customer" as const } : r))
+  })
+  const user = userEvent.setup()
+  await user.click(screen.getByRole("button", { name: "Verlauf" }))
+  const history = within(await screen.findByRole("dialog", { name: "Verlauf" })).getByRole("list", { name: "Verlauf" })
+  const old = within(history).getByText("Feld „Branche“ angelegt").closest("li")!
+  expect(within(old).getByText("gemeinsames Kundenmodell (vor der Trennung)")).toBeInTheDocument()
+  const current = within(history).getByText("Feld „Größe“ angelegt").closest("li")!
+  expect(within(current).queryByText(/gemeinsames Kundenmodell/)).toBeNull()
 })

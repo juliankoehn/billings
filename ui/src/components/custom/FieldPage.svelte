@@ -1,4 +1,12 @@
 <script lang="ts">
+  import {
+    AlertDialog,
+    AlertDialogBackdrop,
+    AlertDialogClose,
+    AlertDialogContent,
+    AlertDialogDescription,
+    AlertDialogTitle,
+  } from "@ui-sdk/svelte/alert-dialog"
   import { Button } from "@ui-sdk/svelte/button"
   import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox"
   import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
@@ -6,7 +14,7 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { CheckIcon, ChevronLeftIcon } from "@lucide/svelte"
-  import { untrack } from "svelte"
+  import { onDestroy, untrack } from "svelte"
   import { toApiError, useApi } from "../../lib/api/client"
   import type { CustomField } from "../../lib/api/generated/CustomField"
   import type { CustomModel } from "../../lib/api/generated/CustomModel"
@@ -17,6 +25,7 @@
   import TextField from "../TextField.svelte"
   import FieldConfirm from "./FieldConfirm.svelte"
   import { LINK_TARGETS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
+  import { claimPageFocus, returnToRow } from "./page-focus"
 
   interface Props {
     model: CustomModel
@@ -33,6 +42,8 @@
   const back = $derived(`#/settings/datamodel/${model}`)
   let field = $state<CustomField | null>(null)
   let loaded = $state(false)
+  let loadError = $state<string | null>(null)
+  let root = $state<HTMLElement>()
   let confirm = $state<FieldConfirm>()
   const SHOWN_FAILURES = 10
 
@@ -62,6 +73,7 @@
     if (!fieldId) {
       untrack(reset)
       loaded = true
+      void claimPageFocus(root)
       return
     }
     api
@@ -70,15 +82,60 @@
         field = list.find((f) => f.id === fieldId) ?? null
         reset()
       })
-      .catch((e) => toast(toApiError(e).message))
-      .finally(() => (loaded = true))
+      .catch((e) => (loadError = toApiError(e).message))
+      .finally(() => {
+        loaded = true
+        void claimPageFocus(root)
+      })
   })
 
   const editable = $derived(!field || field.status === "active")
 
-  function done() {
-    onchange?.()
+  // Ungespeicherte Eingaben: vor dem Verlassen über Navigation, Zurück-Link oder Browser-Zurück
+  // nachfragen. Abbrechen und Speichern verlassen die Seite ohne Rückfrage.
+  const snapshot = () =>
+    JSON.stringify({
+      label, key: keyTouched ? key : null, fieldType, required, showOnDocuments, linkModel,
+      options: options.map(({ label, hidden }) => ({ label, hidden })),
+    })
+  let initial = $state("")
+  const dirty = $derived(loaded && editable && snapshot() !== initial)
+  let leaving = false
+  let leaveOpen = $state(false)
+  let pendingLeave: (() => void) | null = null
+
+  $effect(() =>
+    router.block((proceed) => {
+      if (leaving || !dirty) return true
+      pendingLeave = proceed
+      leaveOpen = true
+      return false
+    }),
+  )
+
+  function onLeaveAnswer(next: boolean, details: { returnValue?: string }) {
+    if (next) return
+    const proceed = pendingLeave
+    pendingLeave = null
+    if (details.returnValue === "discard" && proceed) {
+      leaving = true
+      proceed()
+    }
+  }
+
+  let savedId: string | null = null
+  onDestroy(() => returnToRow(savedId ?? fieldId))
+
+  function leave() {
+    leaving = true
     router.navigate(back)
+  }
+
+  function done(id: string | null = field?.id ?? null) {
+    savedId = id
+    leaving = true
+    onchange?.()
+    router.redirect(back)
   }
 
   $effect(() => {
@@ -117,6 +174,7 @@
     showOnDocuments = field?.showOnDocuments ?? false
     linkModel = field?.linkModel ?? null
     options = (field?.options ?? []).map((o) => ({ ...o, uid: nextUid++ }))
+    initial = snapshot()
   }
 
   function addOption() {
@@ -154,6 +212,8 @@
           showOnDocuments: model === "article" || model === "note" ? false : showOnDocuments,
         })
         toast(`Feld „${created.label}“ angelegt`)
+        done(created.id)
+        return
       }
       done()
     } catch (e) {
@@ -180,17 +240,22 @@
   const plural = (n: number) => (n === 1 ? "1 Wert lässt" : `${n} Werte lassen`)
 </script>
 
-<div class="dm-page field-page">
+<div class="dm-page field-page" bind:this={root}>
   <a class="back" href={back}><ChevronLeftIcon aria-hidden="true" class="icon" />{modelLabel(model)}</a>
   {#if !loaded}
     <p class="muted">Lädt …</p>
+  {:else if loadError}
+    <h2 class="section-title" tabindex="-1">Feld bearbeiten</h2>
+    <p class="bad" role="alert">Das Feld ließ sich nicht laden.</p>
+    <p class="muted">{loadError}</p>
   {:else if fieldId && !field}
+    <h2 class="section-title" tabindex="-1">Feld bearbeiten</h2>
     <p class="muted">Dieses Feld gibt es nicht mehr.</p>
   {:else if !editable}
-    <h2 class="section-title">{field?.label}</h2>
+    <h2 class="section-title" tabindex="-1">{field?.label}</h2>
     <p class="muted">Dieses Feld lässt sich hier nicht bearbeiten.</p>
   {:else}
-    <h2 class="section-title" id="field-heading">{field ? "Feld bearbeiten" : "Feld hinzufügen"}</h2>
+    <h2 class="section-title" id="field-heading" tabindex="-1">{field ? "Feld bearbeiten" : "Feld hinzufügen"}</h2>
     <p class="muted lead">Eigenes Feld am Modell {modelLabel(model)}.</p>
     <form onsubmit={submit} class="dialog-form" aria-labelledby="field-heading">
       {#if general}<p class="bad wide" role="alert">{general}</p>{/if}
@@ -306,14 +371,26 @@
         {#if field}
           <Button type="button" class="quiet-button archive" disabled={saving} onclick={() => field && confirm?.archive(field)}>Archivieren…</Button>
         {/if}
-        <Button type="button" onclick={() => router.navigate(back)}>Abbrechen</Button>
+        <Button type="button" onclick={leave}>Abbrechen</Button>
         <Button type="submit" data-variant="solid" disabled={saving}>{field ? "Speichern" : "Feld anlegen"}</Button>
       </div>
     </form>
   {/if}
 </div>
 
-<FieldConfirm bind:this={confirm} ondone={(ok) => { if (ok) done() }} />
+<FieldConfirm bind:this={confirm} onbusy={(b) => (saving = b)} ondone={(ok) => { if (ok) done() }} />
+
+<AlertDialog bind:open={leaveOpen} container={document.body} onOpenChange={onLeaveAnswer}>
+  <AlertDialogBackdrop />
+  <AlertDialogContent>
+    <AlertDialogTitle>Änderungen verwerfen?</AlertDialogTitle>
+    <AlertDialogDescription>Das Feld hat ungespeicherte Änderungen. Sie gehen beim Verlassen der Seite verloren.</AlertDialogDescription>
+    <div class="dialog-actions">
+      <AlertDialogClose>Weiter bearbeiten</AlertDialogClose>
+      <AlertDialogClose value="discard" data-variant="solid">Verwerfen</AlertDialogClose>
+    </div>
+  </AlertDialogContent>
+</AlertDialog>
 
 <style>
   .field-page {

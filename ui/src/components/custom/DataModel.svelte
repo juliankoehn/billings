@@ -5,6 +5,8 @@
   import { MODELS } from "./labels"
   import ModelFields from "./ModelFields.svelte"
   import StatusPage from "./StatusPage.svelte"
+  import { armPageFocus } from "./page-focus"
+  import { useRouter } from "../../lib/router.svelte"
 
   interface Props {
     /** Pfad unter `#/settings/datamodel`: Modell, dann `new`, `status` oder eine Feld-ID. */
@@ -17,6 +19,21 @@
   const model = $derived(MODELS.find((m) => m.value === path[0])?.value ?? null)
   const sub = $derived(path[1] ?? null)
   const hasStatus = (m: CustomModel) => m === "company" || m === "person"
+  const router = useRouter()
+
+  // Jeder Wechsel innerhalb des Datenmodells verschiebt den Fokus auf die neue Seite; das erste
+  // Öffnen (aus einem anderen Bereich oder beim Start) nicht.
+  let seen: string | null = null
+  $effect.pre(() => {
+    const at = path.join("/")
+    if (seen !== null && seen !== at) armPageFocus()
+    seen = at
+  })
+
+  // Modelle ohne Status haben keine Statusseite: auf die Modellseite umschreiben.
+  $effect(() => {
+    if (model && sub === "status" && !hasStatus(model)) router.redirect(`#/settings/datamodel/${model}`)
+  })
 </script>
 
 {#if !model}

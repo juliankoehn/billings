@@ -73,3 +73,11 @@ test("unsaved_changes_survive_switching_sections", async () => {
   await user.click(within(nav).getByRole("link", { name: "Unternehmen" }))
   expect(await screen.findByRole("textbox", { name: "Firmenname" })).toHaveValue("Neu GmbH")
 })
+
+test("unknown_section_is_rewritten_to_company", async () => {
+  const length = history.length
+  const nav = await open("#/settings/foo")
+  await vi.waitFor(() => expect(window.location.hash).toBe("#/settings/company"))
+  expect(history.length).toBe(length + 1)
+  expect(within(nav).getByRole("link", { name: "Unternehmen" })).toHaveAttribute("aria-current", "page")
+})

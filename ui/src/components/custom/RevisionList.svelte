@@ -20,6 +20,7 @@
         <span class="model">{modelLabel(r.model)}</span>
         <span class="text">
           {describeRevision(r)}
+          {#if r.model === "customer"}<span class="muted shared">gemeinsames Kundenmodell (vor der Trennung)</span>{/if}
           {#if r.backup}<span class="muted backup">Sicherung: {r.backup}</span>{/if}
         </span>
         {#if r.undoable}
@@ -54,7 +55,8 @@
   .model {
     color: var(--quiet);
   }
-  .backup {
+  .backup,
+  .shared {
     display: block;
     font-size: 0.85rem;
   }

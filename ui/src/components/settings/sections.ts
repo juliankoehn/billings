@@ -14,6 +14,7 @@ export const SETTINGS_GROUPS: { label: string; sections: SettingsSection[] }[] =
     sections: [
       { id: "invoice", label: "Rechnungen" },
       { id: "offers", label: "Angebote" },
+      { id: "mail", label: "E-Mail-Versand" },
       { id: "numbers", label: "Nummernkreise" },
       { id: "design", label: "Design" },
     ],

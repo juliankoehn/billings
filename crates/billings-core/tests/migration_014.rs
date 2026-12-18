@@ -148,7 +148,7 @@ fn migration_reaches_version_14_and_drops_note_tables() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 14);
+    assert_eq!(v, 15);
     for gone in ["notes", "note_links", "notes_x"] {
         assert!(!table_exists(&conn, gone), "{gone}");
     }

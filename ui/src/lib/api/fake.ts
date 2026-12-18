@@ -24,6 +24,9 @@ import type { NumberSequence } from "./generated/NumberSequence"
 import type { Project } from "./generated/Project"
 import type { ProjectInput } from "./generated/ProjectInput"
 import type { ProjectStats } from "./generated/ProjectStats"
+import type { MailAccount } from "./generated/MailAccount"
+import type { MailClientInfo } from "./generated/MailClientInfo"
+import type { MailSettings } from "./generated/MailSettings"
 import type { Settings } from "./generated/Settings"
 import type { TimeEntry } from "./generated/TimeEntry"
 import type { Offer } from "./generated/Offer"
@@ -83,6 +86,8 @@ export function defaultSettings(): Settings {
     confirmationIntroText: "Vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihren Auftrag zu unserem Angebot {Nummer} vom {Datum}.",
     paymentMethods: [],
     zugferd: true,
+    invoiceMailSubject: "Rechnung {Nummer}",
+    invoiceMailBody: "Guten Tag,\n\nanbei erhalten Sie die Rechnung {Nummer} über {Betrag}. Bitte überweisen Sie den Betrag bis zum {Faellig}.\n\nMit freundlichen Grüßen\n{Firma}",
     design: {
       layout: "classic",
       accent: "#1e4078",
@@ -143,6 +148,9 @@ export interface FakeSeed {
   /** Lokale Uhrzeit „jetzt“ (`YYYY-MM-DDTHH:MM`) für Aktivitäten; Standard `today` 09:00. */
   now?: string
   version?: string
+  /** Wählbare Mailprogramme; Standard: ein Test-Mailprogramm mit einem Konto. */
+  mailClients?: MailClientInfo[]
+  mailAccounts?: MailAccount[]
 }
 
 const CONTACT_FIELDS: ContactField[] = ["companyName", "firstName", "lastName", "street", "postalCode", "city", "country", "email", "phone"]
@@ -246,6 +254,9 @@ export function createFakeApi(
 ): BillingsApi & { calls: Record<string, unknown[][]>; setContact(c: Contact): void; removeContact(id: string): void } {
   const today = seed.today ?? "2026-12-01"
   let settings: Settings = { ...defaultSettings(), ...seed.settings }
+  let mailSettings: MailSettings = { client: null, account: null }
+  const mailClients: MailClientInfo[] = seed.mailClients ?? [{ id: "fake-mail", name: "Test-Mail", available: true, supportsAccounts: true }]
+  const mailAccounts: MailAccount[] = seed.mailAccounts ?? [{ id: "ich@example.de", label: "ich@example.de" }]
   let sequence: NumberSequence = { nextNumber: seed.nextNumber ?? 1, year: null }
   const customers = new Map<string, Customer>()
   const invoices = new Map<string, Invoice>()
@@ -1336,6 +1347,28 @@ export function createFakeApi(
     },
     async invoicesOpenPdf(invoiceId) {
       track("invoicesOpenPdf", [invoiceId])
+    },
+    async invoicesComposeMail(invoiceId) {
+      track("invoicesComposeMail", [invoiceId])
+      const inv = get(invoiceId)
+      if (!mailSettings.client) throw validation("client", "Kein Mailprogramm eingestellt")
+      if (!inv.pdfFile) throw validation("pdfFile", "Nur gestellte Rechnungen können per Mail gesendet werden")
+    },
+    async mailClients() {
+      return structuredClone(mailClients)
+    },
+    async mailAccounts(client) {
+      track("mailAccounts", [client])
+      return client === "fake-mail" ? structuredClone(mailAccounts) : []
+    },
+    async mailSettingsGet() {
+      return { ...mailSettings }
+    },
+    async mailSettingsSave(m) {
+      track("mailSettingsSave", [m])
+      const client = m.client?.trim() || null
+      mailSettings = { client, account: client ? m.account?.trim() || null : null }
+      return { ...mailSettings }
     },
     async invoicesRevealXml(invoiceId) {
       track("invoicesRevealXml", [invoiceId])

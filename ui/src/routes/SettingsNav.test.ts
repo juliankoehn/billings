@@ -12,7 +12,7 @@ async function open(hash: string) {
 
 const GROUPS = {
   Allgemein: ["Unternehmen", "Zahlung", "Steuer"],
-  Dokumente: ["Rechnungen", "Angebote", "Nummernkreise", "Design"],
+  Dokumente: ["Rechnungen", "Angebote", "E-Mail-Versand", "Nummernkreise", "Design"],
   CRM: ["Datenmodell", "Tags", "Aktivitätstypen"],
   System: ["Daten", "Integrationen", "Info"],
 }

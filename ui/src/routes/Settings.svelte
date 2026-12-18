@@ -31,6 +31,10 @@
   import { formatNumberPreview } from "../lib/numbering"
   import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
+  import type { MailAccount } from "../lib/api/generated/MailAccount"
+  import type { MailClientInfo } from "../lib/api/generated/MailClientInfo"
+  import type { MailSettings } from "../lib/api/generated/MailSettings"
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
 
   const api = useApi()
   const errors = createErrors()
@@ -64,7 +68,7 @@
     }
     lastTab = current
   })
-  const FORM_SECTIONS = ["company", "tax", "invoice", "numbers", "offers"]
+  const FORM_SECTIONS = ["company", "tax", "invoice", "numbers", "offers", "mail"]
   // Vorgabetexte, die der Core bei einer Schlüsseländerung eines eigenen Felds umschreibt.
   const TEMPLATE_TEXTS = ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const
   type TemplateText = (typeof TEMPLATE_TEXTS)[number]
@@ -83,6 +87,30 @@
     takeServerTexts(await api.settingsGet())
   }
 
+  // E-Mail-Versand: Mailprogramm und Konto gelten nur für diesen Rechner.
+  const NO_CHOICE = "none"
+  let mailClients = $state<MailClientInfo[]>([])
+  let mailAccounts = $state<MailAccount[]>([])
+  let mailClient = $state(NO_CHOICE)
+  let mailAccount = $state(NO_CHOICE)
+  let savedMail: MailSettings = { client: null, account: null }
+  const mailInfo = $derived(mailClients.find((c) => c.id === mailClient))
+
+  async function loadAccounts(client: string) {
+    mailAccounts = client === NO_CHOICE ? [] : await api.mailAccounts(client).catch(() => [])
+    if (!mailAccounts.some((a) => a.id === mailAccount)) mailAccount = NO_CHOICE
+  }
+
+  async function loadMail() {
+    const [clients, current] = await Promise.all([api.mailClients().catch(() => []), api.mailSettingsGet().catch(() => savedMail)])
+    mailClients = clients
+    savedMail = current
+    mailClient = current.client ?? NO_CHOICE
+    mailAccount = current.account ?? NO_CHOICE
+    await loadAccounts(mailClient)
+    mailAccount = current.account ?? NO_CHOICE
+  }
+
   let version = $state<string | null>(null)
   let autoUpdate = $state(false)
 
@@ -90,6 +118,7 @@
     settings = await api.settingsGet()
     remember(settings)
     nextNumber = savedNext = (await api.sequenceGet()).nextNumber
+    await loadMail()
     version = await api.appVersion().catch(() => null)
     autoUpdate = await api.appUpdateAllowed().catch(() => false)
   })
@@ -110,6 +139,12 @@
       takeServerTexts(current)
       settings = await api.settingsSave($state.snapshot(settings))
       remember(settings)
+      if (tab === "mail") {
+        savedMail = await api.mailSettingsSave({
+          client: mailClient === NO_CHOICE ? null : mailClient,
+          account: mailClient === NO_CHOICE || mailAccount === NO_CHOICE ? null : mailAccount,
+        })
+      }
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
       toast("Einstellungen gespeichert")
     } catch (e) {
@@ -196,6 +231,50 @@
               <PlaceholderMenu scope="invoice" bind:value={settings.closingText} label="Schlusstext" class="wide">
                 <TextField label="Schlusstext" bind:value={settings.closingText} multiline />
               </PlaceholderMenu>
+            </div>
+          {:else if tab === "mail"}
+            <div class="grid">
+              <Field class="wide">
+                <FieldLabel>Mailprogramm</FieldLabel>
+                <Select
+                  bind:value={mailClient}
+                  onValueChange={(v) => void loadAccounts(v ?? NO_CHOICE)}
+                  items={[{ value: NO_CHOICE, label: "Keins (kein Mailversand)" }, ...mailClients.map((c) => ({ value: c.id, label: c.name }))]}
+                >
+                  <SelectTrigger aria-label="Mailprogramm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_CHOICE}>Keins (kein Mailversand)</SelectItem>
+                    {#each mailClients as c (c.id)}<SelectItem value={c.id}>{c.name}</SelectItem>{/each}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  Ist ein Mailprogramm gewählt, erscheint bei gestellten Rechnungen „Per Mail senden“. Billings bereitet die Mail mit dem PDF nur vor; abgesendet wird im Mailprogramm. Die Wahl gilt nur für diesen Rechner.
+                  {#if mailInfo && !mailInfo.available}<br />Dieses Mailprogramm wurde auf diesem Rechner nicht gefunden.{/if}
+                </FieldDescription>
+              </Field>
+              {#if mailInfo?.supportsAccounts}
+                <Field class="wide">
+                  <FieldLabel>Bevorzugtes Konto</FieldLabel>
+                  <Select
+                    bind:value={mailAccount}
+                    items={[{ value: NO_CHOICE, label: "Standardkonto des Mailprogramms" }, ...mailAccounts.map((a) => ({ value: a.id, label: a.label }))]}
+                  >
+                    <SelectTrigger aria-label="Bevorzugtes Konto"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_CHOICE}>Standardkonto des Mailprogramms</SelectItem>
+                      {#each mailAccounts as a (a.id)}<SelectItem value={a.id}>{a.label}</SelectItem>{/each}
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>Von diesem Konto wird die Mail abgesendet.</FieldDescription>
+                </Field>
+              {/if}
+              <TextField
+                label="Betreff"
+                bind:value={settings.invoiceMailSubject}
+                class="wide"
+                description="Platzhalter: {'{Nummer}'}, {'{Kunde}'}, {'{Betrag}'}, {'{Datum}'}, {'{Faellig}'}, {'{Firma}'}"
+              />
+              <TextField label="Text" bind:value={settings.invoiceMailBody} multiline class="wide" description="Gleiche Platzhalter wie im Betreff. Empfänger ist die E-Mail-Adresse des Kunden." />
             </div>
           {:else if tab === "numbers"}
             <p class="intro">Platzhalter überall: {"{YYYY}"} Jahr, {"{YY}"} kurzes Jahr, {"{MM}"} Monat, {"{NNNN}"} Laufnummer mit Stellenzahl.</p>

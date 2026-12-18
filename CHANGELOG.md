@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.10](https://github.com/juliankoehn/billings/compare/v0.1.9...v0.1.10) (2026-12-18)
+
+
+### Features
+
+* hide vat id, leitweg id, e-invoice format and reverse charge for private contacts ([775a2ce](https://github.com/juliankoehn/billings/commit/775a2ceaa809e30a8f94d57fca669359d5922734))
+* **ui:** company combobox with create, contact adder on company page, lock outside press while dirty ([71f0c4b](https://github.com/juliankoehn/billings/commit/71f0c4becc7c5fcdf43ed4ff69832ccba2a70f33))
+
 ## [0.1.9](https://github.com/juliankoehn/billings/compare/v0.1.8...v0.1.9) (2026-12-18)
 
 

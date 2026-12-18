@@ -46,6 +46,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             custom_fields::custom_fields_list,
+            custom_fields::custom_system_fields,
             custom_fields::custom_field_create,
             custom_fields::custom_field_update,
             custom_fields::custom_fields_reorder,

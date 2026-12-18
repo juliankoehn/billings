@@ -4,7 +4,7 @@ use billings_core::Core;
 use billings_core::error::CoreError;
 use billings_core::model::custom::{
     CustomField, CustomModel, CustomValues, FieldFilter, FieldInput, FieldPatch, FieldType,
-    FieldUsage, ListView, Revision, TypeChangePreview,
+    FieldUsage, ListView, Revision, SystemField, TypeChangePreview,
 };
 use std::collections::BTreeMap;
 use tauri::State;
@@ -15,6 +15,14 @@ type R<T> = Result<T, CoreError>;
 #[tauri::command]
 pub async fn custom_fields_list(core: State<'_, Core>, model: CustomModel) -> R<Vec<CustomField>> {
     core.custom_fields().fields(model)
+}
+
+#[tauri::command]
+pub async fn custom_system_fields(
+    core: State<'_, Core>,
+    model: CustomModel,
+) -> R<Vec<SystemField>> {
+    Ok(core.custom_fields().system_fields(model))
 }
 
 #[tauri::command]

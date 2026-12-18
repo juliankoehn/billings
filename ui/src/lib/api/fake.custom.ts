@@ -12,6 +12,7 @@ import type { FieldUsage } from "./generated/FieldUsage"
 import type { ListView } from "./generated/ListView"
 import type { Revision } from "./generated/Revision"
 import type { TypeChangePreview } from "./generated/TypeChangePreview"
+import { systemFields } from "./fake.system"
 
 // In-memory Nachbildung des CustomFieldService, nur für UI-Tests. Fehlertexte wie im Core.
 
@@ -252,6 +253,9 @@ export function createCustomStore({ id, now, recordIds, onKeyChange, savedViewUs
   const api = {
     async customFields(model: CustomModel): Promise<CustomField[]> {
       return structuredClone(ofModel(model))
+    },
+    async customSystemFields(model: CustomModel) {
+      return systemFields(model)
     },
     async customFieldCreate(model: CustomModel, input: FieldInput): Promise<CustomField> {
       const label = input.label.trim()

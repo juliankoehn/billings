@@ -134,6 +134,7 @@ export function createTauriApi(): BillingsApi {
     offersCreateInstallment: (id, input) => call("offers_create_installment", { id, input }),
     offersCreateFinalInvoice: (id) => call("offers_create_final_invoice", { id }),
     customFields: (model) => call("custom_fields_list", { model }),
+    customSystemFields: (model) => call("custom_system_fields", { model }),
     customFieldCreate: (model, input) => call("custom_field_create", { model, input }),
     customFieldUpdate: (id, patch) => call("custom_field_update", { id, patch }),
     customFieldsReorder: (model, ids) => call("custom_fields_reorder", { model, ids }),

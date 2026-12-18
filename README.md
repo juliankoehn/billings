@@ -70,7 +70,7 @@ Vier Vorlagen – **Klassisch**, **Modern**, **Minimal**, **Kompakt** – mit Ak
 
 - **Rechnungen**: Entwurf → gestellt → bezahlt (mit Zahlungsdatum) · Storno mit eigener Nummer, beide Dokumente verknüpft · lückenloser, frei formatierbarer Nummernkreis (`{YYYY}-{NNNN}`, optional jährlicher Neustart)
 - **Firmen und Kontakte**: Firmen mit beliebig vielen Kontakten, Privatkontakte als eigene Empfänger · Ansprechpartner („z. Hd.“) je Rechnung und Angebot · automatische Kundennummern (`K-{NNNN}`) · eigenes Zahlungsziel, eigene Zahlungswege, Leitweg-ID für Behörden: [docs/contacts.md](docs/contacts.md)
-- **Mini-CRM**: Status (konfigurierbar, Automatik nach erster Rechnung) und Tags für Firmen und Kontakte · Aktivitäten (Anruf, Termin, Aufgabe …) mit Fälligkeit, Erinnerung und eigenen Feldern · Zeitleiste mit erledigten Aktivitäten, Rechnungen, Angeboten und Änderungsprotokoll · Listenfilter und gespeicherte Ansichten · mehrere Ansprechpersonen je Projekt: [docs/crm.md](docs/crm.md)
+- **Mini-CRM**: Status (konfigurierbar, Automatik nach erster Rechnung) und Tags für Firmen und Kontakte · Aktivitäten (Anruf, Termin, Aufgabe …) mit Fälligkeit, Erinnerung und eigenen Feldern · Detailseiten im Pipedrive-Aufbau mit Inline-Bearbeitung, Fokus und Verlauf (erledigte Aktivitäten, Rechnungen, Angebote, Änderungen) · Listenfilter und gespeicherte Ansichten · mehrere Ansprechpersonen je Projekt: [docs/crm.md](docs/crm.md)
 - **E-Rechnung**: ZUGFeRD/Factur-X im Profil EN 16931, eingebettet in jedes PDF/A-3 (abschaltbar) · XRechnung 3.0 pro Empfänger mit Leitweg-ID, zusätzlich als XML archiviert · jede Pipeline prüft mit KoSIT-Validator und Mustang (`scripts/validate-einvoice.sh`)
 - **Design**: vier Vorlagen, Farbe, Schrift, Logo, Tabellenstil · eigenes Briefpapier für Seite 1 und Folgeseiten, PDF wird beim Hochladen PDF/A-tauglich umgewandelt · Design und Briefpapier werden beim Stellen eingefroren
 - **Zahlungswege**: beliebig viele Bankkonten und PayPal · pro Weg „standardmäßig auf der Rechnung“ · pro Firma, Kontakt und Rechnung übersteuerbar
@@ -127,7 +127,7 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 - [x] iCloud-/CardDAV-Adressbuch als Kontaktquelle (Einstellungen › Integrationen): [docs/contacts.md](docs/contacts.md#carddav-icloud-und-andere)
 - [x] Firmen und Kontakte mit Ansprechpartnern auf Rechnungen und Angeboten: [docs/contacts.md](docs/contacts.md)
 - [x] Eigene Felder für Firmen, Kontakte, Artikel, Projekte, Angebote, Rechnungen und Aktivitäten mit Listenspalten, Filtern und Platzhaltern: [docs/custom-fields.md](docs/custom-fields.md)
-- [x] Mini-CRM: Status, Tags, Zeitleiste, Aktivitäten, gespeicherte Ansichten, Projekt-Ansprechpersonen: [docs/crm.md](docs/crm.md)
+- [x] Mini-CRM: Status, Tags, Verlauf, Aktivitäten, gespeicherte Ansichten, Projekt-Ansprechpersonen: [docs/crm.md](docs/crm.md)
 - [ ] Mahnwesen und Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe
 - [ ] Sync zwischen Rechnern über S3-kompatiblen Speicher

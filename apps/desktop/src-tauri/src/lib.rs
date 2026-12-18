@@ -19,6 +19,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let core = Core::open(&data_dir)?;
@@ -80,11 +81,27 @@ pub fn run() {
             crm::customers_set_tags,
             crm::customers_set_status,
             crm::customers_changes,
-            crm::notes_list,
-            crm::notes_get,
-            crm::notes_create,
-            crm::notes_update,
-            crm::notes_delete,
+            crm::activities_list,
+            crm::activities_get,
+            crm::activities_create,
+            crm::activities_update,
+            crm::activities_set_done,
+            crm::activities_reschedule,
+            crm::activities_delete,
+            crm::activities_counts,
+            crm::activities_due_reminders,
+            crm::activities_mark_reminded,
+            crm::activities_focus,
+            crm::activity_types_list,
+            crm::activity_type_create,
+            crm::activity_type_update,
+            crm::activity_types_reorder,
+            crm::activity_type_archive,
+            crm::activity_type_restore,
+            crm::activity_type_delete,
+            crm::notification_show,
+            crm::customers_update_field,
+            crm::customers_summary,
             crm::timeline_for_customer,
             crm::saved_views_list,
             crm::saved_view_save,

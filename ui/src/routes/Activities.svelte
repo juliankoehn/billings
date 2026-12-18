@@ -126,7 +126,7 @@
         <td>
           {#each a.links as l, i (linkKey(l))}
             {@const t = targets.get(linkKey(l))}
-            {#if i}, {/if}{#if t}<a class="plain" href={t.href}>{t.label}</a>{/if}
+            {#if i}{", "}{/if}{#if t}<a class="plain" href={t.href}>{t.label}</a>{/if}
           {/each}
         </td>
         <CustomCells {custom} id={a.id} />

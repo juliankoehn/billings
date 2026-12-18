@@ -269,6 +269,9 @@
     color: var(--crm-color, var(--ink));
     padding-inline: 0.7rem;
   }
+  :global(.activity-dialog .type-bar [data-slot="segmented-control-item"][data-checked]) {
+    color: var(--paper);
+  }
   .time {
     display: flex;
     align-items: center;

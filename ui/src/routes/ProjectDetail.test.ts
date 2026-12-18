@@ -61,7 +61,6 @@ test("customer page lists projects", async () => {
   const { api, acme } = await seedProjects()
   await api.projectsCreate(projectInput(acme.id, "Relaunch", { budgetAmount: "5000" }))
   start(`#/companies/${acme.id}`, api)
-  await userEvent.click(await screen.findByRole("tab", { name: "Projekte" }))
   const region = await screen.findByRole("region", { name: "Projekte" })
   expect(await within(region).findByRole("link", { name: /Relaunch/ })).toBeInTheDocument()
   expect(within(region).getByRole("button", { name: "Neues Projekt" })).toBeInTheDocument()

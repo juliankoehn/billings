@@ -35,7 +35,7 @@ function start(hash: string, api: Api) {
   render(App, { props: { api } })
 }
 
-const timeline = () => screen.findByRole("list", { name: "Zeitleiste" })
+const timeline = () => screen.findByRole("list", { name: "Verlauf" })
 const entries = async () => within(await timeline()).getAllByRole("listitem")
 
 test("status picker shows the current status and a change appears in the timeline", async () => {
@@ -145,7 +145,7 @@ test("timeline filter chips and document entries link to the invoice", async () 
   await vi.waitFor(async () => expect((await entries()).length).toBeGreaterThanOrEqual(3))
   await user.click(screen.getByRole("radio", { name: "Aktivitäten" }))
   await vi.waitFor(async () => expect((await entries()).map((e) => e.textContent)).toEqual([expect.stringContaining("Besuch")]))
-  await user.click(screen.getByRole("radio", { name: "Dokumente" }))
+  await user.click(screen.getByRole("radio", { name: "Rechnungen" }))
   await vi.waitFor(async () => {
     const list = await entries()
     expect(list).toHaveLength(1)
@@ -157,7 +157,7 @@ test("timeline filter chips and document entries link to the invoice", async () 
     expect(list.length).toBeGreaterThan(0)
     for (const e of list) expect(e.querySelector("[data-kind='change']")).not.toBeNull()
   })
-  await user.click(screen.getByRole("radio", { name: "Alles" }))
+  await user.click(screen.getByRole("radio", { name: "Alle" }))
   await vi.waitFor(async () => expect((await entries()).length).toBeGreaterThanOrEqual(3))
 })
 

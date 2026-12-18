@@ -31,7 +31,8 @@ async function newCustomerDialog(api: Api) {
 async function editCustomerDialog(api: Api, customerId: string) {
   start(`#/companies/${customerId}`, api)
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("button", { name: "Bearbeiten" }))
+  await user.click(await screen.findByRole("button", { name: "Weitere Aktionen" }))
+  await user.click(await screen.findByRole("menuitem", { name: "Bearbeiten" }))
   const dialog = await screen.findByRole("dialog", { name: "Firma bearbeiten" })
   return { dialog, user }
 }

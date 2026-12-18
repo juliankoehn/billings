@@ -46,7 +46,7 @@ export function changeFieldLabel(field: string, customFields: CustomField[]): st
   return FIELD_LABELS[field] ?? field
 }
 
-export type TimelineFilter = "all" | "activities" | "documents" | "changes"
+export type TimelineFilter = "all" | "activities" | "invoices" | "offers" | "changes"
 
 export function matchesFilter(e: TimelineEntry, filter: TimelineFilter): boolean {
   switch (filter) {
@@ -56,8 +56,10 @@ export function matchesFilter(e: TimelineEntry, filter: TimelineFilter): boolean
       return e.kind === "activity"
     case "changes":
       return e.kind === "change"
-    case "documents":
-      return e.kind !== "activity" && e.kind !== "change"
+    case "invoices":
+      return e.kind.startsWith("invoice")
+    case "offers":
+      return e.kind.startsWith("offer")
   }
 }
 

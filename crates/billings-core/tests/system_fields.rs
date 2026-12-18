@@ -142,7 +142,12 @@ fn required_system_fields_match_validation() {
         ..full_company()
     };
     let mut person_keys = vec!["firstName", "lastName", "companyId", "position", "mobile"];
-    person_keys.extend(CUSTOMER_TEXT);
+    // Privatpersonen haben keine USt-IdNr. und keine Leitweg-ID.
+    person_keys.extend(
+        CUSTOMER_TEXT
+            .iter()
+            .filter(|k| !matches!(**k, "vatId" | "leitwegId")),
+    );
     check(CustomModel::Person, &person_keys, |key| {
         let mut i = full_person();
         if let Some(k) = key {

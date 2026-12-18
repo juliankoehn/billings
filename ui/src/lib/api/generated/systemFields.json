@@ -594,20 +594,6 @@
       "hint": "Pflicht beim Versand"
     },
     {
-      "key": "vatId",
-      "label": "USt-IdNr.",
-      "fieldType": "text",
-      "required": false,
-      "hint": "Pflicht bei Reverse Charge"
-    },
-    {
-      "key": "leitwegId",
-      "label": "Leitweg-ID",
-      "fieldType": "text",
-      "required": false,
-      "hint": null
-    },
-    {
       "key": "taxMode",
       "label": "Steuermodus",
       "fieldType": "select",
@@ -618,13 +604,6 @@
       "key": "paymentDays",
       "label": "Zahlungsziel",
       "fieldType": "number",
-      "required": false,
-      "hint": null
-    },
-    {
-      "key": "eInvoiceFormat",
-      "label": "E-Rechnungsformat",
-      "fieldType": "select",
       "required": false,
       "hint": null
     },

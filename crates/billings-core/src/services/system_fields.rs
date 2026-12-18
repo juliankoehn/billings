@@ -90,7 +90,12 @@ fn person() -> Vec<Spec> {
         ("mobile", "Mobil", Some(Phone), Optional),
     ];
     v.extend(ADDRESS);
-    v.extend(BILLING);
+    // Privatpersonen haben keine USt-IdNr. und bekommen keine XRechnung an eine Behörde.
+    v.extend(
+        BILLING
+            .into_iter()
+            .filter(|s| !matches!(s.0, "vatId" | "leitwegId" | "eInvoiceFormat")),
+    );
     v.push(STATUS);
     v
 }

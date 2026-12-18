@@ -74,6 +74,9 @@ jobs:
   build:
     name: Build ${{ matrix.name }}
     needs: plan
+    # release-please is skipped when a tag is given; without this the skip
+    # would carry over to the build.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -124,7 +127,7 @@ jobs:
   # for the same tag and macOS only, at most three attempts in total.
   retry-macos:
     needs: [plan, build]
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.macos == 'true' && needs.build.result != 'success' }}
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.macos == 'true' && (needs.build.result == 'failure' || needs.build.result == 'cancelled') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -134,11 +137,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.tag }}
           ATTEMPT: ${{ inputs.attempt || '1' }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          REF: ${{ github.ref_name }}
         run: |
           runner_id=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
             -q '.jobs[] | select(.name == "Build macOS (Universal)") | .runner_id')
-          if [ "${runner_id:-0}" != "0" ]; then
+          if [ -z "$runner_id" ]; then
+            echo "No macOS build job in this run; nothing to retry."
+            exit 0
+          fi
+          if [ "$runner_id" != "0" ]; then
             echo "The macOS build ran on a runner and failed there; not retrying."
             exit 0
           fi
@@ -147,5 +154,5 @@ jobs:
             exit 1
           fi
           echo "No macOS runner was assigned; starting attempt $((ATTEMPT + 1)) for $TAG."
-          gh workflow run release.yml --ref "$DEFAULT_BRANCH" \
+          gh workflow run release.yml --ref "$REF" \
             -f tag="$TAG" -f platform=macos -f attempt="$((ATTEMPT + 1))"

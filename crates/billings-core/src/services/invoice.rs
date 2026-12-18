@@ -4,6 +4,7 @@ use super::customer::{
     attention_if_valid, check_recipient, document_buyer, load_customer, settle_recipient,
 };
 use super::settings::load_settings;
+use super::system_fields::{missing, reject_missing};
 use crate::calc::{LineCalcInput, compute_totals};
 use crate::custom_text::{PlaceholderValues, document_values, resolve};
 use crate::error::{CoreError, Result, ValidationIssue};
@@ -827,6 +828,9 @@ impl InvoiceService<'_> {
     }
 
     pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Invoice> {
+        reject_missing(missing(CustomModel::Invoice, |k| {
+            k == "customerId" && customer_id.is_nil()
+        }))?;
         let conn = self.core.conn();
         check_recipient(&conn, customer_id, None)?;
         let customer = load_customer(&conn, customer_id)?;
@@ -873,6 +877,7 @@ impl InvoiceService<'_> {
     }
 
     pub fn update_draft(&self, id: Uuid, mut input: DraftInput) -> Result<Invoice> {
+        reject_missing(missing(CustomModel::Invoice, |k| input.is_blank(k)))?;
         let mut conn = self.core.conn();
         let current = load_invoice(&conn, id)?;
         require_draft(&current)?;

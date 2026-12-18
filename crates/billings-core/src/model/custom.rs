@@ -661,7 +661,8 @@ pub struct SavedViewInput {
     pub filters: Vec<ListFilter>,
 }
 
-/// Fest eingebautes Feld eines Modells, nur zur Anzeige im Datenmodell.
+/// Fest eingebautes Feld eines Modells für die Anzeige im Datenmodell. Das Pflicht-Kennzeichen
+/// kommt aus derselben Tabelle, die die Validierung prüft.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -670,5 +671,8 @@ pub struct SystemField {
     pub label: String,
     /// `None` bei zusammengesetzten Feldern wie Positionen, die keinem Feldtyp entsprechen.
     pub field_type: Option<FieldType>,
+    /// Speichern scheitert, solange das Feld leer ist.
     pub required: bool,
+    /// Wann das Feld sonst Pflicht ist, z. B. „Pflicht beim Versand“.
+    pub hint: Option<String>,
 }

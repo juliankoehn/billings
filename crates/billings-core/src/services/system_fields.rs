@@ -1,36 +1,78 @@
+//! Feste Felder der Modelle: Anzeige in den Einstellungen und Pflichtregeln der Validierung.
+//!
+//! Die Tabellen sind die einzige Quelle für beides. `Need::Required` prüfen die Services beim
+//! Speichern über [`missing`]; die UI zeigt dasselbe Kennzeichen. Bedingte Pflichten (etwa die
+//! Anschrift erst beim Versand) prüfen eigene Regeln, hier stehen sie nur als Hinweis.
+
 use super::custom_fields::CustomFieldService;
+use crate::error::ValidationIssue;
 use crate::model::custom::{CustomModel, FieldType, SystemField};
+use std::collections::BTreeMap;
 
 use FieldType::{Amount, Boolean, Date, Email, LongText, Number, Phone, Select, Text};
 
-type Spec = (&'static str, &'static str, Option<FieldType>, bool);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Need {
+    Optional,
+    /// Speichern scheitert, solange das Feld leer ist; mit dieser Meldung.
+    Required(&'static str),
+    /// Nur unter einer Bedingung Pflicht, die eine eigene Regel prüft; der Text nennt sie.
+    When(&'static str),
+}
+
+use Need::{Optional, Required, When};
+
+type Spec = (&'static str, &'static str, Option<FieldType>, Need);
+
+const SHIPPING: Need = When("Pflicht beim Versand");
+const XRECHNUNG: Need = When("Pflicht bei XRechnung");
+const ISSUING: Need = When("Pflicht beim Stellen");
+const RECIPIENT: Spec = ("customerId", "Empfänger", None, Required("Empfänger fehlt"));
 
 const ADDRESS: [Spec; 4] = [
-    ("street", "Straße", Some(Text), false),
-    ("postalCode", "PLZ", Some(Text), false),
-    ("city", "Ort", Some(Text), false),
-    ("country", "Land", Some(Select), false),
+    ("street", "Straße", Some(Text), SHIPPING),
+    ("postalCode", "PLZ", Some(Text), SHIPPING),
+    ("city", "Ort", Some(Text), SHIPPING),
+    ("country", "Land", Some(Select), SHIPPING),
 ];
 
 const BILLING: [Spec; 5] = [
-    ("vatId", "USt-IdNr.", Some(Text), false),
-    ("leitwegId", "Leitweg-ID", Some(Text), false),
-    ("taxMode", "Steuermodus", Some(Select), true),
-    ("paymentDays", "Zahlungsziel", Some(Number), false),
-    ("eInvoiceFormat", "E-Rechnungsformat", Some(Select), true),
+    (
+        "vatId",
+        "USt-IdNr.",
+        Some(Text),
+        When("Pflicht bei Reverse Charge"),
+    ),
+    ("leitwegId", "Leitweg-ID", Some(Text), Optional),
+    ("taxMode", "Steuermodus", Some(Select), Optional),
+    ("paymentDays", "Zahlungsziel", Some(Number), Optional),
+    (
+        "eInvoiceFormat",
+        "E-Rechnungsformat",
+        Some(Select),
+        Optional,
+    ),
 ];
 
-const STATUS: Spec = ("status", "Status", Some(Select), true);
+const STATUS: Spec = ("status", "Status", Some(Select), Optional);
+
+const NAME_OR: Need = When("Vor- oder Nachname ist Pflicht");
+const TITLE_OR: Need = When("Titel oder Text ist Pflicht");
 
 fn company() -> Vec<Spec> {
     let mut v = vec![
-        ("companyName", "Name", Some(Text), true),
-        ("customerNumber", "Kundennummer", Some(Text), false),
+        (
+            "companyName",
+            "Name",
+            Some(Text),
+            Required("Firmenname fehlt"),
+        ),
+        ("customerNumber", "Kundennummer", Some(Text), Optional),
     ];
     v.extend(ADDRESS);
     v.extend([
-        ("email", "E-Mail", Some(Email), false),
-        ("phone", "Telefon", Some(Phone), false),
+        ("email", "E-Mail", Some(Email), XRECHNUNG),
+        ("phone", "Telefon", Some(Phone), Optional),
     ]);
     v.extend(BILLING);
     v.push(STATUS);
@@ -39,14 +81,14 @@ fn company() -> Vec<Spec> {
 
 fn person() -> Vec<Spec> {
     let mut v = vec![
-        ("firstName", "Vorname", Some(Text), false),
-        ("lastName", "Nachname", Some(Text), false),
-        ("companyId", "Firma", None, false),
-        ("position", "Position", Some(Text), false),
-        ("customerNumber", "Kundennummer", Some(Text), false),
-        ("email", "E-Mail", Some(Email), false),
-        ("phone", "Telefon", Some(Phone), false),
-        ("mobile", "Mobil", Some(Phone), false),
+        ("firstName", "Vorname", Some(Text), NAME_OR),
+        ("lastName", "Nachname", Some(Text), NAME_OR),
+        ("companyId", "Firma", None, Optional),
+        ("position", "Position", Some(Text), Optional),
+        ("customerNumber", "Kundennummer", Some(Text), Optional),
+        ("email", "E-Mail", Some(Email), XRECHNUNG),
+        ("phone", "Telefon", Some(Phone), Optional),
+        ("mobile", "Mobil", Some(Phone), Optional),
     ];
     v.extend(ADDRESS);
     v.extend(BILLING);
@@ -58,6 +100,7 @@ fn specs(model: CustomModel) -> Vec<Spec> {
     match model {
         CustomModel::Company => company(),
         CustomModel::Person => person(),
+        // Ältere gemeinsame Sicht: Firmenfelder, dann die übrigen Kontaktfelder.
         CustomModel::Customer => {
             let mut v = company();
             for p in person() {
@@ -68,80 +111,136 @@ fn specs(model: CustomModel) -> Vec<Spec> {
             v
         }
         CustomModel::Note => vec![
-            ("title", "Titel", Some(Text), false),
-            ("body", "Text", Some(LongText), false),
-            ("notedAt", "Datum", Some(Date), false),
-            ("links", "Verknüpfungen", None, false),
+            ("title", "Titel", Some(Text), TITLE_OR),
+            ("body", "Text", Some(LongText), TITLE_OR),
+            ("notedAt", "Datum", Some(Date), Optional),
+            ("links", "Verknüpfungen", None, Optional),
         ],
         CustomModel::Project => vec![
-            ("customerId", "Empfänger", None, true),
-            ("name", "Name", Some(Text), true),
-            ("number", "Projektnummer", Some(Text), false),
-            ("status", "Status", Some(Select), true),
-            ("notes", "Notizen", Some(LongText), false),
-            ("budgetAmount", "Budget", Some(Amount), false),
-            ("budgetHours", "Budget in Stunden", Some(Number), false),
+            RECIPIENT,
+            ("name", "Name", Some(Text), Required("Name fehlt")),
+            ("number", "Projektnummer", Some(Text), Optional),
+            ("status", "Status", Some(Select), Optional),
+            ("notes", "Notizen", Some(LongText), Optional),
+            ("budgetAmount", "Budget", Some(Amount), Optional),
+            ("budgetHours", "Budget in Stunden", Some(Number), Optional),
             (
                 "billingIncrementMinutes",
                 "Abrechnungstakt",
                 Some(Select),
-                true,
+                Optional,
             ),
-            ("billable", "Abrechenbar", Some(Boolean), false),
-            ("startDate", "Beginn", Some(Date), false),
-            ("endDate", "Ende", Some(Date), false),
-            ("color", "Farbe", Some(Text), false),
-            ("rates", "Stundensätze", None, false),
+            ("billable", "Abrechenbar", Some(Boolean), Optional),
+            ("startDate", "Beginn", Some(Date), Optional),
+            ("endDate", "Ende", Some(Date), Optional),
+            ("color", "Farbe", Some(Text), Optional),
+            ("rates", "Stundensätze", None, Optional),
         ],
         CustomModel::Offer => vec![
-            ("number", "Angebotsnummer", Some(Text), false),
-            ("customerId", "Empfänger", None, true),
-            ("attentionId", "Ansprechpartner", None, false),
-            ("projectId", "Projekt", None, false),
-            ("offerDate", "Angebotsdatum", Some(Date), true),
-            ("validUntil", "Gültig bis", Some(Date), true),
-            ("title", "Titel", Some(Text), false),
-            ("introText", "Einleitungstext", Some(LongText), false),
-            ("closingText", "Schlusstext", Some(LongText), false),
-            ("lines", "Positionen", None, true),
-            ("paymentPlan", "Zahlungsplan", None, false),
+            ("number", "Angebotsnummer", Some(Text), Optional),
+            RECIPIENT,
+            ("attentionId", "Ansprechpartner", None, Optional),
+            ("projectId", "Projekt", None, Optional),
+            ("offerDate", "Angebotsdatum", Some(Date), Optional),
+            ("validUntil", "Gültig bis", Some(Date), Optional),
+            ("title", "Titel", Some(Text), Optional),
+            ("introText", "Einleitungstext", Some(LongText), Optional),
+            ("closingText", "Schlusstext", Some(LongText), Optional),
+            (
+                "lines",
+                "Positionen",
+                None,
+                When("Pflicht beim Abschließen"),
+            ),
+            ("paymentPlan", "Zahlungsplan", None, Optional),
         ],
         CustomModel::Invoice => vec![
-            ("number", "Rechnungsnummer", Some(Text), false),
-            ("customerId", "Empfänger", None, true),
-            ("attentionId", "Ansprechpartner", None, false),
-            ("projectId", "Projekt", None, false),
-            ("invoiceDate", "Rechnungsdatum", Some(Date), true),
-            ("serviceTime", "Leistungszeitraum", None, true),
-            ("paymentDays", "Zahlungsziel", Some(Number), true),
-            ("buyerReference", "Käuferreferenz", Some(Text), false),
-            ("orderReference", "Bestellnummer", Some(Text), false),
-            ("introText", "Einleitungstext", Some(LongText), false),
-            ("closingText", "Schlusstext", Some(LongText), false),
-            ("lines", "Positionen", None, true),
-            ("paymentMethodIds", "Zahlungsarten", None, false),
+            ("number", "Rechnungsnummer", Some(Text), Optional),
+            RECIPIENT,
+            ("attentionId", "Ansprechpartner", None, Optional),
+            ("projectId", "Projekt", None, Optional),
+            ("invoiceDate", "Rechnungsdatum", Some(Date), Optional),
+            ("serviceTime", "Leistungszeitraum", None, Optional),
+            ("paymentDays", "Zahlungsziel", Some(Number), Optional),
+            ("buyerReference", "Käuferreferenz", Some(Text), XRECHNUNG),
+            ("orderReference", "Bestellnummer", Some(Text), Optional),
+            ("introText", "Einleitungstext", Some(LongText), Optional),
+            ("closingText", "Schlusstext", Some(LongText), Optional),
+            ("lines", "Positionen", None, ISSUING),
+            ("paymentMethodIds", "Zahlungsarten", None, ISSUING),
         ],
         CustomModel::Article => vec![
-            ("title", "Bezeichnung", Some(Text), true),
-            ("description", "Beschreibung", Some(LongText), false),
-            ("unitCode", "Einheit", Some(Select), true),
-            ("unitPrice", "Einzelpreis", Some(Amount), true),
-            ("taxRate", "Steuersatz", Some(Select), true),
+            (
+                "title",
+                "Bezeichnung",
+                Some(Text),
+                Required("Bezeichnung fehlt"),
+            ),
+            ("description", "Beschreibung", Some(LongText), Optional),
+            ("unitCode", "Einheit", Some(Select), Optional),
+            ("unitPrice", "Einzelpreis", Some(Amount), Optional),
+            ("taxRate", "Steuersatz", Some(Select), Optional),
         ],
     }
 }
 
+/// Meldungen für leere Pflichtfelder des Modells; `blank` sagt, ob ein Feld leer ist.
+pub(crate) fn missing(model: CustomModel, blank: impl Fn(&str) -> bool) -> Vec<ValidationIssue> {
+    specs(model)
+        .into_iter()
+        .filter_map(|(key, _, _, need)| match need {
+            Required(message) if blank(key) => Some(ValidationIssue::new(key, message)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Wie [`missing`], als Fehler.
+pub(crate) fn reject_missing(issues: Vec<ValidationIssue>) -> crate::error::Result<()> {
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(crate::error::CoreError::Validation(issues))
+    }
+}
+
+/// Feste Felder eines Modells in Formularreihenfolge.
+pub fn system_fields(model: CustomModel) -> Vec<SystemField> {
+    specs(model)
+        .into_iter()
+        .map(|(key, label, field_type, need)| SystemField {
+            key: key.into(),
+            label: label.into(),
+            field_type,
+            required: matches!(need, Required(_)),
+            hint: match need {
+                When(hint) => Some(hint.into()),
+                _ => None,
+            },
+        })
+        .collect()
+}
+
+/// Alle Modelle als JSON für die UI-Fakes (`ui/src/lib/api/generated/systemFields.json`).
+pub fn system_fields_json() -> String {
+    let all: BTreeMap<String, Vec<SystemField>> = CustomModel::ALL
+        .into_iter()
+        .map(|m| {
+            let name = serde_json::to_value(m)
+                .ok()
+                .and_then(|v| v.as_str().map(String::from))
+                .unwrap_or_default();
+            (name, system_fields(m))
+        })
+        .collect();
+    let mut json = serde_json::to_string_pretty(&all).unwrap_or_default();
+    json.push('\n');
+    json
+}
+
 impl CustomFieldService<'_> {
-    /// Feste Felder eines Modells in Formularreihenfolge; reine Anzeige-Metadaten.
+    /// Feste Felder eines Modells in Formularreihenfolge; siehe [`system_fields`].
     pub fn system_fields(&self, model: CustomModel) -> Vec<SystemField> {
-        specs(model)
-            .into_iter()
-            .map(|(key, label, field_type, required)| SystemField {
-                key: key.into(),
-                label: label.into(),
-                field_type,
-                required,
-            })
-            .collect()
+        system_fields(model)
     }
 }

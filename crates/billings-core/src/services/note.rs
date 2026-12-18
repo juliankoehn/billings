@@ -2,6 +2,7 @@
 
 use super::Core;
 use super::custom_fields::{read_values, write_values};
+use super::system_fields::missing;
 use crate::db::fold_case;
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::custom::CustomModel;
@@ -96,7 +97,7 @@ fn target_live(conn: &Connection, link: &NoteLink) -> Result<bool> {
 /// müssen existieren und dürfen nicht gelöscht sein; bereits gespeicherte bleiben erlaubt, auch
 /// wenn das Ziel inzwischen gelöscht ist.
 fn validate(conn: &Connection, input: &NoteInput, current: &[NoteLink]) -> Result<Vec<NoteLink>> {
-    let mut issues = Vec::new();
+    let mut issues = missing(CustomModel::Note, |k| input.is_blank(k));
     if input.title.trim().is_empty() && input.body.trim().is_empty() {
         issues.push(ValidationIssue::new("title", "Titel oder Text fehlt"));
     }

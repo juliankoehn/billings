@@ -1,6 +1,8 @@
 use super::Core;
 use super::customer::load_customer;
+use super::system_fields::missing;
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomModel;
 use crate::model::customer::CustomerKind;
 use crate::model::project::{
     BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectContact, ProjectContactInput, ProjectInput,
@@ -231,14 +233,13 @@ fn pick_color(id: Uuid) -> String {
 
 /// `current`: bisheriger Kunde; ein unveränderter Kunde wird nicht erneut als Empfänger geprüft.
 fn validate(conn: &Connection, input: &ProjectInput, current: Option<Uuid>) -> Result<()> {
-    if current == Some(input.customer_id) {
+    let mut issues = missing(CustomModel::Project, |k| input.is_blank(k));
+    if input.customer_id.is_nil() {
+        // Ohne Empfänger gibt es nichts nachzuschlagen; die übrigen Meldungen kommen trotzdem.
+    } else if current == Some(input.customer_id) {
         load_customer(conn, input.customer_id)?;
     } else {
         super::customer::check_recipient(conn, input.customer_id, None)?;
-    }
-    let mut issues = Vec::new();
-    if input.name.trim().is_empty() {
-        issues.push(ValidationIssue::new("name", "Name fehlt"));
     }
     if !BILLING_INCREMENTS.contains(&input.billing_increment_minutes) {
         issues.push(ValidationIssue::new(

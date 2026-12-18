@@ -40,6 +40,7 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("sql/014_activities.sql"),
         step: Some(migrate_014::run),
     },
+    sql(include_str!("sql/016_mail_settings.sql")),
 ];
 
 /// Kleinschreibung nach Unicode, `ß` als `ss`: Grundlage für unabhängige Groß-/Kleinsuche

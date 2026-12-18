@@ -57,7 +57,6 @@ const BILLING: [Spec; 5] = [
 const STATUS: Spec = ("status", "Status", Some(Select), Optional);
 
 const NAME_OR: Need = When("Vor- oder Nachname ist Pflicht");
-const TITLE_OR: Need = When("Titel oder Text ist Pflicht");
 
 fn company() -> Vec<Spec> {
     let mut v = vec![
@@ -110,11 +109,21 @@ fn specs(model: CustomModel) -> Vec<Spec> {
             }
             v
         }
-        CustomModel::Note => vec![
-            ("title", "Titel", Some(Text), TITLE_OR),
-            ("body", "Text", Some(LongText), TITLE_OR),
-            ("notedAt", "Datum", Some(Date), Optional),
+        CustomModel::Activity => vec![
+            ("typeId", "Typ", Some(Select), Required("Typ fehlt")),
+            ("subject", "Betreff", Some(Text), Optional),
+            (
+                "dueDate",
+                "Fällig am",
+                Some(Date),
+                Required("Fälligkeit fehlt"),
+            ),
+            ("dueTime", "Uhrzeit", Some(Text), Optional),
+            ("durationMinutes", "Dauer", Some(Number), Optional),
+            ("remindOffsetMinutes", "Erinnerung", Some(Select), Optional),
+            ("description", "Beschreibung", Some(LongText), Optional),
             ("links", "Verknüpfungen", None, Optional),
+            ("done", "Erledigt", Some(Boolean), Optional),
         ],
         CustomModel::Project => vec![
             RECIPIENT,

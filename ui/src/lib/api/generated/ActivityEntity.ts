@@ -3,4 +3,4 @@
 /**
  * Art des verknüpften Datensatzes. `Customer` steht für Firmen und Kontakte.
  */
-export type NoteEntity = "customer" | "project";
+export type ActivityEntity = "customer" | "project";

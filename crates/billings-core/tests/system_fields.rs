@@ -1,10 +1,10 @@
 mod common;
 
 use billings_core::error::{CoreError, Result};
+use billings_core::model::activity::ActivityInput;
 use billings_core::model::article::ArticleInput;
 use billings_core::model::custom::CustomModel;
 use billings_core::model::customer::{CustomerInput, CustomerKind};
-use billings_core::model::note::NoteInput;
 use billings_core::model::project::ProjectInput;
 use billings_core::services::system_fields::{system_fields, system_fields_json};
 use common::offer_setup::{item, offer_input};
@@ -151,20 +151,55 @@ fn required_system_fields_match_validation() {
         issue_keys(core.customers().create(i))
     });
 
-    check(CustomModel::Note, &["title", "body", "links"], |key| {
-        let mut i = NoteInput {
-            title: "Anruf".into(),
-            body: "Rückruf erbeten".into(),
-            ..Default::default()
-        };
-        match key {
-            Some("title") => i.title.clear(),
-            Some("body") => i.body.clear(),
-            Some("links") => i.links.clear(),
-            _ => {}
-        }
-        issue_keys(core.notes().create(i))
-    });
+    let call = core
+        .activity_types()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.system_key.as_deref() == Some("call"))
+        .unwrap()
+        .id;
+    check(
+        CustomModel::Activity,
+        &[
+            "typeId",
+            "subject",
+            "description",
+            "dueDate",
+            "dueTime",
+            "durationMinutes",
+            "remindOffsetMinutes",
+            "links",
+        ],
+        |key| {
+            let mut i = ActivityInput {
+                type_id: Some(call),
+                subject: "Anruf".into(),
+                description: "Rückruf erbeten".into(),
+                due_date: Some(common::d(2026, 12, 18)),
+                due_time: Some("14:00".into()),
+                duration_minutes: Some(30),
+                remind_offset_minutes: Some(15),
+                links: vec![billings_core::model::activity::ActivityLink {
+                    entity: billings_core::model::activity::ActivityEntity::Customer,
+                    entity_id: acme.id,
+                }],
+                ..Default::default()
+            };
+            match key {
+                Some("typeId") => i.type_id = None,
+                Some("subject") => i.subject.clear(),
+                Some("description") => i.description.clear(),
+                Some("dueDate") => i.due_date = None,
+                Some("dueTime") => i.due_time = None,
+                Some("durationMinutes") => i.duration_minutes = None,
+                Some("remindOffsetMinutes") => i.remind_offset_minutes = None,
+                Some("links") => i.links.clear(),
+                _ => {}
+            }
+            issue_keys(core.activities().create(i))
+        },
+    );
 
     check(
         CustomModel::Article,

@@ -30,8 +30,8 @@ pub enum CustomModel {
     Project,
     Offer,
     Invoice,
-    /// Notiz an Firmen, Kontakten und Projekten; ihre Felder haben keine Platzhalter.
-    Note,
+    /// Aktivität an Firmen, Kontakten und Projekten; ihre Felder haben keine Platzhalter.
+    Activity,
 }
 
 impl CustomModel {
@@ -43,7 +43,7 @@ impl CustomModel {
         CustomModel::Project,
         CustomModel::Offer,
         CustomModel::Invoice,
-        CustomModel::Note,
+        CustomModel::Activity,
     ];
 
     /// Firma, Kontakt oder die gemeinsame Sicht auf beide.
@@ -87,7 +87,7 @@ impl CustomModel {
             CustomModel::Project => "projects",
             CustomModel::Offer => "offers",
             CustomModel::Invoice => "invoices",
-            CustomModel::Note => "notes",
+            CustomModel::Activity => "activities",
         }
     }
 
@@ -98,7 +98,7 @@ impl CustomModel {
             CustomModel::Project => "projects_x",
             CustomModel::Offer => "offers_x",
             CustomModel::Invoice => "invoices_x",
-            CustomModel::Note => "notes_x",
+            CustomModel::Activity => "activities_x",
         }
     }
 
@@ -109,7 +109,7 @@ impl CustomModel {
             CustomModel::Project => "project_id",
             CustomModel::Offer => "offer_id",
             CustomModel::Invoice => "invoice_id",
-            CustomModel::Note => "note_id",
+            CustomModel::Activity => "activity_id",
         }
     }
 
@@ -121,7 +121,7 @@ impl CustomModel {
             CustomModel::Offer => "angebot",
             CustomModel::Invoice => "rechnung",
             // Ohne Platzhalter (`placeholder_prefixes` ist leer); nur für Anzeige und Prüfungen.
-            CustomModel::Note => "notiz",
+            CustomModel::Activity => "aktivitaet",
         }
     }
 
@@ -136,7 +136,7 @@ impl CustomModel {
             CustomModel::Project => &["projekt"],
             CustomModel::Offer => &["angebot"],
             CustomModel::Invoice => &["rechnung"],
-            CustomModel::Note => &[],
+            CustomModel::Activity => &[],
         }
     }
 
@@ -149,7 +149,7 @@ impl CustomModel {
             CustomModel::Project => "Projekt",
             CustomModel::Offer => "Angebot",
             CustomModel::Invoice => "Rechnung",
-            CustomModel::Note => "Notiz",
+            CustomModel::Activity => "Aktivität",
         }
     }
 
@@ -163,7 +163,7 @@ impl CustomModel {
             CustomModel::Project => "project",
             CustomModel::Offer => "offer",
             CustomModel::Invoice => "invoice",
-            CustomModel::Note => "note",
+            CustomModel::Activity => "activity",
         }
     }
 

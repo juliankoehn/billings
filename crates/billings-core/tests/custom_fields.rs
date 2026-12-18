@@ -287,7 +287,7 @@ fn system_fields_list_fixed_fields_per_model() {
     assert!(article.iter().any(|f| f.label == "Bezeichnung"));
     assert!(article.iter().all(|f| f.key != "status"));
     for m in [
-        CustomModel::Note,
+        CustomModel::Activity,
         CustomModel::Project,
         CustomModel::Offer,
         CustomModel::Invoice,

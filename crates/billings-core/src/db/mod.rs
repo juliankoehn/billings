@@ -4,6 +4,7 @@ use rusqlite::functions::FunctionFlags;
 
 mod migrate_011;
 mod migrate_012;
+pub(crate) mod migrate_014;
 
 /// Ein Migrationsschritt: SQL, danach optional ein Rust-Schritt in derselben Transaktion.
 pub struct Migration {
@@ -35,6 +36,10 @@ const MIGRATIONS: &[Migration] = &[
         step: Some(migrate_012::run),
     },
     sql(include_str!("sql/013_crm_notes.sql")),
+    Migration {
+        sql: include_str!("sql/014_activities.sql"),
+        step: Some(migrate_014::run),
+    },
 ];
 
 /// Kleinschreibung nach Unicode, `ß` als `ss`: Grundlage für unabhängige Groß-/Kleinsuche

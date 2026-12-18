@@ -1,4 +1,69 @@
 {
+  "activity": [
+    {
+      "key": "typeId",
+      "label": "Typ",
+      "fieldType": "select",
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "subject",
+      "label": "Betreff",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "dueDate",
+      "label": "Fällig am",
+      "fieldType": "date",
+      "required": true,
+      "hint": null
+    },
+    {
+      "key": "dueTime",
+      "label": "Uhrzeit",
+      "fieldType": "text",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "durationMinutes",
+      "label": "Dauer",
+      "fieldType": "number",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "remindOffsetMinutes",
+      "label": "Erinnerung",
+      "fieldType": "select",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "description",
+      "label": "Beschreibung",
+      "fieldType": "longText",
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "links",
+      "label": "Verknüpfungen",
+      "fieldType": null,
+      "required": false,
+      "hint": null
+    },
+    {
+      "key": "done",
+      "label": "Erledigt",
+      "fieldType": "boolean",
+      "required": false,
+      "hint": null
+    }
+  ],
   "article": [
     {
       "key": "title",
@@ -362,36 +427,6 @@
       "fieldType": null,
       "required": false,
       "hint": "Pflicht beim Stellen"
-    }
-  ],
-  "note": [
-    {
-      "key": "title",
-      "label": "Titel",
-      "fieldType": "text",
-      "required": false,
-      "hint": "Titel oder Text ist Pflicht"
-    },
-    {
-      "key": "body",
-      "label": "Text",
-      "fieldType": "longText",
-      "required": false,
-      "hint": "Titel oder Text ist Pflicht"
-    },
-    {
-      "key": "notedAt",
-      "label": "Datum",
-      "fieldType": "date",
-      "required": false,
-      "hint": null
-    },
-    {
-      "key": "links",
-      "label": "Verknüpfungen",
-      "fieldType": null,
-      "required": false,
-      "hint": null
     }
   ],
   "offer": [

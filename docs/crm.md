@@ -1,8 +1,8 @@
-# CRM: Status, Tags, Zeitleiste, Notizen, Ansichten
+# CRM: Status, Tags, Zeitleiste, Aktivitäten, Ansichten
 
-Firmen und Kontakte (siehe [contacts.md](contacts.md)) bilden ein kleines CRM: Jeder Datensatz hat einen Status, beliebige Tags, ein Änderungsprotokoll und eine Zeitleiste. Notizen hängen an Firmen, Kontakten und Projekten. Listen lassen sich nach Status, Tags und eigenen Feldern filtern und als benannte Ansichten speichern. Projekte haben mehrere Ansprechpersonen.
+Firmen und Kontakte (siehe [contacts.md](contacts.md)) bilden ein kleines CRM: Jeder Datensatz hat einen Status, beliebige Tags, ein Änderungsprotokoll und eine Zeitleiste. Aktivitäten (Anruf, Termin, Aufgabe, E-Mail, Frist …) mit Fälligkeit und Erledigt-Haken hängen an Firmen, Kontakten und Projekten. Listen lassen sich nach Status, Tags und eigenen Feldern filtern und als benannte Ansichten speichern. Projekte haben mehrere Ansprechpersonen.
 
-Alle Regeln stehen im Core (`crates/billings-core`, Dienste `crm`, `note`, `timeline`, `custom_fields`); die Oberfläche zeigt nur an.
+Alle Regeln stehen im Core (`crates/billings-core`, Dienste `crm`, `activity`, `customer_field`, `timeline`, `custom_fields`); die Oberfläche zeigt nur an.
 
 ## Status
 
@@ -27,7 +27,7 @@ Jede Änderung an einer Firma oder einem Kontakt schreibt je geändertem Feld ei
 
 | Quelle | Auslöser |
 |---|---|
-| manuell (`manual`) | Bearbeiten in Billings: Stammdaten, Status, Tags, eigene Felder |
+| manuell (`manual`) | Bearbeiten in Billings: Stammdaten (auch einzeln per Inline-Bearbeitung), Status, Tags, eigene Felder |
 | Adressbuch (`addressbook`) | Übernehmen, Verknüpfen und Abgleich aus dem Adressbuch |
 | System (`system`) | Statusautomatik beim Stellen einer Rechnung; Lösen von Kontakten beim Löschen ihrer Firma |
 | Migration (`migration`) | Startstatus aus Migration 012 |
@@ -38,20 +38,28 @@ Feldnamen sind Systemnamen (`companyName`, `street`, `status`, `tags`, `companyI
 
 Die Detailseiten von Firma und Kontakt zeigen rechts die Zeitleiste, neueste Einträge zuerst. Sie wird beim Anzeigen zusammengesetzt (`TimelineService::for_customer`), gespeichert wird nur das Protokoll:
 
-- **Notizen** (Zeitpunkt „Datum“ der Notiz). Gelöschte Notizen erscheinen nicht.
+- **Erledigte Aktivitäten** (Zeitpunkt des Abhakens). Offene und gelöschte erscheinen nicht; offene zeigt der Fokus.
 - **Rechnungen:** gestellt, bezahlt, storniert (am Original, mit Link auf die Stornorechnung). Entwürfe erscheinen nicht.
 - **Angebote:** erstellt, angenommen, abgelehnt (ohne Entwürfe).
 - **Änderungen** aus dem Protokoll.
 
-Eine Firma zeigt zusätzlich Notizen und Änderungen ihrer Kontakte (mit dem Namen des Kontakts) und Dokumente, deren Empfänger sie ist. Ein Kontakt zeigt Dokumente, bei denen er Empfänger oder Ansprechpartner ist. Oben steht die Notiz-Eingabe, darüber filterst du nach Alles, Notizen, Dokumente, Änderungen. „Mehr laden“ holt ältere Einträge (seitenweise über den Zeitpunkt des letzten Eintrags).
+Eine Firma zeigt zusätzlich Aktivitäten und Änderungen ihrer Kontakte (mit dem Namen des Kontakts) und Dokumente, deren Empfänger sie ist. Ein Kontakt zeigt Dokumente, bei denen er Empfänger oder Ansprechpartner ist. Darüber filterst du nach Alle, Aktivitäten, Rechnungen, Angebote, Änderungen. „Mehr laden“ holt ältere Einträge (seitenweise über den Zeitpunkt des letzten Eintrags).
 
-## Notizen
+## Aktivitäten
 
-Notizen sind ein eigenes Modell (Menü **CRM › Notizen**) mit Titel, Text, Datum und eigenen Feldern (Modell „Notiz“ unter Einstellungen › Datenmodell; ohne Platzhalter und nicht auf Dokumenten). Eine Notiz kann mit beliebig vielen Firmen, Kontakten und Projekten verknüpft sein oder mit keinem (lose Notiz, nur in der Notizenliste).
+Aktivitäten ersetzen die früheren Notizen (Menü **CRM › Aktivitäten**). Jede hat einen Typ, Betreff (leer = Name des Typs), Beschreibung (Klartext, HTML wird nie ausgeführt), Fälligkeit (Datum Pflicht, Uhrzeit optional; ohne Uhrzeit gilt 09:00), Dauer, Erinnerung, Erledigt-Haken und eigene Felder (Modell „Aktivität“ unter Einstellungen › Datenmodell; ohne Platzhalter und nicht auf Dokumenten). Sie kann mit beliebig vielen Firmen, Kontakten und Projekten verknüpft sein oder mit keinem.
 
-- Der Text ist Klartext (Markdown wird nicht gerendert) und wird als Absätze angezeigt; HTML wird nie ausgeführt.
-- Löschen ist weich: Die Notiz verschwindet aus Liste und Zeitleisten.
-- Die Notizenliste sucht in Titel und Text und kann eigene Felder als Spalten zeigen und filtern.
+- **Typen:** Vorgaben Anruf, Termin, Aufgabe, E-Mail, Frist, Notiz; eigene Typen mit Name, Symbol und Farbe. Archivierte Typen sind nicht neu wählbar, bestehende Aktivitäten behalten sie; mindestens ein Typ bleibt wählbar. Löschen nur, wenn keine Aktivität (auch keine gelöschte) den Typ nutzt.
+- **Zeitfilter** (`ActivityService::list`, „jetzt“ übergibt der Aufrufer): Überfällig (offen, Fälligkeitszeitpunkt vor jetzt), Heute (offen, heute fällig), Diese Woche (offen, heute bis +6 Tage), Geplant (alle offenen), Erledigt. Dazu Typen, Verknüpfung (eine Firma umfasst ihre Kontakte) und Suche in Betreff und Beschreibung. Offene stehen aufsteigend nach Fälligkeit, erledigte absteigend nach Erledigt-Zeitpunkt.
+- **Erinnerung:** keine, zur Fälligkeit oder Minuten vorher. Die App fragt jede Minute die fälligen Erinnerungen ab, zeigt je Aktivität eine Desktop-Benachrichtigung und vermerkt sie als erinnert. Ändern sich Fälligkeit oder Vorlauf, wird erneut erinnert.
+- **Fokus** einer Firma, eines Kontakts oder Projekts: die offenen Aktivitäten, überfällige zuerst.
+- Löschen ist weich: Die Aktivität verschwindet aus Listen und Zeitleisten.
+
+## Inline-Bearbeitung und Übersicht
+
+`CustomerService::update_field(id, key, value)` ändert genau ein Feld: ein Systemfeld (`companyName`, `email`, `paymentDays`, `taxMode`, `status`, `companyId` …), die Adresse als Gruppe (`address` mit Straße, PLZ, Ort, Land) oder ein eigenes Feld (`custom.<Feld-ID>`). Geprüft wird wie beim Speichern des ganzen Datensatzes, geschrieben wird nur dieses Feld; gleichzeitige Änderungen anderer Felder bleiben erhalten. Vom Adressbuch geführte Felder lehnt der Core ab. Fehler stehen am Schlüssel des Felds.
+
+`CustomerService::summary(id, today)` liefert die Kennzahlen der Detailseite: Umsatz (netto) im laufenden Jahr, offener Betrag, letzte Rechnung und offene Angebote. Eine Firma umfasst Dokumente, deren Empfänger ihre Kontakte sind.
 
 ## Listen: Status, Tags und gespeicherte Ansichten
 
@@ -88,11 +96,18 @@ Auf der Projektseite steht der Abschnitt **Ansprechpersonen**:
 
 ### Migration 013 (`013_crm_notes.sql`)
 
-Nur neue Tabellen, bestehende Daten bleiben unverändert: `notes`, `note_links`, `notes_x` (eigene Felder der Notizen), `project_contacts` (Projekt, Person, Rolle, Position) und `saved_views` (Liste, Name, Spalten, Sortierung, Filter als JSON, Position). Die Zeile einer Liste in `list_views` bleibt deren Standardansicht.
+Neue Tabellen `notes`, `note_links`, `notes_x` (seit Migration 014 entfernt), `project_contacts` (Projekt, Person, Rolle, Position) und `saved_views` (Liste, Name, Spalten, Sortierung, Filter als JSON, Position). Die Zeile einer Liste in `list_views` bleibt deren Standardansicht.
+
+### Migration 014 (`014_activities.sql` + `db/migrate_014.rs`)
+
+- Neue Tabellen `activity_types` (mit den Vorgabetypen), `activities`, `activity_links`, `activities_x`.
+- Jede Notiz wird eine erledigte Aktivität vom Typ „Notiz“ mit gleicher ID: Betreff = Titel (leer: erste Textzeile, höchstens 80 Zeichen, sonst „Notiz“), Beschreibung = Text, Fälligkeit (lokal) und Erledigt-Zeitpunkt aus dem Notizdatum. Verknüpfungen und eigene Werte ziehen mit um (`notes_x` → `activities_x`, Spalte `activity_id`).
+- Felddefinitionen, Verweisfelder, Revisionen, Listen- und gespeicherte Ansichten wechseln von `note`/`notes` auf `activity`/`activities`. Das Änderungsprotokoll bleibt unberührt.
+- Gab es keine Notizen, ist der Typ „Notiz“ archiviert. Danach werden `notes`, `note_links` und `notes_x` gelöscht.
 
 ## Grenzen
 
-- Keine Deals/Pipeline, Aufgaben, E-Mail-Anbindung oder Besitzer.
+- Keine Deals/Pipeline, Kalenderansicht oder -abgleich, wiederkehrende Aktivitäten, E-Mail-Anbindung oder Besitzer. Erinnerungen nur, solange die App läuft.
 - Das Protokoll gibt es nur für Firmen und Kontakte.
 - Abgelehnte Angebote haben keinen eigenen Zeitstempel; die Zeitleiste nimmt den Zeitpunkt der letzten Änderung des Angebots. „Bezahlt“ steht am Zahlungsdatum (Tagesbeginn).
-- Die Filter der Zeitleiste (Notizen, Dokumente, Änderungen) wirken auf die bereits geladenen Einträge.
+- Die Filter der Zeitleiste (Aktivitäten, Rechnungen, Angebote, Änderungen) wirken auf die bereits geladenen Einträge.

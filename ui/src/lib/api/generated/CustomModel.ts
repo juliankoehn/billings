@@ -8,4 +8,4 @@
  * `applies_to`. `Customer` ist die gemeinsame Sicht auf beide (intern und für ältere Aufrufer):
  * Felder beider Arten, Werte je nach Art des Datensatzes.
  */
-export type CustomModel = "customer" | "company" | "person" | "article" | "project" | "offer" | "invoice" | "note";
+export type CustomModel = "customer" | "company" | "person" | "article" | "project" | "offer" | "invoice" | "activity";

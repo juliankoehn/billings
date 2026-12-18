@@ -1,8 +1,8 @@
 # Eigene Felder
 
-Mit eigenen Feldern erweiterst du Firmen, Kontakte, Projekte, Angebote, Rechnungen, Artikel und Notizen um Angaben, die Billings nicht von Haus aus kennt: eine Kostenstelle, eine Bestellreferenz, eine Größe in cm. Jedes Feld bekommt eine echte Spalte in der Datenbank, taucht in den Formularen unter „Weitere Angaben“ auf, lässt sich in Listen als Spalte zeigen und filtern und kann auf Dokumenten erscheinen.
+Mit eigenen Feldern erweiterst du Firmen, Kontakte, Projekte, Angebote, Rechnungen, Artikel und Aktivitäten um Angaben, die Billings nicht von Haus aus kennt: eine Kostenstelle, eine Bestellreferenz, eine Größe in cm. Jedes Feld bekommt eine echte Spalte in der Datenbank, taucht in den Formularen unter „Weitere Angaben“ auf, lässt sich in Listen als Spalte zeigen und filtern und kann auf Dokumenten erscheinen.
 
-Verwaltet werden die Felder unter **Einstellungen › Datenmodell**. Links wählst du das Modell (Firma, Kontakt, Projekt, Angebot, Rechnung, Artikel, Notiz). Rechts stehen die gesperrten Systemfelder und darunter deine eigenen Felder. Die Systemfelder lassen sich nicht ändern. Bei Firma und Kontakt steht darüber der Abschnitt „Status“, unter den Modellen der Abschnitt „Tags“ (siehe [crm.md](crm.md)).
+Verwaltet werden die Felder unter **Einstellungen › Datenmodell**. Links wählst du das Modell (Firma, Kontakt, Projekt, Angebot, Rechnung, Artikel, Aktivität). Rechts stehen die gesperrten Systemfelder und darunter deine eigenen Felder. Die Systemfelder lassen sich nicht ändern. Bei Firma und Kontakt steht darüber der Abschnitt „Status“, unter den Modellen der Abschnitt „Tags“ (siehe [crm.md](crm.md)).
 
 Firma und Kontakt sind getrennte Modelle: Ein Feld gilt entweder für Firmen oder für Kontakte. Brauchst du dieselbe Angabe bei beiden, legst du sie in beiden Modellen an; mit gleichem Schlüssel lösen `{kunde.…}` und `{ansprechpartner.…}` sie bei beiden Arten auf. Technisch liegen beide in `customers`/`customers_x` (Modell `customer` mit festem `applies_to`); die API spricht von `company` und `person`.
 
@@ -11,7 +11,7 @@ Firma und Kontakt sind getrennte Modelle: Ein Feld gilt entweder für Firmen ode
 1. Modell wählen, **Feld hinzufügen**.
 2. **Beschriftung** eingeben. Der **Schlüssel** wird daraus abgeleitet (aus „Größe (cm)“ wird `groesse_cm`) und lässt sich anpassen. Er wird in Platzhaltern wie `{kunde.groesse_cm}` verwendet und ist je Modell eindeutig (Firma und Kontakt getrennt).
 3. **Typ** wählen. Bei Auswahl und Mehrfachauswahl legst du mit **Option hinzufügen** die Optionen an, bei Verknüpfung wählst du unter **Verknüpft mit** das Modell.
-4. Mit **Pflichtfeld** erzwingst du eine Eingabe (bei Ja/Nein gilt auch „Nein“ als Eingabe), mit **Auf Dokumenten zeigen** erscheint das Feld auf Angeboten, Auftragsbestätigungen und Rechnungen (nicht bei Artikeln und Notizen).
+4. Mit **Pflichtfeld** erzwingst du eine Eingabe (bei Ja/Nein gilt auch „Nein“ als Eingabe), mit **Auf Dokumenten zeigen** erscheint das Feld auf Angeboten, Auftragsbestätigungen und Rechnungen (nicht bei Artikeln und Aktivitäten).
 5. **Feld anlegen**.
 
 Pro Modell sind höchstens 100 eigene Felder möglich; archivierte zählen mit. Die Reihenfolge änderst du per Ziehen am Griff oder mit den Pfeilen „nach oben“ und „nach unten“.
@@ -47,7 +47,7 @@ In Einleitungs- und Schlusstexten fügst du Werte mit **Feld einfügen** ein. Da
 | `{rechnung.<schlüssel>}` | Rechnungstexten |
 | `{angebot.<schlüssel>}` | Angebots- und AB-Texten |
 
-`{Nummer}` und `{Datum}` funktionieren wie bisher. Das Menü zeigt die Gruppen „Empfänger“, „Ansprechpartner“ (feste Werte und Felder, die für Kontakte gelten), „Projekt“ sowie „Rechnung“ bzw. „Angebot“. Ohne Ansprechpartner auf dem Dokument sind die `{ansprechpartner.…}`-Platzhalter leer. `{artikel.…}` gibt es nicht: Artikelfelder bleiben in dieser Stufe intern (siehe Grenzen). Notizfelder haben keine Platzhalter.
+`{Nummer}` und `{Datum}` funktionieren wie bisher. Das Menü zeigt die Gruppen „Empfänger“, „Ansprechpartner“ (feste Werte und Felder, die für Kontakte gelten), „Projekt“ sowie „Rechnung“ bzw. „Angebot“. Ohne Ansprechpartner auf dem Dokument sind die `{ansprechpartner.…}`-Platzhalter leer. `{artikel.…}` gibt es nicht: Artikelfelder bleiben in dieser Stufe intern (siehe Grenzen). Aktivitätsfelder haben keine Platzhalter.
 
 - Ist der Wert eines Platzhalters leer, entfällt die ganze Zeile.
 - Ein unbekannter Platzhalter wird im Editor als „Unbekanntes Feld: …“ bzw. „Unbekannte Felder: …“ markiert und verhindert das Stellen der Rechnung bzw. das Abschließen und die Annahme des Angebots.
@@ -64,7 +64,7 @@ In Einleitungs- und Schlusstexten fügst du Werte mit **Feld einfügen** ein. Da
 
 ## Listen: Spalten und Filter
 
-In den Listen von Firmen, Kontakten, Produkten, Projekten, Angeboten, Rechnungen und Notizen wählst du über **Spalten** die eigenen Felder, die als Spalten erscheinen. Die Spalte lässt sich sortieren. Spaltenwahl und Sortierung merkt sich Billings je Liste.
+In den Listen von Firmen, Kontakten, Produkten, Projekten, Angeboten, Rechnungen und Aktivitäten wählst du über **Spalten** die eigenen Felder, die als Spalten erscheinen. Die Spalte lässt sich sortieren. Spaltenwahl und Sortierung merkt sich Billings je Liste.
 
 Mit **Filter** begrenzt du die Liste. Je nach Feldtyp gibt es „enthält“, einen Bereich „von“ und „bis“, Ja/Nein, „ist eine von“ (Auswahl), „ist“ (Verknüpfung) sowie immer „ist leer“ und „ist nicht leer“. Mehrere Filter gelten zusammen und erscheinen als Chips unter „Aktive Filter“. Der Textfilter „enthält“ ignoriert Groß- und Kleinschreibung, auch bei Umlauten, und behandelt ß wie ss. Filter gelten nur, solange die Liste geöffnet ist. Bei Firmen und Kontakten kommen Filter nach Status und Tags dazu, und alle Filter lassen sich mit Spalten und Sortierung als benannte Ansicht speichern ([crm.md](crm.md#listen-status-tags-und-gespeicherte-ansichten)).
 

@@ -717,7 +717,7 @@ fn link_target_exists(conn: &Connection, model: CustomModel, id: Uuid) -> Result
     let live = match model {
         CustomModel::Company => " AND deleted_at IS NULL AND kind = 'company'",
         CustomModel::Person => " AND deleted_at IS NULL AND kind = 'person'",
-        CustomModel::Customer | CustomModel::Article | CustomModel::Note => {
+        CustomModel::Customer | CustomModel::Article | CustomModel::Activity => {
             " AND deleted_at IS NULL"
         }
         _ => "",
@@ -1116,9 +1116,8 @@ fn link_display(conn: &Connection, model: CustomModel, id: Uuid) -> Option<Strin
             "SELECT COALESCE(NULLIF(number, ''), title) FROM offers WHERE id = ?1"
         }
         CustomModel::Invoice => "SELECT COALESCE(number, '') FROM invoices WHERE id = ?1",
-        CustomModel::Note => {
-            "SELECT COALESCE(NULLIF(title, ''), substr(body, 1, 40)) FROM notes \
-             WHERE id = ?1 AND deleted_at IS NULL"
+        CustomModel::Activity => {
+            "SELECT subject FROM activities WHERE id = ?1 AND deleted_at IS NULL"
         }
     };
     conn.query_row(sql, [id.to_string()], |r| r.get::<_, String>(0))
@@ -1168,7 +1167,7 @@ const LISTS: [&str; 7] = [
     "projects",
     "offers",
     "invoices",
-    "notes",
+    "activities",
 ];
 
 fn filter_error(msg: impl Into<String>) -> CoreError {
@@ -1362,7 +1361,7 @@ impl CustomFieldService<'_> {
         let conn = self.core.conn();
         let (clauses, args) = compile_filters(&conn, model, &filters)?;
         let live = match model {
-            CustomModel::Article | CustomModel::Note => "m.deleted_at IS NULL",
+            CustomModel::Article | CustomModel::Activity => "m.deleted_at IS NULL",
             m if m.is_customer() => "m.deleted_at IS NULL",
             _ => "1",
         };
@@ -1446,7 +1445,7 @@ fn list_model(list: &str) -> Result<CustomModel> {
         "projects" => CustomModel::Project,
         "offers" => CustomModel::Offer,
         "invoices" => CustomModel::Invoice,
-        "notes" => CustomModel::Note,
+        "activities" => CustomModel::Activity,
         _ => return Err(CoreError::invalid("list", "Unbekannte Liste")),
     })
 }

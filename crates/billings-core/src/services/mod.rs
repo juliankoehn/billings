@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod article;
 pub mod confirmation;
 pub mod contact;
@@ -6,11 +7,11 @@ pub mod crm;
 pub mod custom_fields;
 pub mod custom_lifecycle;
 pub mod customer;
+mod customer_field;
 pub mod design;
 pub mod installment;
 pub mod invoice;
 pub mod issue;
-pub mod note;
 pub mod offer;
 pub mod offer_pdf;
 pub mod project;
@@ -162,8 +163,12 @@ impl Core {
         crm::TagService { core: self }
     }
 
-    pub fn notes(&self) -> note::NoteService<'_> {
-        note::NoteService { core: self }
+    pub fn activities(&self) -> activity::ActivityService<'_> {
+        activity::ActivityService { core: self }
+    }
+
+    pub fn activity_types(&self) -> activity::ActivityTypeService<'_> {
+        activity::ActivityTypeService { core: self }
     }
 
     pub fn timeline(&self) -> timeline::TimelineService<'_> {

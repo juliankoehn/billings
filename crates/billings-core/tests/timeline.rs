@@ -1,7 +1,7 @@
 mod common;
 
+use billings_core::model::activity::{ActivityEntity, ActivityInput, ActivityLink};
 use billings_core::model::customer::{CustomerInput, CustomerKind};
-use billings_core::model::note::{NoteEntity, NoteInput, NoteLink};
 use billings_core::model::timeline::{TimelineEntry, TimelinePage};
 use chrono::{DateTime, TimeZone, Utc};
 use common::offer_setup::{item, offer_input};
@@ -31,18 +31,36 @@ fn person(t: &TestCore, last: &str, company: Option<Uuid>) -> Uuid {
         .id
 }
 
-fn note_for(t: &TestCore, customer: Uuid, title: &str, at: Option<DateTime<Utc>>) -> Uuid {
+fn call_type(t: &TestCore) -> Uuid {
     t.core
-        .notes()
-        .create(NoteInput {
-            title: title.into(),
-            body: String::new(),
-            noted_at: at,
-            links: vec![NoteLink {
-                entity: NoteEntity::Customer,
-                entity_id: customer,
-            }],
-            custom: None,
+        .activity_types()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|ty| ty.system_key.as_deref() == Some("call"))
+        .unwrap()
+        .id
+}
+
+fn link(customer: Uuid) -> ActivityLink {
+    ActivityLink {
+        entity: ActivityEntity::Customer,
+        entity_id: customer,
+    }
+}
+
+/// Erledigte Aktivität an `customer`; `at` = Erledigt-Zeitpunkt (sonst jetzt).
+fn activity_for(t: &TestCore, customer: Uuid, subject: &str, at: Option<DateTime<Utc>>) -> Uuid {
+    t.core
+        .activities()
+        .create(ActivityInput {
+            type_id: Some(call_type(t)),
+            subject: subject.into(),
+            due_date: Some(d(2026, 1, 1)),
+            done: true,
+            done_at: at,
+            links: vec![link(customer)],
+            ..Default::default()
         })
         .unwrap()
         .id
@@ -95,28 +113,38 @@ fn kinds(entries: &[TimelineEntry]) -> Vec<&'static str> {
     entries.iter().map(TimelineEntry::kind).collect()
 }
 
-fn notes_in(entries: &[TimelineEntry]) -> Vec<String> {
+fn activities_in(entries: &[TimelineEntry]) -> Vec<String> {
     entries
         .iter()
         .filter_map(|e| match e {
-            TimelineEntry::Note(n) => Some(n.title.clone()),
+            TimelineEntry::Activity(a) => Some(a.subject.clone()),
             _ => None,
         })
         .collect()
 }
 
 #[test]
-fn company_timeline_shows_cancelled_invoice_and_hides_deleted_note() {
+fn company_timeline_shows_cancelled_invoice_and_only_done_activities() {
     let t = issuable_core();
     let acme = company(&t, "ACME GmbH");
-    note_for(&t, acme, "bleibt", None);
-    let gone = note_for(&t, acme, "gelöscht", None);
-    t.core.notes().delete(gone).unwrap();
+    activity_for(&t, acme, "bleibt", None);
+    let gone = activity_for(&t, acme, "gelöscht", None);
+    t.core.activities().delete(gone).unwrap();
+    t.core
+        .activities()
+        .create(ActivityInput {
+            type_id: Some(call_type(&t)),
+            subject: "offen".into(),
+            due_date: Some(d(2026, 1, 1)),
+            links: vec![link(acme)],
+            ..Default::default()
+        })
+        .unwrap();
     let inv = issued(&t, acme, None);
     let storno = t.core.invoices().cancel(inv, d(2026, 12, 2)).unwrap();
 
     let entries = timeline(&t, acme, false);
-    assert_eq!(notes_in(&entries), ["bleibt"]);
+    assert_eq!(activities_in(&entries), ["bleibt"]);
     let issued: Vec<_> = entries
         .iter()
         .filter_map(|e| match e {
@@ -244,24 +272,24 @@ fn changes_appear_with_source() {
 }
 
 #[test]
-fn include_contacts_adds_notes_and_changes_of_persons() {
+fn include_contacts_adds_activities_and_changes_of_persons() {
     let t = core();
     let acme = company(&t, "ACME GmbH");
     let erika = person(&t, "Muster", Some(acme));
-    note_for(&t, acme, "Firma", None);
-    note_for(&t, erika, "Erika", None);
+    activity_for(&t, acme, "Firma", None);
+    activity_for(&t, erika, "Erika", None);
 
     let own = timeline(&t, acme, false);
-    assert_eq!(notes_in(&own), ["Firma"]);
+    assert_eq!(activities_in(&own), ["Firma"]);
     assert!(own.iter().all(|e| e.customer_id() == acme));
 
     let all = timeline(&t, acme, true);
-    assert_eq!(notes_in(&all), ["Erika", "Firma"]);
-    let erika_note = all
+    assert_eq!(activities_in(&all), ["Erika", "Firma"]);
+    let erika_activity = all
         .iter()
-        .find(|e| matches!(e, TimelineEntry::Note(n) if n.title == "Erika"))
+        .find(|e| matches!(e, TimelineEntry::Activity(a) if a.subject == "Erika"))
         .unwrap();
-    assert_eq!(erika_note.customer_id(), erika);
+    assert_eq!(erika_activity.customer_id(), erika);
     assert!(
         all.iter()
             .any(|e| matches!(e, TimelineEntry::Change(c) if c.customer_id == erika))
@@ -269,28 +297,22 @@ fn include_contacts_adds_notes_and_changes_of_persons() {
 }
 
 #[test]
-fn note_linked_to_company_and_person_appears_once() {
+fn activity_linked_to_company_and_person_appears_once() {
     let t = core();
     let acme = company(&t, "ACME GmbH");
     let erika = person(&t, "Muster", Some(acme));
     t.core
-        .notes()
-        .create(NoteInput {
-            title: "Beide".into(),
-            links: vec![
-                NoteLink {
-                    entity: NoteEntity::Customer,
-                    entity_id: acme,
-                },
-                NoteLink {
-                    entity: NoteEntity::Customer,
-                    entity_id: erika,
-                },
-            ],
+        .activities()
+        .create(ActivityInput {
+            type_id: Some(call_type(&t)),
+            subject: "Beide".into(),
+            due_date: Some(d(2026, 1, 1)),
+            done: true,
+            links: vec![link(acme), link(erika)],
             ..Default::default()
         })
         .unwrap();
-    assert_eq!(notes_in(&timeline(&t, acme, true)), ["Beide"]);
+    assert_eq!(activities_in(&timeline(&t, acme, true)), ["Beide"]);
 }
 
 #[test]
@@ -335,7 +357,7 @@ fn order_is_newest_first_and_pages_with_cursor() {
     let t = core();
     let acme = company(&t, "ACME GmbH");
     for day in 1..=5 {
-        note_for(
+        activity_for(
             &t,
             acme,
             &format!("Tag {day}"),
@@ -344,11 +366,11 @@ fn order_is_newest_first_and_pages_with_cursor() {
     }
     let page1 = page(&t, acme, 3, None);
     assert_eq!(page1.entries.len(), 3);
-    // Erst die „created“-Änderung (jetzt), dann die jüngsten Notizen.
+    // Erst die „created“-Änderung (jetzt), dann die jüngsten Aktivitäten.
     assert_eq!(page1.entries[0].kind(), "change");
-    assert_eq!(notes_in(&page1.entries), ["Tag 5", "Tag 4"]);
+    assert_eq!(activities_in(&page1.entries), ["Tag 5", "Tag 4"]);
     let page2 = page(&t, acme, 3, page1.next_cursor.as_deref());
-    assert_eq!(notes_in(&page2.entries), ["Tag 3", "Tag 2", "Tag 1"]);
+    assert_eq!(activities_in(&page2.entries), ["Tag 3", "Tag 2", "Tag 1"]);
     assert_eq!(page2.next_cursor, None, "keine weiteren Einträge");
     for w in page1.entries.windows(2).chain(page2.entries.windows(2)) {
         assert!(w[0].at() >= w[1].at());
@@ -361,7 +383,7 @@ fn paging_keeps_entries_with_equal_times_across_page_boundary() {
     let acme = company(&t, "ACME GmbH");
     let at = Utc.with_ymd_and_hms(2020, 1, 1, 12, 0, 0).unwrap();
     for title in ["a", "b", "c", "d", "e"] {
-        note_for(&t, acme, title, Some(at));
+        activity_for(&t, acme, title, Some(at));
     }
     let full = timeline(&t, acme, false);
     for limit in 1..=4 {
@@ -408,15 +430,15 @@ fn equal_times_are_ordered_by_kind_then_id() {
     let acme = company(&t, "ACME GmbH");
     let at = Utc.with_ymd_and_hms(2020, 1, 1, 12, 0, 0).unwrap();
     let mut ids = vec![
-        note_for(&t, acme, "a", Some(at)),
-        note_for(&t, acme, "b", Some(at)),
-        note_for(&t, acme, "c", Some(at)),
+        activity_for(&t, acme, "a", Some(at)),
+        activity_for(&t, acme, "b", Some(at)),
+        activity_for(&t, acme, "c", Some(at)),
     ];
     ids.sort();
     let got: Vec<Uuid> = timeline(&t, acme, false)
         .into_iter()
         .filter_map(|e| match e {
-            TimelineEntry::Note(n) => Some(n.note_id),
+            TimelineEntry::Activity(a) => Some(a.activity_id),
             _ => None,
         })
         .collect();
@@ -428,7 +450,7 @@ fn limit_defaults_to_50_and_caps_at_200() {
     let t = core();
     let acme = company(&t, "ACME GmbH");
     for i in 0..60 {
-        note_for(
+        activity_for(
             &t,
             acme,
             &format!("n{i}"),

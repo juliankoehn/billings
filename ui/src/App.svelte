@@ -9,6 +9,8 @@
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
   import { createTimer, setTimer } from "./lib/timer.svelte"
+  import { createActivityCenter, setActivities } from "./lib/activities.svelte"
+  import ActivityDialog from "./components/activity/ActivityDialog.svelte"
   import Companies from "./routes/Companies.svelte"
   import CompanyDetail from "./routes/CompanyDetail.svelte"
   import ContactDetail from "./routes/ContactDetail.svelte"
@@ -37,6 +39,10 @@
   setTimer(timer)
   onMount(() => void timer.refresh())
   onDestroy(() => timer.destroy())
+  const activities = createActivityCenter(untrack(() => props.api))
+  setActivities(activities)
+  onMount(() => activities.start())
+  onDestroy(() => activities.destroy())
   const update = createUpdateState()
   onMount(() => void startAutoUpdate(untrack(() => props.api), update))
 </script>
@@ -80,6 +86,7 @@
   </main>
 </div>
 
+<ActivityDialog />
 <UpdateNotice state={update} onRestart={restartApp} />
 
 <ToastRegion toaster={toast}>

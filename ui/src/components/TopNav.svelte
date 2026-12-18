@@ -8,6 +8,7 @@
     NavigationMenuTrigger,
     NavigationMenuViewport,
   } from "@ui-sdk/svelte/navigation-menu"
+  import { useActivities } from "../lib/activities.svelte"
   import { isDesktop, isMac } from "../lib/desktop"
   import { useRouter } from "../lib/router.svelte"
   import NewInvoiceDialog from "./NewInvoiceDialog.svelte"
@@ -15,7 +16,8 @@
   import WindowControls from "./WindowControls.svelte"
 
   const router = useRouter()
-  type Entry = { href: string; label: string; match: string[] }
+  const activities = useActivities()
+  type Entry = { href: string; label: string; match: string[]; badge?: boolean }
   type Group = { value: string; label: string; entries: Entry[] }
   const before: Group[] = [
     {
@@ -34,7 +36,7 @@
     entries: [
       { href: "#/companies", label: "Firmen", match: ["companies", "company", "companyNew"] },
       { href: "#/contacts", label: "Kontakte", match: ["contacts", "contact", "contactNew"] },
-      { href: "#/activities", label: "Aktivitäten", match: ["activities"] },
+      { href: "#/activities", label: "Aktivitäten", match: ["activities"], badge: true },
     ],
   }
   const after: Entry[] = [
@@ -47,11 +49,17 @@
 
 {#snippet group(g: Group)}
   <NavigationMenuItem value={g.value}>
-    <NavigationMenuTrigger aria-current={groupActive(g) ? "true" : undefined}>{g.label}</NavigationMenuTrigger>
+    <NavigationMenuTrigger aria-current={groupActive(g) ? "true" : undefined}>
+      {g.label}{#if g.entries.some((e) => e.badge) && activities.overdue > 0}<span class="badge" data-overdue-badge aria-hidden="true">{activities.overdue}</span>{/if}
+    </NavigationMenuTrigger>
     <NavigationMenuContent>
       <ul>
         {#each g.entries as e (e.href)}
-          <li><NavigationMenuLink href={e.href} current={isCurrent(e.match)}>{e.label}</NavigationMenuLink></li>
+          <li>
+            <NavigationMenuLink href={e.href} current={isCurrent(e.match)}>
+              {e.label}{#if e.badge && activities.overdue > 0}<span class="sr-only">, {activities.overdue} überfällig</span><span class="badge" aria-hidden="true">{activities.overdue}</span>{/if}
+            </NavigationMenuLink>
+          </li>
         {/each}
       </ul>
     </NavigationMenuContent>
@@ -171,6 +179,20 @@
   .mark:focus-visible {
     outline: 2px solid var(--ink);
     outline-offset: -4px;
+  }
+  .badge {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.15rem;
+    height: 1.15rem;
+    margin-inline-start: 0.4rem;
+    padding-inline: 0.3rem;
+    border-radius: 999px;
+    background: var(--alert);
+    color: #fff;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1;
   }
   .cta {
     flex: 1;

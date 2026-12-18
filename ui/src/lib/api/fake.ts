@@ -628,7 +628,7 @@ export function createFakeApi(
         const a = articles.get(r.articleId)!
         return {
           articleId: r.articleId, title: a.title, catalogPrice: a.unitPrice, hourlyRate: r.hourlyRate,
-          effectiveRate: r.hourlyRate ?? a.unitPrice, taxRate: a.taxRate,
+          effectiveRate: r.hourlyRate ?? a.unitPrice, taxRate: a.taxRate, unitCode: a.unitCode,
         }
       }),
       createdAt, updatedAt: today,
@@ -690,7 +690,7 @@ export function createFakeApi(
       openMinutes: openOf(p).reduce((s, e) => s + e.minutes, 0),
       nonbillableMinutes: mineEntries(p.id).filter((e) => !e.billable && !e.runningSince).reduce((s, e) => s + e.minutes, 0),
       unbilledValue: p.rates.length
-        ? fix(openOf(p).reduce((s, e) => s + (e.minutes / 60) * Number(rateOf(p, e.articleId)?.effectiveRate ?? 0), 0))
+        ? fix(openOf(p).reduce((s, e) => s + (e.quantity !== null ? Number(e.quantity) : e.minutes / 60) * Number(rateOf(p, e.articleId)?.effectiveRate ?? 0), 0))
         : null,
       amountRatio: ratio(billedNet, p.budgetAmount),
       hoursRatio: ratio(billedHours, p.budgetHours),
@@ -1453,10 +1453,13 @@ export function createFakeApi(
       track("timeCreate", [input])
       const p = projects.get(input.projectId)
       if (!p) throw notFound()
-      if (input.minutes < 1 || input.minutes > 1440) throw entryError("Dauer zwischen 1 Minute und 24 Stunden", "minutes")
       const articleId = input.articleId ?? p.rates[0]?.articleId ?? null
+      const byQuantity = (p.rates.find((r) => r.articleId === articleId)?.unitCode ?? "HUR") !== "HUR"
+      const quantity = byQuantity ? (input.quantity ?? null) : null
+      if (byQuantity && !(Number(quantity) > 0)) throw entryError("Menge größer 0, höchstens 4 Nachkommastellen", "quantity")
+      if (!byQuantity && (input.minutes < 1 || input.minutes > 1440)) throw entryError("Dauer zwischen 1 Minute und 24 Stunden", "minutes")
       const e: TimeEntry = {
-        id: id(), projectId: p.id, date: input.date, minutes: input.minutes, note: input.note.trim(), user: "",
+        id: id(), projectId: p.id, date: input.date, minutes: byQuantity ? 0 : input.minutes, quantity, note: input.note.trim(), user: "",
         runningSince: null, invoiceId: null, invoiceNumber: null, articleId,
         serviceTitle: p.rates.find((r) => r.articleId === articleId)?.title ?? null,
         billable: input.billable && p.billable, createdAt: new Date(Date.now() + idCounter).toISOString(), updatedAt: today,
@@ -1466,7 +1469,7 @@ export function createFakeApi(
     },
     async timeUpdate(entryId, input) {
       const e = editable(entryId)
-      Object.assign(e, { date: input.date, minutes: input.minutes, note: input.note.trim(), billable: input.billable, articleId: input.articleId ?? e.articleId })
+      Object.assign(e, { date: input.date, minutes: input.minutes, quantity: input.quantity ?? null, note: input.note.trim(), billable: input.billable, articleId: input.articleId ?? e.articleId })
       return withInvoice(e)
     },
     async timeDelete(entryId) {
@@ -1479,7 +1482,7 @@ export function createFakeApi(
       if (!p) throw notFound()
       stopTimer()
       const e: TimeEntry = {
-        id: id(), projectId, date: today, minutes: 0, note: "", user: "", runningSince: new Date().toISOString(),
+        id: id(), projectId, date: today, minutes: 0, quantity: null, note: "", user: "", runningSince: new Date().toISOString(),
         invoiceId: null, invoiceNumber: null, articleId: p.rates[0]?.articleId ?? null, serviceTitle: p.rates[0]?.title ?? null,
         billable: p.billable, createdAt: new Date().toISOString(), updatedAt: today,
       }
@@ -1517,16 +1520,23 @@ export function createFakeApi(
           input.grouping === "single" ? [[list, list.map(describe).join("\n")]]
           : input.grouping === "perDay" ? [...new Set(list.map((e) => e.date))].map((d) => [list.filter((e) => e.date === d), d.split("-").reverse().join(".")])
           : list.map((e) => [[e], describe(e)])
-        return groups.map(([g, description]) => ({
-          articleId: service, title: rate?.title ?? input.title ?? "Stunden", description,
-          quantity: billedHours(g.map((e) => e.minutes), p.billingIncrementMinutes), unitCode: "HUR",
-          unitPrice: rate?.effectiveRate ?? input.unitPrice!, taxRate: rate?.taxRate ?? input.taxRate ?? settings.taxRates[0],
-          timeEntryIds: g.map((e) => e.id),
-          offerLineId: null,
-        }))
+        const over = input.overrides?.find((o) => (o.articleId ?? null) === (service ?? null))
+        if (over?.quantity && groups.length !== 1) throw entryError("Eine feste Menge geht nur bei einer Position je Leistung – „Zusammenfassen“ wählen", "overrides")
+        return groups.map(([g, description]) => {
+          const byQuantity = g.some((e) => e.quantity !== null)
+          return {
+            articleId: service, title: rate?.title ?? input.title ?? "Stunden", description,
+            quantity: over?.quantity ?? (byQuantity ? String(g.reduce((s, e) => s + Number(e.quantity ?? 0), 0)) : billedHours(g.map((e) => e.minutes), p.billingIncrementMinutes)),
+            unitCode: over?.unitCode ?? (byQuantity ? (rate?.unitCode ?? "H87") : "HUR"),
+            unitPrice: over?.unitPrice ?? rate?.effectiveRate ?? input.unitPrice!, taxRate: rate?.taxRate ?? input.taxRate ?? settings.taxRates[0],
+            timeEntryIds: g.map((e) => e.id),
+            offerLineId: null,
+            quantityLocked: !!over?.quantity,
+          }
+        })
       })
       const draft = input.draftId ? get(input.draftId) : get((await api.invoicesCreateDraft(p.customerId)).id)
-      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, offerLineId: l.offerLineId ?? null }))
+      const existing = draft.lines.map((l) => ({ articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode, unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, offerLineId: l.offerLineId ?? null, quantityLocked: l.quantityLocked }))
       return api.invoicesUpdateDraft(draft.id, {
         customerId: draft.customerId, invoiceDate: draft.invoiceDate, serviceTime: draft.serviceTime, paymentDays: draft.paymentDays,
         buyerReference: draft.buyerReference, orderReference: draft.orderReference, introText: draft.introText, closingText: draft.closingText,

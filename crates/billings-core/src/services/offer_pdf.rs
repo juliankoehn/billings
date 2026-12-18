@@ -157,6 +157,7 @@ pub(crate) fn offer_snapshot(
             offer_line_id: None,
             kind: l.kind,
             optional: l.optional && !confirmation,
+            quantity_locked: false,
         })
         .collect();
     let carrier = Invoice {

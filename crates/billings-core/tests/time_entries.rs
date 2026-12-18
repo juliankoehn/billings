@@ -35,6 +35,7 @@ fn entry(project_id: Uuid, minutes: u32) -> TimeEntryInput {
         note: "Startseite".into(),
         article_id: None,
         billable: true,
+        quantity: None,
     }
 }
 

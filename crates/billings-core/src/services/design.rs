@@ -156,6 +156,7 @@ impl DesignService<'_> {
             offer_line_id: None,
             kind: Default::default(),
             optional: false,
+            quantity_locked: false,
         };
         let lines = vec![
             line(

@@ -97,7 +97,7 @@
           <td class="num">
             <Field invalid={parsed[i]?.quantity === null || errors.for(`lines.${i}.quantity`) ? true : undefined}>
               <Input aria-label={`Menge Position ${n}`} inputmode="decimal" bind:value={line.quantity} disabled={readOnly} readonly={line.timeEntryIds.length > 0} class="narrow" />
-              {#if line.timeEntryIds.length}<span class="from-time">aus erfasster Zeit</span>{/if}
+              {#if line.timeEntryIds.length}<span class="from-time">{line.quantityLocked ? "fest beim Abrechnen" : "aus Buchungen"}</span>{/if}
               {#if parsed[i]?.quantity === null}<FieldError match>Keine gültige Zahl</FieldError>
               {:else if errors.for(`lines.${i}.quantity`)}<FieldError match>{errors.for(`lines.${i}.quantity`)}</FieldError>{/if}
             </Field>

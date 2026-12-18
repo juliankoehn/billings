@@ -9,6 +9,8 @@
   import type { Project } from "../../lib/api/generated/Project"
   import type { TimeEntry } from "../../lib/api/generated/TimeEntry"
   import { formatDuration, parseDuration } from "../../lib/duration"
+  import { formatQuantity, parseQuantity } from "../../lib/quantity"
+  import type { Settings } from "../../lib/api/generated/Settings"
   import { createErrors } from "../../lib/errors.svelte"
   import { formatDate, todayIso } from "../../lib/format"
   import { formatClock, useTimer } from "../../lib/timer.svelte"
@@ -27,6 +29,7 @@
   const errors = createErrors()
   const id = $props.id()
 
+  let settings = $state<Settings | null>(null)
   let entries = $state<TimeEntry[]>([])
   let date = $state<string | null>(todayIso())
   let duration = $state("")
@@ -37,6 +40,10 @@
   let editing = $state<string | null>(null)
   let billOpen = $state(false)
   let saving = $state(false)
+
+  $effect(() => {
+    void api.settingsGet().then((v) => (settings = v))
+  })
 
   async function reload() {
     entries = await api.timeList(project.id)
@@ -51,6 +58,11 @@
     service ??= project.rates[0]?.articleId ?? null
   })
 
+  const unitLabel = (code: string) => settings?.units.find((u) => u.code === code)?.label ?? code
+  const rate = $derived(project.rates.find((r) => r.articleId === service))
+  // Leistungen in Stunden erfassen Zeit; alle anderen (Tag, Pauschale, Stück …) eine Menge.
+  const byQuantity = $derived(!!rate && rate.unitCode !== "HUR")
+  const unitName = $derived(rate ? unitLabel(rate.unitCode) : "")
   const runningHere = $derived(timer.running?.entry.projectId === project.id)
   const open = $derived(entries.filter((e) => e.billable && !e.invoiceId && !e.runningSince))
 
@@ -66,7 +78,7 @@
   function edit(e: TimeEntry) {
     editing = e.id
     date = e.date
-    duration = formatDuration(e.minutes).replace(" h", "")
+    duration = (e.quantity ?? null) !== null ? formatQuantity(e.quantity!) : formatDuration(e.minutes).replace(" h", "")
     note = e.note
     service = e.articleId
     billable = e.billable
@@ -74,15 +86,17 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault()
-    const minutes = parseDuration(duration)
-    durationError = minutes === null ? "Dauer z. B. 1:30, 1,5 oder 90m" : undefined
-    if (minutes === null || !date) return
+    const minutes = byQuantity ? 0 : parseDuration(duration)
+    const quantity = byQuantity ? parseQuantity(duration) : null
+    const invalid = byQuantity ? quantity === null : minutes === null
+    durationError = invalid ? (byQuantity ? "Menge z. B. 1, 0,5 oder 2,5" : "Dauer z. B. 1:30, 1,5 oder 90m") : undefined
+    if (invalid || minutes === null || !date) return
     saving = true
     try {
-      const input = { projectId: project.id, date, minutes, note, articleId: service, billable: project.billable && billable }
+      const input = { projectId: project.id, date, minutes, quantity, note, articleId: service, billable: project.billable && billable }
       if (editing) await api.timeUpdate(editing, input)
       else await api.timeCreate(input)
-      toast(editing ? "Zeit gespeichert" : `${formatDuration(minutes)} erfasst`)
+      toast(editing ? "Buchung gespeichert" : byQuantity ? `${duration} ${unitName} erfasst` : `${formatDuration(minutes)} erfasst`)
       reset()
       await reload()
       onchanged()
@@ -113,6 +127,8 @@
     }
   }
 
+  const entryUnit = (e: TimeEntry) => unitLabel(project.rates.find((r) => r.articleId === e.articleId)?.unitCode ?? "")
+
   function status(e: TimeEntry): string {
     if (e.runningSince) return "läuft"
     if (!e.billable) return "nicht abrechenbar"
@@ -133,7 +149,7 @@
         {/if}
       {/if}
       {#if project.billable}
-        <Button data-variant="solid" onclick={() => (billOpen = true)} disabled={!open.length}>Stunden abrechnen</Button>
+        <Button data-variant="solid" onclick={() => (billOpen = true)} disabled={!open.length}>Buchungen abrechnen</Button>
       {/if}
     </div>
   </div>
@@ -144,7 +160,13 @@
         <FieldLabel>Datum</FieldLabel>
         <DateInput locale="de-DE" bind:value={date} />
       </Field>
-      <TextField label="Dauer" bind:value={duration} error={durationError ?? errors.for("minutes")} placeholder="1:30" inputmode="text" />
+      <TextField
+        label={byQuantity ? `Menge (${unitName})` : "Dauer"}
+        bind:value={duration}
+        error={durationError ?? errors.for(byQuantity ? "quantity" : "minutes")}
+        placeholder={byQuantity ? "1" : "1:30"}
+        inputmode="text"
+      />
       {#if project.rates.length}
         <Field>
           <FieldLabel>Leistung</FieldLabel>
@@ -189,7 +211,7 @@
           <td>{formatDate(e.date)}</td>
           {#if project.rates.length}<td>{e.serviceTitle ?? "–"}</td>{/if}
           <td>{e.note}</td>
-          <td class="num">{e.runningSince ? "läuft" : formatDuration(e.minutes)}</td>
+          <td class="num">{e.runningSince ? "läuft" : (e.quantity ?? null) !== null ? `${formatQuantity(e.quantity!)} ${entryUnit(e)}` : formatDuration(e.minutes)}</td>
           <td>
             {#if e.invoiceId}
               <a href={`#/invoices/${e.invoiceId}`}>{status(e)}</a>

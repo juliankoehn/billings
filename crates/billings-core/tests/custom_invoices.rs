@@ -579,6 +579,7 @@ fn derived_drafts_start_empty() {
             note: "Workshop".into(),
             article_id: None,
             billable: true,
+            quantity: None,
         })
         .unwrap()
         .id;
@@ -595,6 +596,7 @@ fn derived_drafts_start_empty() {
                 unit_price: Some(dec!(100)),
                 tax_rate: Some(dec!(19)),
                 time_report: false,
+                overrides: Vec::new(),
             },
             d(2026, 12, 4),
         )

@@ -134,6 +134,7 @@
       unitPrice: toInput(l.unitPrice),
       taxRate: l.taxRate,
       timeEntryIds: l.timeEntryIds,
+      quantityLocked: l.quantityLocked ?? false,
       offerLineId: l.offerLineId ?? null,
     }))
   }
@@ -199,6 +200,7 @@
         unitPrice: parsed[i].unitPrice!,
         taxRate: l.taxRate,
         timeEntryIds: [...l.timeEntryIds],
+        quantityLocked: l.quantityLocked ?? false,
         offerLineId: l.offerLineId,
       })),
     }

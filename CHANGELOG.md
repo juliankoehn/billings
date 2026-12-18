@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.1.9](https://github.com/juliankoehn/billings/compare/v0.1.8...v0.1.9) (2026-12-18)
+
+
+### Features
+
+* **contacts:** map address book cards to people and companies ([544eb1a](https://github.com/juliankoehn/billings/commit/544eb1ad66844dfea65d61c9bd033b15e389a30c))
+* **core:** activities replace notes ([981ece7](https://github.com/juliankoehn/billings/commit/981ece7acc78225e6a7ead354dd975ada79232be))
+* **core:** archive, delete, type change and undo for custom fields ([d004bd9](https://github.com/juliankoehn/billings/commit/d004bd9407ebaa21b8d7cb18d0958f656a4d668b))
+* **core:** companies and contacts data model ([bb6ca74](https://github.com/juliankoehn/billings/commit/bb6ca743e24c8bf2677eb331f9d3782e635784c7))
+* **core:** company address optional until a document leaves ([552dd8e](https://github.com/juliankoehn/billings/commit/552dd8e30f5cc221771cb8757050968a0d9bbb4c))
+* **core:** crm statuses, tags, change log and split data models ([d0fe53a](https://github.com/juliankoehn/billings/commit/d0fe53a0dddd132487fb16584b78c6835b525572))
+* **core:** custom field definitions with runtime columns and revisions ([224823f](https://github.com/juliankoehn/billings/commit/224823fbddccbe1c023e4bc481e441ba80c8e231))
+* **core:** custom fields on invoices, frozen at issue ([593c681](https://github.com/juliankoehn/billings/commit/593c6817146a013153f8254d7f152981165541e5))
+* **core:** custom fields on offers and order confirmations ([d23967d](https://github.com/juliankoehn/billings/commit/d23967dd3fd25898f3437bde24c5fc1cd1ec220d))
+* **core:** notes, timeline, project contacts and saved views ([850c4fb](https://github.com/juliankoehn/billings/commit/850c4fbf8c5eb9794f068bd639bee3b3e672e56b))
+* **core:** read, validate and write custom values for customers, articles, projects ([1425c48](https://github.com/juliankoehn/billings/commit/1425c4835ada7d7e01f0d8907c331ee977290962))
+* **core:** recipients and contact persons on documents ([5725320](https://github.com/juliankoehn/billings/commit/57253204b40e25a6804ca57a970e52f319f6f677))
+* **core:** report bookings, totals and groups ([5f36278](https://github.com/juliankoehn/billings/commit/5f3627878b54608af9ea2fb2647c41de73ec4774))
+* **core:** report csv and json export ([2adc52d](https://github.com/juliankoehn/billings/commit/2adc52d79515e49d080796237bb2bc761d08ba70))
+* **core:** resolve custom field placeholders in document texts ([5a0aac8](https://github.com/juliankoehn/billings/commit/5a0aac886c0976326dc5582d40d77910463b6408))
+* **core:** schema check, filters and list views for custom fields ([0da8d91](https://github.com/juliankoehn/billings/commit/0da8d91e679218c8a1e66c246478d4c9c4923de6))
+* **core:** system field metadata for the data model ([60fd4ab](https://github.com/juliankoehn/billings/commit/60fd4ab13baae34d493f9825766376c5d5ddc70f))
+* custom fields, companies & contacts, mini CRM ([a58ebe4](https://github.com/juliankoehn/billings/commit/a58ebe46bd54b41969ac62a088fea2bbd8f86810))
+* **desktop:** activity commands and notifications ([b400772](https://github.com/juliankoehn/billings/commit/b4007721b9e5ab35159aaf43b07b51ec84347a3d))
+* **desktop:** companies and contacts commands ([d69ec8c](https://github.com/juliankoehn/billings/commit/d69ec8c5582083688dbf26ca8de9c5ce1872a26d))
+* **desktop:** crm commands ([19aaac1](https://github.com/juliankoehn/billings/commit/19aaac18038fe14477acfd3953311d83c3355333))
+* **desktop:** custom field commands ([550f3c8](https://github.com/juliankoehn/billings/commit/550f3c8346df252572f0a01cf993089f6ad8bec8))
+* **desktop:** report commands ([d705aab](https://github.com/juliankoehn/billings/commit/d705aab5614fed4791d3b82d2ad7b3a1cf3623f7))
+* **pdf:** printable report ([c968186](https://github.com/juliankoehn/billings/commit/c968186eb0673b6fb3eee14363a3237dd97bd0db))
+* **ui:** activities list, dialog and reminders ([ff1efd7](https://github.com/juliankoehn/billings/commit/ff1efd703cbbd6530b1e62d4e74a8df06a2df5eb))
+* **ui:** activity api client, fakes and activities placeholder route ([c5b5b9d](https://github.com/juliankoehn/billings/commit/c5b5b9d9f88a4750d111e2a38347747aaf44232a))
+* **ui:** activity types settings ([80db909](https://github.com/juliankoehn/billings/commit/80db909ec45b4426014498756ef1d1d325786d57))
+* **ui:** companies and contacts pages ([bf75142](https://github.com/juliankoehn/billings/commit/bf75142d0ddbbaabfae3ae362e781d10c9cd682d))
+* **ui:** crm detail pages, timeline and notes ([8a20323](https://github.com/juliankoehn/billings/commit/8a20323ca655c155a53ff45524f62c39df02d801))
+* **ui:** crm list filters, saved views and project contacts ([126cb3d](https://github.com/juliankoehn/billings/commit/126cb3d082932ccbb51d5e43b76eeade196abe17))
+* **ui:** custom field API and fake ([a25aaec](https://github.com/juliankoehn/billings/commit/a25aaec3f734f34fdb2fd3f27ec06a1c91d0a809))
+* **ui:** custom field columns and filters in lists ([c802f1f](https://github.com/juliankoehn/billings/commit/c802f1f94f91cfcca900a16ea9b891cade6b3a02))
+* **ui:** custom fields in forms and placeholder menu ([75ae2eb](https://github.com/juliankoehn/billings/commit/75ae2eb3201ecf486b64c7ebdb693c45ca052a4b))
+* **ui:** data model settings ([e18c925](https://github.com/juliankoehn/billings/commit/e18c925eac22b0e0d19c78c6a34fdbf2092c5e81))
+* **ui:** group companies and contacts in a CRM menu ([3782a45](https://github.com/juliankoehn/billings/commit/3782a45b3cfc143ade4ab7c3f957cdb5f27f7a8c))
+* **ui:** pipedrive-style company and contact pages ([0760fc1](https://github.com/juliankoehn/billings/commit/0760fc1208c2b8b7d2c90d5dc95e74cd20dac660))
+* **ui:** recipient picker and contact person on documents ([34fdd6e](https://github.com/juliankoehn/billings/commit/34fdd6e3f8a1e604294f1b9305285bb82ab3f916))
+* **ui:** report page ([3c0e061](https://github.com/juliankoehn/billings/commit/3c0e061c249855b356f63889ea8903dcb26d0640))
+* **ui:** settings side navigation and data model pages ([cbd4f7d](https://github.com/juliankoehn/billings/commit/cbd4f7ddcd9f0b6d9b6129c156f4d4823ec57417))
+* **ui:** split data models, status and tag settings ([1de8c8e](https://github.com/juliankoehn/billings/commit/1de8c8ef9e30c9d73d256e7dde8d58dcbe34580c))
+
+
+### Bug Fixes
+
+* **core:** activities review findings ([9ee8860](https://github.com/juliankoehn/billings/commit/9ee8860efcb68b77e3cdbf747163216ddcf40398))
+* **core:** crm review findings ([8d51a09](https://github.com/juliankoehn/billings/commit/8d51a09a3ca1cec811d6b691130a7f91f800c269))
+* **core:** derive required system fields from validation and export them as JSON ([b8f3290](https://github.com/juliankoehn/billings/commit/b8f3290b5ea5aa730148f5e43df383072f8abe81))
+* **core:** do not re-check unchanged link targets when saving custom values ([0b50b65](https://github.com/juliankoehn/billings/commit/0b50b65343813348f41d86cd53ad6cc77b10d0c4))
+* **core:** fold Unicode case and sharp s in custom field contains filter ([c6d7938](https://github.com/juliankoehn/billings/commit/c6d79382b7ef1f49520ae1dd5268416a81721e18))
+* **core:** freeze resolved offer texts at accept, check fields on accept, rewrite open offers ([3fa6d7a](https://github.com/juliankoehn/billings/commit/3fa6d7a2535f6e987bc7e960390c61d87224eeff))
+* **core:** harden custom field metadata loading; docs ([b211841](https://github.com/juliankoehn/billings/commit/b211841654cc63be313216493622cfa998959168))
+* **core:** ignore CRLF when checking systemFields.json ([3709087](https://github.com/juliankoehn/billings/commit/3709087260a25f437ae0d14315bd6475710f1cc6))
+* **core:** open offers keep editable custom values ([7d1dab0](https://github.com/juliankoehn/billings/commit/7d1dab068bb6a5d81582cbd0904198f9277ce72a))
+* **core:** recipient and contact person consistency for companies and contacts ([8ea7d7f](https://github.com/juliankoehn/billings/commit/8ea7d7f83a32040e7acbb48c780b4244bd2678f5))
+* **core:** refuse type change to select when no option can be derived ([d2f47c2](https://github.com/juliankoehn/billings/commit/d2f47c20a9d793f8afc037839c8f780128b01e4d))
+* report custom range guard, csv formula cells and precise unit price ([ae9744a](https://github.com/juliankoehn/billings/commit/ae9744ad98d1ddbcd3a9bb6437dcea025247f044))
+* **ui:** activities review findings ([60d3b6d](https://github.com/juliankoehn/billings/commit/60d3b6d9671f087ff66ab339fb6157a94e8bc2a7))
+* **ui:** animate only the content when switching settings pages ([8973704](https://github.com/juliankoehn/billings/commit/8973704ff6377857f2af652055c17d681f3b42a9))
+* **ui:** crm review findings ([6bda4e8](https://github.com/juliankoehn/billings/commit/6bda4e869d8512d9a813e30d6a5c4f468b8508d4))
+* **ui:** ignore aborted view transitions ([067bbfd](https://github.com/juliankoehn/billings/commit/067bbfda0f58a78a4748885afbf5135cdfd34383))
+* **ui:** keep rewritten placeholder keys in settings default texts ([906f8c9](https://github.com/juliankoehn/billings/commit/906f8c97f5073cab607ebb841c398cda571f382a))
+* **ui:** required yes/no fields can be saved as no ([d57d748](https://github.com/juliankoehn/billings/commit/d57d74873fc8c37d0baf74794d1a3f56ae4aae4b))
+* **ui:** settings data model review findings ([5be6137](https://github.com/juliankoehn/billings/commit/5be613704cca09ead817af7df314fa42e7daf225))
+* **ui:** settings switch without size morph or scroll jump ([b268eac](https://github.com/juliankoehn/billings/commit/b268eac351691dcf65cccd63369dfb5ffe5d7e65))
+* **ui:** use derived isCompany from core in contact picker ([c8816b3](https://github.com/juliankoehn/billings/commit/c8816b394f9811387a0a50a6ec0c32cb50a666a0))
+
+
+### Performance Improvements
+
+* **contacts:** count source links in core instead of per customer ([#30](https://github.com/juliankoehn/billings/issues/30)) ([1538000](https://github.com/juliankoehn/billings/commit/153800019e7a272b51d7167e093b5f0f1829511a))
+
 ## [0.1.8](https://github.com/juliankoehn/billings/compare/v0.1.7...v0.1.8) (2026-12-16)
 
 

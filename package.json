@@ -1,6 +1,6 @@
 {
   "name": "billings",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "private": true,
   "scripts": {
     "dev": "pnpm --filter desktop tauri dev",

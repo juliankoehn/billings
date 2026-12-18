@@ -57,6 +57,7 @@ import type { FieldType } from "./generated/FieldType"
 import type { FieldUsage } from "./generated/FieldUsage"
 import type { ListView } from "./generated/ListView"
 import type { Revision } from "./generated/Revision"
+import type { SystemField } from "./generated/SystemField"
 import type { TypeChangePreview } from "./generated/TypeChangePreview"
 import type { Change } from "./generated/Change"
 import type { CrmColor } from "./generated/CrmColor"
@@ -176,6 +177,7 @@ export interface BillingsApi {
   offersCreateInstallment(id: string, input: InstallmentInput): Promise<Invoice>
   offersCreateFinalInvoice(id: string): Promise<Invoice>
   customFields(model: CustomModel): Promise<CustomField[]>
+  customSystemFields(model: CustomModel): Promise<SystemField[]>
   customFieldCreate(model: CustomModel, input: FieldInput): Promise<CustomField>
   customFieldUpdate(id: string, patch: FieldPatch): Promise<CustomField>
   customFieldsReorder(model: CustomModel, ids: string[]): Promise<void>

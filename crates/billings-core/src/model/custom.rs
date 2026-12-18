@@ -660,3 +660,15 @@ pub struct SavedViewInput {
     #[serde(default)]
     pub filters: Vec<ListFilter>,
 }
+
+/// Fest eingebautes Feld eines Modells, nur zur Anzeige im Datenmodell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SystemField {
+    pub key: String,
+    pub label: String,
+    /// `None` bei zusammengesetzten Feldern wie Positionen, die keinem Feldtyp entsprechen.
+    pub field_type: Option<FieldType>,
+    pub required: bool,
+}

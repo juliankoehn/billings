@@ -64,7 +64,7 @@ export function transitionScope(from: Route, to: Route): "page" | "nested" {
 
 function withTransition(update: () => void, scope: "page" | "nested" = "page") {
   const doc = document as Document & {
-    startViewTransition?: (cb: () => void) => { finished: Promise<unknown> }
+    startViewTransition?: (cb: () => void) => { finished: Promise<unknown>; ready?: Promise<unknown> }
   }
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   if (!doc.startViewTransition || reduced) {
@@ -75,9 +75,13 @@ function withTransition(update: () => void, scope: "page" | "nested" = "page") {
   if (scope === "nested") root.dataset.transition = "nested"
   else delete root.dataset.transition
   const vt = doc.startViewTransition(() => flushSync(update))
-  void vt.finished.finally(() => {
-    if (root.dataset.transition === scope) delete root.dataset.transition
-  })
+  // Ein schneller Folgeklick bricht den laufenden Übergang ab; das ist kein Fehler.
+  vt.ready?.catch(() => {})
+  vt.finished
+    .catch(() => {})
+    .finally(() => {
+      if (root.dataset.transition === scope) delete root.dataset.transition
+    })
 }
 
 /** Kanonischer Pfad alter Routen, die ohne Nachladen umgeschrieben werden können. */

@@ -6,7 +6,7 @@ use billings_core::Core;
 use billings_core::error::CoreError;
 use billings_core::model::activity::{
     Activity, ActivityCounts, ActivityFilter, ActivityInput, ActivityLink, ActivityType,
-    ActivityTypeInput,
+    ActivityTypeInput, DueReminders,
 };
 use billings_core::model::crm::{Change, CrmColor, CrmModel, CrmStatus, Tag};
 use billings_core::model::custom::{CustomModel, ListFilter, SavedView, SavedViewInput};
@@ -208,7 +208,7 @@ pub async fn activities_counts(core: State<'_, Core>) -> R<ActivityCounts> {
 }
 
 #[tauri::command]
-pub async fn activities_due_reminders(core: State<'_, Core>) -> R<Vec<Activity>> {
+pub async fn activities_due_reminders(core: State<'_, Core>) -> R<DueReminders> {
     core.activities().due_reminders(local_now())
 }
 

@@ -4,13 +4,13 @@
 //! Uhrzeit gelten ab 09:00 als fällig.
 
 use super::Core;
-use super::custom_fields::{read_values, write_values};
+use super::custom_fields::{ID_CHUNK, read_values_in, write_values};
 use super::system_fields::missing;
 use crate::db::fold_case;
 use crate::error::{CoreError, Result, ValidationIssue};
 use crate::model::activity::{
     Activity, ActivityBucket, ActivityCounts, ActivityEntity, ActivityFilter, ActivityInput,
-    ActivityLink, ActivityType, ActivityTypeInput, parse_time,
+    ActivityLink, ActivityType, ActivityTypeInput, DueReminders, parse_time,
 };
 use crate::model::crm::CrmColor;
 use crate::model::custom::CustomModel;
@@ -19,6 +19,9 @@ use chrono::{Duration, NaiveDate, NaiveDateTime};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use std::collections::{BTreeSet, HashMap};
 use uuid::Uuid;
+
+/// Erinnerungen, deren Zeitpunkt länger zurückliegt, werden nicht mehr angezeigt.
+const STALE_REMINDER_HOURS: i64 = 24;
 
 pub struct ActivityService<'a> {
     pub(crate) core: &'a Core,
@@ -261,39 +264,43 @@ fn from_row(r: &rusqlite::Row) -> rusqlite::Result<Activity> {
     })
 }
 
-/// Verknüpfungen je Aktivität in fester Reihenfolge (Art, dann ID); `only` beschränkt auf eine.
-fn activity_links(
-    conn: &Connection,
-    only: Option<Uuid>,
-) -> Result<HashMap<Uuid, Vec<ActivityLink>>> {
-    let mut sql = String::from("SELECT activity_id, entity, entity_id FROM activity_links");
-    if only.is_some() {
-        sql.push_str(" WHERE activity_id = ?1");
-    }
-    sql.push_str(" ORDER BY activity_id, entity, entity_id");
-    let mut stmt = conn.prepare(&sql)?;
-    let map_row = |r: &rusqlite::Row| -> rusqlite::Result<(Uuid, ActivityLink)> {
-        Ok((
-            parse_uuid(&r.get::<_, String>(0)?)?,
-            ActivityLink {
-                entity: ActivityEntity::from_db(&r.get::<_, String>(1)?),
-                entity_id: parse_uuid(&r.get::<_, String>(2)?)?,
-            },
-        ))
-    };
-    let rows: Vec<(Uuid, ActivityLink)> = match only {
-        Some(id) => stmt
-            .query_map([id.to_string()], map_row)?
-            .collect::<rusqlite::Result<_>>()?,
-        None => stmt
-            .query_map([], map_row)?
-            .collect::<rusqlite::Result<_>>()?,
-    };
+/// Verknüpfungen der Aktivitäten `ids` in fester Reihenfolge (Art, dann ID).
+fn activity_links(conn: &Connection, ids: &[Uuid]) -> Result<HashMap<Uuid, Vec<ActivityLink>>> {
     let mut out: HashMap<Uuid, Vec<ActivityLink>> = HashMap::new();
-    for (id, link) in rows {
-        out.entry(id).or_default().push(link);
+    for chunk in ids.chunks(ID_CHUNK) {
+        let sql = format!(
+            "SELECT activity_id, entity, entity_id FROM activity_links
+             WHERE activity_id IN ({}) ORDER BY activity_id, entity, entity_id",
+            vec!["?"; chunk.len()].join(", ")
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(chunk.iter().map(Uuid::to_string)), |r| {
+            Ok((
+                parse_uuid(&r.get::<_, String>(0)?)?,
+                ActivityLink {
+                    entity: ActivityEntity::from_db(&r.get::<_, String>(1)?),
+                    entity_id: parse_uuid(&r.get::<_, String>(2)?)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (id, link) = row?;
+            out.entry(id).or_default().push(link);
+        }
     }
     Ok(out)
+}
+
+/// Ergänzt Verknüpfungen und eigene Werte – nur für die übergebenen Aktivitäten.
+fn attach(conn: &Connection, list: &mut [Activity]) -> Result<()> {
+    let ids: Vec<Uuid> = list.iter().map(|a| a.id).collect();
+    let mut links = activity_links(conn, &ids)?;
+    let mut values = read_values_in(conn, CustomModel::Activity, &ids)?;
+    for a in list {
+        a.links = links.remove(&a.id).unwrap_or_default();
+        a.custom = values.remove(&a.id).unwrap_or_default();
+    }
+    Ok(())
 }
 
 /// Nicht gelöschte Aktivität samt Verknüpfungen und eigenen Werten.
@@ -306,12 +313,7 @@ pub(crate) fn load_activity(conn: &Connection, id: Uuid) -> Result<Activity> {
         )
         .optional()?
         .ok_or(CoreError::NotFound)?;
-    a.links = activity_links(conn, Some(id))?
-        .remove(&id)
-        .unwrap_or_default();
-    a.custom = read_values(conn, CustomModel::Activity, Some(id))?
-        .remove(&id)
-        .unwrap_or_default();
+    attach(conn, std::slice::from_mut(&mut a))?;
     Ok(a)
 }
 
@@ -435,16 +437,46 @@ fn write_links(conn: &Connection, id: Uuid, links: &[ActivityLink]) -> Result<()
     Ok(())
 }
 
-fn in_bucket(a: &Activity, bucket: ActivityBucket, now: NaiveDateTime) -> bool {
+/// Fälligkeitszeitpunkt als SQL-Ausdruck `YYYY-MM-DD HH:MM:SS` (ohne Uhrzeit 09:00), damit
+/// er sich als Text mit [`sql_now`] vergleichen lässt.
+const DUE_AT: &str = "(due_date || ' ' || COALESCE(due_time, '09:00') || ':00')";
+
+/// Erinnerungszeitpunkt (Fälligkeit minus Vorlauf) als SQL-Ausdruck wie [`DUE_AT`].
+const REMIND_AT: &str = "datetime(due_date || ' ' || COALESCE(due_time, '09:00'), \
+     '-' || remind_offset_minutes || ' minutes')";
+
+/// Offen und nicht gelöscht (Bedingung des Index `activities_open`).
+const OPEN: &str = "deleted_at IS NULL AND done_at IS NULL";
+
+/// Noch ausstehende Erinnerung (Bedingung des Index `activities_remind`).
+const PENDING_REMINDER: &str = "deleted_at IS NULL AND done_at IS NULL \
+     AND remind_offset_minutes IS NOT NULL AND reminded_at IS NULL";
+
+/// Zeitpunkt als Text, sekundengenau mit Nachkommastellen (`2026-12-18 10:00:00.5`), damit der
+/// Textvergleich dem Vergleich der Zeitpunkte entspricht.
+fn sql_now(t: NaiveDateTime) -> String {
+    t.format("%Y-%m-%d %H:%M:%S%.f").to_string()
+}
+
+/// SQL-Bedingung und Argumente eines Zeitfilters.
+fn bucket_sql(bucket: ActivityBucket, now: NaiveDateTime) -> (String, Vec<String>) {
     let today = now.date();
     match bucket {
-        ActivityBucket::Overdue => a.is_overdue(now),
-        ActivityBucket::Today => !a.is_done() && a.due_date == today,
-        ActivityBucket::Week => {
-            !a.is_done() && a.due_date >= today && a.due_date <= today + Duration::days(6)
-        }
-        ActivityBucket::Planned => !a.is_done(),
-        ActivityBucket::Done => a.is_done(),
+        // `due_date <= heute` folgt aus der Bedingung und erlaubt die Suche im Index.
+        ActivityBucket::Overdue => (
+            format!("{OPEN} AND due_date <= ? AND {DUE_AT} < ?"),
+            vec![today.to_string(), sql_now(now)],
+        ),
+        ActivityBucket::Today => (format!("{OPEN} AND due_date = ?"), vec![today.to_string()]),
+        ActivityBucket::Week => (
+            format!("{OPEN} AND due_date BETWEEN ? AND ?"),
+            vec![today.to_string(), (today + Duration::days(6)).to_string()],
+        ),
+        ActivityBucket::Planned => (OPEN.into(), Vec::new()),
+        ActivityBucket::Done => (
+            "deleted_at IS NULL AND done_at IS NOT NULL".into(),
+            Vec::new(),
+        ),
     }
 }
 
@@ -462,10 +494,16 @@ fn sort(list: &mut [Activity]) {
     });
 }
 
-/// Nicht gelöschte Aktivitäten nach Typ, Verknüpfung und Freitext (ohne Zeitfilter, unsortiert).
-fn query(conn: &Connection, filter: &ActivityFilter) -> Result<Vec<Activity>> {
+/// Nicht gelöschte Aktivitäten nach Zeitfilter, Typ, Verknüpfung und Freitext (unsortiert);
+/// gefiltert wird in SQL, Verknüpfungen und Werte werden nur für die Treffer geladen.
+fn query(conn: &Connection, filter: &ActivityFilter, now: NaiveDateTime) -> Result<Vec<Activity>> {
     let mut sql = format!("SELECT {COLUMNS} FROM activities a WHERE deleted_at IS NULL");
     let mut args: Vec<String> = Vec::new();
+    if let Some(b) = filter.bucket {
+        let (cond, a) = bucket_sql(b, now);
+        sql.push_str(&format!(" AND {cond}"));
+        args.extend(a);
+    }
     if !filter.type_ids.is_empty() {
         sql.push_str(&format!(
             " AND type_id IN ({})",
@@ -508,12 +546,7 @@ fn query(conn: &Connection, filter: &ActivityFilter) -> Result<Vec<Activity>> {
     let mut list: Vec<Activity> = stmt
         .query_map(params_from_iter(args), from_row)?
         .collect::<rusqlite::Result<_>>()?;
-    let mut links = activity_links(conn, None)?;
-    let mut values = read_values(conn, CustomModel::Activity, None)?;
-    for a in &mut list {
-        a.links = links.remove(&a.id).unwrap_or_default();
-        a.custom = values.remove(&a.id).unwrap_or_default();
-    }
+    attach(conn, &mut list)?;
     Ok(list)
 }
 
@@ -522,10 +555,7 @@ impl ActivityService<'_> {
     /// Erledigt-Zeitpunkt (ohne Zeitfilter erst die offenen).
     pub fn list(&self, filter: ActivityFilter, now: NaiveDateTime) -> Result<Vec<Activity>> {
         let conn = self.core.conn();
-        let mut list = query(&conn, &filter)?;
-        if let Some(b) = filter.bucket {
-            list.retain(|a| in_bucket(a, b, now));
-        }
+        let mut list = query(&conn, &filter, now)?;
         sort(&mut list);
         Ok(list)
     }
@@ -678,32 +708,46 @@ impl ActivityService<'_> {
     /// Überfällige und heute fällige offene Aktivitäten.
     pub fn counts(&self, now: NaiveDateTime) -> Result<ActivityCounts> {
         let conn = self.core.conn();
-        let open: Vec<Activity> = query(&conn, &ActivityFilter::default())?
-            .into_iter()
-            .filter(|a| !a.is_done())
-            .collect();
-        let count = |b| open.iter().filter(|a| in_bucket(a, b, now)).count() as u32;
+        let count = |b| -> Result<u32> {
+            let (cond, args) = bucket_sql(b, now);
+            let sql = format!("SELECT COUNT(*) FROM activities WHERE {cond}");
+            Ok(conn.query_row(&sql, params_from_iter(args), |r| r.get(0))?)
+        };
         Ok(ActivityCounts {
-            overdue: count(ActivityBucket::Overdue),
-            today: count(ActivityBucket::Today),
+            overdue: count(ActivityBucket::Overdue)?,
+            today: count(ActivityBucket::Today)?,
         })
     }
 
-    /// Offene Aktivitäten, deren Erinnerungszeitpunkt (Fälligkeit minus Vorlauf) erreicht ist
-    /// und an die noch nicht erinnert wurde; nach Fälligkeit sortiert.
-    pub fn due_reminders(&self, now: NaiveDateTime) -> Result<Vec<Activity>> {
+    /// Offene Aktivitäten, deren Erinnerungszeitpunkt (Fälligkeit minus Vorlauf) in den
+    /// letzten 24 Stunden erreicht wurde und an die noch nicht erinnert wurde; nach Fälligkeit
+    /// sortiert. Ältere ausstehende Erinnerungen (z. B. nach Tagen mit geschlossener App)
+    /// werden in derselben Runde still als erinnert vermerkt und nur gezählt.
+    pub fn due_reminders(&self, now: NaiveDateTime) -> Result<DueReminders> {
         let conn = self.core.conn();
-        let mut list: Vec<Activity> = query(&conn, &ActivityFilter::default())?
-            .into_iter()
-            .filter(|a| {
-                !a.is_done()
-                    && a.reminded_at.is_none()
-                    && a.remind_offset_minutes
-                        .is_some_and(|m| a.due_at() - Duration::minutes(i64::from(m)) <= now)
-            })
-            .collect();
+        let stale_before = sql_now(now - Duration::hours(STALE_REMINDER_HOURS));
+        let tx = conn.unchecked_transaction()?;
+        let skipped = tx.execute(
+            &format!(
+                "UPDATE activities SET reminded_at = ?1
+                 WHERE {PENDING_REMINDER} AND {REMIND_AT} < ?2"
+            ),
+            params![ts(crate::model::now()), stale_before],
+        )?;
+        let mut list: Vec<Activity> = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT {COLUMNS} FROM activities WHERE {PENDING_REMINDER} AND {REMIND_AT} <= ?1"
+            ))?;
+            stmt.query_map([sql_now(now)], from_row)?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        attach(&tx, &mut list)?;
+        tx.commit()?;
         sort(&mut list);
-        Ok(list)
+        Ok(DueReminders {
+            reminders: list,
+            skipped_stale: skipped as u32,
+        })
     }
 
     /// Vermerkt, dass an die Aktivität erinnert wurde.

@@ -32,8 +32,13 @@ CREATE TABLE activities (
   updated_at            TEXT NOT NULL,
   deleted_at            TEXT
 );
-CREATE INDEX activities_due ON activities(due_date, due_time);
-CREATE INDEX activities_done ON activities(done_at);
+-- Offene (Zähler, Eimer, Fokus) und noch ausstehende Erinnerungen (minütliche Runde).
+CREATE INDEX activities_open ON activities(due_date, due_time)
+  WHERE deleted_at IS NULL AND done_at IS NULL;
+CREATE INDEX activities_remind ON activities(due_date)
+  WHERE deleted_at IS NULL AND done_at IS NULL AND remind_offset_minutes IS NOT NULL
+    AND reminded_at IS NULL;
+CREATE INDEX activities_done ON activities(done_at) WHERE done_at IS NOT NULL;
 CREATE INDEX activities_type ON activities(type_id);
 
 -- `entity_id` zeigt je nach `entity` auf `customers` oder `projects` (ohne Fremdschlüssel).

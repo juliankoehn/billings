@@ -33,7 +33,7 @@ Das CRM soll nach vorn zeigen: Was steht an, was ist überfällig, was wurde mit
 
 ## Datenmodell (Migration 014)
 
-- `activity_types(id, name, icon, color, position, archived_at, system_key)` – Vorgaben mit `system_key`: `call` Anruf (phone), `meeting` Termin (calendar), `task` Aufgabe (check-square), `email` E-Mail (mail), `deadline` Frist (flag), `note` Notiz (sticky-note). `note` ist archiviert, wenn keine Notizen existierten; sonst aktiv und vom Nutzer archivierbar. Archivierte Typen sind nicht neu wählbar, bestehende Aktivitäten behalten ihn.
+- `activity_types(id, name, icon, color, position, archived_at, system_key)` – Vorgaben mit `system_key`: `call` Anruf (phone), `meeting` Termin (calendar), `task` Aufgabe (check-square), `email` E-Mail (mail), `deadline` Frist (flag), `note` Notiz (sticky-note). `note` ist archiviert, wenn keine (nicht gelöschten) Notizen existierten; sonst aktiv und vom Nutzer archivierbar. Archivierte Typen sind nicht neu wählbar, bestehende Aktivitäten behalten ihn.
 - `activities(id, type_id, subject, description, due_date TEXT (YYYY-MM-DD), due_time TEXT NULL (HH:MM), duration_minutes INTEGER NULL, done_at TEXT NULL, remind_offset_minutes INTEGER NULL, reminded_at TEXT NULL, created_at, updated_at, deleted_at)`.
   - `remind_offset_minutes`: NULL = keine Erinnerung; 0 = zur Fälligkeit; sonst Minuten vorher. Ohne Uhrzeit gilt 09:00 lokale Zeit als Fälligkeitszeitpunkt.
   - Fälligkeit Pflicht; leerer Betreff → Typname.
@@ -43,7 +43,7 @@ Das CRM soll nach vorn zeigen: Was steht an, was ist überfällig, was wurde mit
 
 ## Core
 
-- `ActivityService`: `list(filter)`, `get`, `create`, `update`, `set_done(id, done)`, `reschedule(id, due_date, due_time)`, `delete` (weich), `counts(now) -> { overdue, today }`, `due_reminders(now)`, `mark_reminded(id)`.
+- `ActivityService`: `list(filter)`, `get`, `create`, `update`, `set_done(id, done)`, `reschedule(id, due_date, due_time)`, `delete` (weich), `counts(now) -> { overdue, today }`, `due_reminders(now) -> { reminders, skipped_stale }` (nur Erinnerungszeitpunkte der letzten 24 h; ältere werden in derselben Runde still als erinnert vermerkt und gezählt), `mark_reminded(id)`. Zeitfilter, Typ und Verknüpfung filtert SQL; Verknüpfungen und eigene Werte werden nur für die Treffer geladen.
   - Filter: `bucket` (`overdue` = offen und Fälligkeitszeitpunkt < jetzt; `today`; `week` = heute bis +6 Tage, offen; `planned` = alle offenen; `done`), `type_ids`, `entity` (Firma inkl. ihrer Kontakte, Kontakt, Projekt), `query`. Sortierung: offene aufsteigend nach Fälligkeit, erledigte absteigend nach `done_at`.
   - Änderung von Fälligkeit oder Offset setzt `reminded_at` zurück.
   - „Jetzt“ wird übergeben (testbar).
@@ -56,7 +56,7 @@ Das CRM soll nach vorn zeigen: Was steht an, was ist überfällig, was wurde mit
 ## Desktop (Tauri)
 
 - Befehle für alles oben. `tauri-plugin-notification`, Recht nur `notification:default`.
-- Erinnerungen: UI fragt jede Minute `activities_due_reminders`, zeigt je Aktivität eine Benachrichtigung („Anruf: Rückruf Müller – 14:00“), ruft `mark_reminded`.
+- Erinnerungen: UI fragt jede Minute `activities_due_reminders`, zeigt je Aktivität eine Benachrichtigung („Anruf: Rückruf Müller – 14:00“), ruft `mark_reminded` – auch wenn die Anzeige scheitert; bei `skipped_stale > 0` eine Sammelmeldung „N verpasste Erinnerungen“.
 
 ## UI
 

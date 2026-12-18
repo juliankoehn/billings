@@ -636,7 +636,7 @@ fn reminders_are_due_once_and_reset_when_due_or_offset_change() {
         .unwrap();
     create(&t, "ohne Erinnerung", d(2026, 12, 1), None);
 
-    let due = |now| subjects(acts.due_reminders(now).unwrap());
+    let due = |now| subjects(acts.due_reminders(now).unwrap().reminders);
     assert!(due(at(2026, 12, 18, 8, 59)).is_empty());
     assert_eq!(due(at(2026, 12, 18, 9, 0)), ["Frist"]);
     assert_eq!(due(at(2026, 12, 18, 13, 45)), ["Frist", "Rückruf"]);
@@ -682,6 +682,115 @@ fn reminders_are_due_once_and_reset_when_due_or_offset_change() {
     acts.set_done(b.id, true).unwrap();
     acts.set_done(a.id, true).unwrap();
     assert!(due(at(2026, 12, 30, 0, 0)).is_empty());
+}
+
+#[test]
+fn stale_reminders_are_marked_silently_and_counted() {
+    let t = core();
+    let acts = t.core.activities();
+    let mk = |subject: &str, due: NaiveDate, time: &str, offset: u32| {
+        acts.create(ActivityInput {
+            remind_offset_minutes: Some(offset),
+            ..input(&t, subject, due, Some(time))
+        })
+        .unwrap()
+    };
+    // Jetzt: 18.12.2026, 10:00. Erinnerungen älter als 24 h sind veraltet.
+    let now = at(2026, 12, 18, 10, 0);
+    let old = mk("vor Tagen", d(2026, 12, 15), "10:00", 0);
+    let edge_stale = mk("knapp zu alt", d(2026, 12, 17), "09:59", 0);
+    mk("genau 24 h", d(2026, 12, 17), "10:00", 0);
+    mk("gestern", d(2026, 12, 17), "10:30", 0);
+    // Fällig morgen, Erinnerung einen Tag vorher: genau jetzt fällig bzw. noch nicht.
+    mk("morgen", d(2026, 12, 19), "10:00", 24 * 60);
+    mk("zukünftig", d(2026, 12, 19), "10:01", 24 * 60);
+    // Fällig erst morgen, aber die Erinnerung (3 Tage vorher) ist veraltet.
+    mk("lange Vorlaufzeit", d(2026, 12, 19), "10:00", 3 * 24 * 60);
+
+    let r = acts.due_reminders(now).unwrap();
+    assert_eq!(subjects(r.reminders), ["genau 24 h", "gestern", "morgen"]);
+    assert_eq!(r.skipped_stale, 3);
+    assert!(acts.get(old.id).unwrap().reminded_at.is_some());
+    assert!(acts.get(edge_stale.id).unwrap().reminded_at.is_some());
+
+    // Die angezeigten bleiben fällig, bis sie markiert werden; veraltete kommen nicht wieder.
+    let again = acts.due_reminders(now).unwrap();
+    assert_eq!(again.reminders.len(), 3);
+    assert_eq!(again.skipped_stale, 0);
+}
+
+#[test]
+fn buckets_and_counts_compare_down_to_the_second() {
+    let t = core();
+    create(&t, "zehn Uhr", d(2026, 12, 18), Some("10:00"));
+    let exactly = at(2026, 12, 18, 10, 0);
+    let later = exactly + chrono::Duration::milliseconds(1);
+    assert!(bucket(&t, ActivityBucket::Overdue, exactly).is_empty());
+    assert_eq!(bucket(&t, ActivityBucket::Overdue, later), ["zehn Uhr"]);
+    assert_eq!(t.core.activities().counts(exactly).unwrap().overdue, 0);
+    assert_eq!(t.core.activities().counts(later).unwrap().overdue, 1);
+    // Erinnerung zur Fälligkeit: genau dann fällig.
+    let a = create(&t, "mit Erinnerung", d(2026, 12, 18), Some("11:00"));
+    t.core
+        .activities()
+        .update(
+            a.id,
+            ActivityInput {
+                remind_offset_minutes: Some(0),
+                ..ActivityInput::from(&a)
+            },
+        )
+        .unwrap();
+    let before = at(2026, 12, 18, 11, 0) - chrono::Duration::milliseconds(1);
+    assert!(
+        t.core
+            .activities()
+            .due_reminders(before)
+            .unwrap()
+            .reminders
+            .is_empty()
+    );
+    assert_eq!(
+        t.core
+            .activities()
+            .due_reminders(at(2026, 12, 18, 11, 0))
+            .unwrap()
+            .reminders
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn filtered_list_keeps_links_and_custom_values_of_hits() {
+    let t = core();
+    let acme = company(&t, "ACME GmbH");
+    let other = company(&t, "Andere AG");
+    let acts = t.core.activities();
+    let hit = acts
+        .create(ActivityInput {
+            links: vec![customer_link(acme)],
+            ..input(&t, "Treffer", d(2026, 12, 18), Some("08:00"))
+        })
+        .unwrap();
+    acts.create(ActivityInput {
+        links: vec![customer_link(other)],
+        ..input(&t, "anderer", d(2026, 12, 18), Some("08:00"))
+    })
+    .unwrap();
+    let list = acts
+        .list(
+            ActivityFilter {
+                bucket: Some(ActivityBucket::Overdue),
+                entity: Some(customer_link(acme)),
+                ..Default::default()
+            },
+            at(2026, 12, 18, 10, 0),
+        )
+        .unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].id, hit.id);
+    assert_eq!(list[0].links, vec![customer_link(acme)]);
 }
 
 // --- Eigene Felder und Projekte ---------------------------------------------------------------

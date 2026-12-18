@@ -17,9 +17,11 @@
   import { onMount } from "svelte"
   import DesignPanel from "../components/design/DesignPanel.svelte"
   import ContactsIntegration from "../components/ContactsIntegration.svelte"
+  import DataModelSettings from "../components/custom/DataModelSettings.svelte"
   import PaymentMethods from "../components/PaymentMethods.svelte"
   import TaxRates from "../components/TaxRates.svelte"
   import TextField from "../components/TextField.svelte"
+  import PlaceholderMenu from "../components/custom/PlaceholderMenu.svelte"
   import { useApi } from "../lib/api/client"
   import type { Settings } from "../lib/api/generated/Settings"
   import { createErrors } from "../lib/errors.svelte"
@@ -40,11 +42,30 @@
     const r = router.route
     if (r.name === "settings" && r.tab) tab = r.tab
   })
+  // Vorgabetexte, die der Core bei einer Schlüsseländerung eines eigenen Felds umschreibt.
+  const TEMPLATE_TEXTS = ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const
+  type TemplateText = (typeof TEMPLATE_TEXTS)[number]
+  // Server-Stand der Vorgabetexte beim letzten Laden/Speichern; Abweichung = lokal bearbeitet.
+  let loadedTexts: Record<TemplateText, string> | null = null
+  const remember = (s: Settings) => (loadedTexts = Object.fromEntries(TEMPLATE_TEXTS.map((k) => [k, s[k]])) as Record<TemplateText, string>)
+
+  /** Übernimmt vom Server geänderte Vorgabetexte, sofern sie hier nicht bearbeitet wurden. */
+  function takeServerTexts(current: Settings) {
+    if (!settings || !loadedTexts) return
+    for (const k of TEMPLATE_TEXTS) if (settings[k] === loadedTexts[k]) settings[k] = current[k]
+    remember(current)
+  }
+
+  async function modelChanged() {
+    takeServerTexts(await api.settingsGet())
+  }
+
   let version = $state<string | null>(null)
   let autoUpdate = $state(false)
 
   onMount(async () => {
     settings = await api.settingsGet()
+    remember(settings)
     nextNumber = savedNext = (await api.sequenceGet()).nextNumber
     version = await api.appVersion().catch(() => null)
     autoUpdate = await api.appUpdateAllowed().catch(() => false)
@@ -54,7 +75,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault()
-    if (!settings || tab === "integrations") return
+    if (!settings || tab === "integrations" || tab === "datamodel") return
     saving = true
     errors.clear()
     try {
@@ -63,7 +84,9 @@
       settings.paymentMethods = current.paymentMethods
       settings.design = current.design
       settings.logoFile = current.logoFile
+      takeServerTexts(current)
       settings = await api.settingsSave($state.snapshot(settings))
+      remember(settings)
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
       toast("Einstellungen gespeichert")
     } catch (e) {
@@ -91,6 +114,7 @@
         <TabsTab value="numbers">Nummernkreise</TabsTab>
         <TabsTab value="design">Design</TabsTab>
         <TabsTab value="data">Daten</TabsTab>
+        <TabsTab value="datamodel">Datenmodell</TabsTab>
         <TabsTab value="integrations">Integrationen</TabsTab>
         <TabsTab value="info">Info</TabsTab>
       </TabsList>
@@ -161,8 +185,12 @@
               </NumberInputGroup>
             </NumberInput>
           </Field>
-          <TextField label="Einleitungstext" bind:value={settings.introText} multiline class="wide" />
-          <TextField label="Schlusstext" bind:value={settings.closingText} multiline class="wide" />
+          <PlaceholderMenu scope="invoice" bind:value={settings.introText} label="Einleitungstext" class="wide">
+            <TextField label="Einleitungstext" bind:value={settings.introText} multiline />
+          </PlaceholderMenu>
+          <PlaceholderMenu scope="invoice" bind:value={settings.closingText} label="Schlusstext" class="wide">
+            <TextField label="Schlusstext" bind:value={settings.closingText} multiline />
+          </PlaceholderMenu>
         </div>
       </TabsPanel>
 
@@ -195,13 +223,13 @@
             </label>
           </Field>
         </div>
-        <h2 class="group">Kunden</h2>
+        <h2 class="group">Firmen und Kontakte</h2>
         <div class="grid">
           <TextField
             label="Format Kundennummer"
             bind:value={settings.customerNumberFormat}
             error={errors.for("customerNumberFormat")}
-            description={"Neue Kunden bekommen automatisch eine Nummer, z. B. K-{NNNN}"}
+            description={"Neue Firmen und Kontakte ohne Firma bekommen automatisch eine Nummer, z. B. K-{NNNN}"}
           />
           <Field invalid={errors.for("nextCustomerNumber") ? true : undefined}>
             <FieldLabel>Nächste Kundennummer</FieldLabel>
@@ -285,15 +313,20 @@
             <FieldDescription>Neue Angebote sind so lange gültig; im Angebot änderbar.</FieldDescription>
             {#if errors.for("offerValidDays")}<FieldError match>{errors.for("offerValidDays")}</FieldError>{/if}
           </Field>
-          <TextField label="Einleitungstext Angebot" bind:value={settings.offerIntroText} multiline class="wide" />
-          <TextField label="Schlusstext Angebot" bind:value={settings.offerClosingText} multiline class="wide" />
-          <TextField
-            label="Einleitungstext Auftragsbestätigung"
-            bind:value={settings.confirmationIntroText}
-            multiline
-            class="wide"
-            description={"{Nummer} und {Datum} werden durch Nummer und Datum des Angebots ersetzt."}
-          />
+          <PlaceholderMenu scope="offer" bind:value={settings.offerIntroText} label="Einleitungstext Angebot" class="wide">
+            <TextField label="Einleitungstext Angebot" bind:value={settings.offerIntroText} multiline />
+          </PlaceholderMenu>
+          <PlaceholderMenu scope="offer" bind:value={settings.offerClosingText} label="Schlusstext Angebot" class="wide">
+            <TextField label="Schlusstext Angebot" bind:value={settings.offerClosingText} multiline />
+          </PlaceholderMenu>
+          <PlaceholderMenu scope="offer" bind:value={settings.confirmationIntroText} label="Einleitungstext Auftragsbestätigung" class="wide">
+            <TextField
+              label="Einleitungstext Auftragsbestätigung"
+              bind:value={settings.confirmationIntroText}
+              multiline
+              description={"{Nummer} und {Datum} werden durch Nummer und Datum des Angebots ersetzt."}
+            />
+          </PlaceholderMenu>
         </div>
       </TabsPanel>
 
@@ -304,6 +337,10 @@
       <TabsPanel value="data">
         <p>Alle Daten liegen lokal auf diesem Rechner. Täglich wird automatisch eine Sicherung angelegt.</p>
         <Button type="button" onclick={() => api.appOpenDataDir()}>Datenordner öffnen</Button>
+      </TabsPanel>
+
+      <TabsPanel value="datamodel">
+        <DataModelSettings onchange={() => void modelChanged().catch(() => {})} />
       </TabsPanel>
 
       <TabsPanel value="integrations">
@@ -323,7 +360,7 @@
       </TabsPanel>
     </Tabs>
 
-    {#if tab !== "payment" && tab !== "data" && tab !== "integrations" && tab !== "design" && tab !== "info"}
+    {#if tab !== "payment" && tab !== "data" && tab !== "datamodel" && tab !== "integrations" && tab !== "design" && tab !== "info"}
       <div class="actions">
         <Button type="submit" data-variant="solid" disabled={saving}>Speichern</Button>
       </div>

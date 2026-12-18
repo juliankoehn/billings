@@ -69,7 +69,7 @@
 </script>
 
 <div class="head">
-  <p class="muted">Änderungen hier gelten sofort. Welche Wege auf einer Rechnung stehen, kannst du pro Kunde und pro Rechnung übersteuern.</p>
+  <p class="muted">Änderungen hier gelten sofort. Welche Wege auf einer Rechnung stehen, kannst du pro Firma, pro Kontakt und pro Rechnung übersteuern.</p>
   <div class="actions">
     <Button type="button" onclick={() => open("bank", null)}>Bankkonto hinzufügen</Button>
     <Button type="button" onclick={() => open("paypal", null)}>PayPal hinzufügen</Button>
@@ -98,7 +98,7 @@
         <AlertDialogBackdrop />
         <AlertDialogContent>
           <AlertDialogTitle>„{m.label}“ entfernen?</AlertDialogTitle>
-          <AlertDialogDescription>Gestellte Rechnungen behalten ihre Angaben. Bei Entwürfen und Kunden fällt dieser Weg weg.</AlertDialogDescription>
+          <AlertDialogDescription>Gestellte Rechnungen behalten ihre Angaben. Bei Entwürfen, Firmen und Kontakten fällt dieser Weg weg.</AlertDialogDescription>
           <div class="dialog-actions">
             <AlertDialogClose>Abbrechen</AlertDialogClose>
             <AlertDialogClose value="confirm" data-variant="solid" data-agent-confirm="Entfernt den Zahlungsweg">Entfernen</AlertDialogClose>

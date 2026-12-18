@@ -41,7 +41,7 @@
       {/each}
     </ul>
   {:else}
-    <p class="empty">Noch keine laufenden Projekte für diesen Kunden.</p>
+    <p class="empty">Noch keine laufenden Projekte.</p>
   {/if}
 </section>
 

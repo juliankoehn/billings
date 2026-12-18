@@ -35,6 +35,8 @@ fn input_of(o: &Offer, lines: Vec<OfferLineInput>) -> OfferInput {
         lines,
         payment_plan: Vec::new(),
         expected_updated_at: None,
+        attention_id: None,
+        custom: None,
     }
 }
 

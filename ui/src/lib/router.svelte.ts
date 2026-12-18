@@ -3,9 +3,17 @@ import { flushSync, getContext, setContext } from "svelte"
 export type Route =
   | { name: "invoices" }
   | { name: "invoice"; id: string }
-  | { name: "customers" }
+  | { name: "companies" }
+  | { name: "company"; id: string }
+  | { name: "companyNew" }
+  | { name: "contacts" }
+  | { name: "contact"; id: string }
+  | { name: "contactNew" }
+  /** Alte Route `#/customers/<id>`: leitet je nach Art weiter. */
   | { name: "customer"; id: string }
-  | { name: "customerNew" }
+  | { name: "notes" }
+  | { name: "note"; id: string }
+  | { name: "noteNew" }
   | { name: "products" }
   | { name: "offers" }
   | { name: "offer"; id: string }
@@ -18,9 +26,18 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case "invoices":
       return parts[1] ? { name: "invoice", id: parts[1] } : { name: "invoices" }
+    case "companies":
+      if (parts[1] === "new") return { name: "companyNew" }
+      return parts[1] ? { name: "company", id: parts[1] } : { name: "companies" }
+    case "contacts":
+      if (parts[1] === "new") return { name: "contactNew" }
+      return parts[1] ? { name: "contact", id: parts[1] } : { name: "contacts" }
     case "customers":
-      if (parts[1] === "new") return { name: "customerNew" }
-      return parts[1] ? { name: "customer", id: parts[1] } : { name: "customers" }
+      if (parts[1] === "new") return { name: "companyNew" }
+      return parts[1] ? { name: "customer", id: parts[1] } : { name: "companies" }
+    case "notes":
+      if (parts[1] === "new") return { name: "noteNew" }
+      return parts[1] ? { name: "note", id: parts[1] } : { name: "notes" }
     case "products":
       return { name: "products" }
     case "offers":
@@ -44,13 +61,28 @@ function withTransition(update: () => void) {
   doc.startViewTransition(() => flushSync(update))
 }
 
+/** Kanonischer Pfad alter Routen, die ohne Nachladen umgeschrieben werden können. */
+function canonical(hash: string): string | null {
+  const r = parseHash(hash)
+  if (!/^#\/?customers(\/|$)/.test(hash) || r.name === "customer") return null
+  return r.name === "companyNew" ? "#/companies/new" : "#/companies"
+}
+
 export function createRouter() {
+  const fix = () => {
+    const to = canonical(window.location.hash)
+    if (to) history.replaceState(history.state, "", to)
+  }
+  fix()
   let route = $state<Route>(parseHash(window.location.hash))
   const set = (next: Route) => {
     if (JSON.stringify(next) === JSON.stringify(route)) return
     withTransition(() => (route = next))
   }
-  const onHash = () => set(parseHash(window.location.hash))
+  const onHash = () => {
+    fix()
+    set(parseHash(window.location.hash))
+  }
   window.addEventListener("hashchange", onHash)
   return {
     get route() {
@@ -58,6 +90,11 @@ export function createRouter() {
     },
     navigate(path: string) {
       window.location.hash = path
+      set(parseHash(path))
+    },
+    /** Wie `navigate`, ersetzt aber den Verlaufseintrag (Weiterleitungen). */
+    redirect(path: string) {
+      history.replaceState(history.state, "", path)
       set(parseHash(path))
     },
     destroy() {

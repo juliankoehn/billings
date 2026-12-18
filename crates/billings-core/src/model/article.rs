@@ -1,4 +1,5 @@
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomValues;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,10 @@ pub struct ArticleInput {
     pub unit_price: Decimal,
     #[ts(type = "string")]
     pub tax_rate: Decimal,
+    /// `None`: eigene Werte unverändert lassen; `Some`: vollständiger Ersatz.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub custom: Option<CustomValues>,
 }
 
 impl ArticleInput {

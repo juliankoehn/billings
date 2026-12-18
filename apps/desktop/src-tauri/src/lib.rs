@@ -3,6 +3,8 @@ mod commands;
 mod contacts;
 #[cfg(target_os = "macos")]
 mod contacts_mac;
+mod crm;
+mod custom_fields;
 mod environment;
 mod integrations;
 mod secrets;
@@ -43,6 +45,51 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            custom_fields::custom_fields_list,
+            custom_fields::custom_field_create,
+            custom_fields::custom_field_update,
+            custom_fields::custom_fields_reorder,
+            custom_fields::custom_field_archive,
+            custom_fields::custom_field_restore,
+            custom_fields::custom_field_usage,
+            custom_fields::custom_field_delete,
+            custom_fields::custom_field_type_preview,
+            custom_fields::custom_field_change_type,
+            custom_fields::custom_revisions,
+            custom_fields::custom_revision_undo,
+            custom_fields::custom_values,
+            custom_fields::custom_values_all,
+            custom_fields::custom_filter,
+            custom_fields::list_view_get,
+            custom_fields::list_view_save,
+            crm::crm_statuses_list,
+            crm::crm_status_create,
+            crm::crm_status_update,
+            crm::crm_statuses_reorder,
+            crm::crm_status_archive,
+            crm::crm_status_unarchive,
+            crm::crm_status_delete,
+            crm::crm_status_after_first_invoice,
+            crm::crm_status_set_after_first_invoice,
+            crm::tags_list,
+            crm::tag_create,
+            crm::tag_update,
+            crm::tag_archive,
+            crm::tag_unarchive,
+            crm::customers_set_tags,
+            crm::customers_set_status,
+            crm::customers_changes,
+            crm::notes_list,
+            crm::notes_get,
+            crm::notes_create,
+            crm::notes_update,
+            crm::notes_delete,
+            crm::timeline_for_customer,
+            crm::saved_views_list,
+            crm::saved_view_save,
+            crm::saved_view_rename,
+            crm::saved_view_delete,
+            crm::custom_list_filter,
             commands::app_version,
             commands::app_update_allowed,
             commands::app_open_data_dir,
@@ -57,6 +104,8 @@ pub fn run() {
             commands::sequence_get,
             commands::sequence_set_next,
             commands::customers_list,
+            commands::customers_list_filtered,
+            commands::customers_contacts_of,
             commands::customers_get,
             commands::customers_create,
             commands::customers_update,
@@ -74,6 +123,7 @@ pub fn run() {
             contacts::contacts_resolve,
             contacts::contacts_open,
             contacts::contacts_matches,
+            contacts::contacts_suggest_company,
             contacts::contacts_link_keeping,
             contacts::contacts_switch_source,
             integrations::integrations_contacts_get,

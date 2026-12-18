@@ -1,3 +1,4 @@
+use crate::model::custom::CustomValues;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -63,6 +64,27 @@ pub struct ProjectRate {
     pub tax_rate: Decimal,
 }
 
+/// Ansprechperson eines Projekts: Kontakt der Empfänger-Firma mit Rolle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectContact {
+    pub person_id: Uuid,
+    /// Frei, z. B. „Technik“ oder „Einkauf“; leer erlaubt.
+    pub role: String,
+    /// Reihenfolge ab 0; die erste Person wird Ansprechpartner von Rechnungen aus dem Projekt.
+    pub position: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProjectContactInput {
+    pub person_id: Uuid,
+    #[serde(default)]
+    pub role: String,
+}
+
 fn default_increment() -> u32 {
     1
 }
@@ -104,6 +126,15 @@ pub struct ProjectInput {
     pub include_time_report: bool,
     #[serde(default)]
     pub rates: Vec<ProjectRateInput>,
+    /// `None`: eigene Werte unverändert lassen; `Some`: vollständiger Ersatz.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub custom: Option<CustomValues>,
+    /// Ansprechpersonen in Reihenfolge. `None`: unverändert (beim Anlegen keine);
+    /// `Some`: vollständiger Ersatz.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub contacts: Option<Vec<ProjectContactInput>>,
 }
 
 impl Default for ProjectInput {
@@ -123,6 +154,8 @@ impl Default for ProjectInput {
             color: String::new(),
             include_time_report: true,
             rates: Vec::new(),
+            custom: None,
+            contacts: None,
         }
     }
 }
@@ -191,6 +224,8 @@ pub struct Project {
     pub color: String,
     pub include_time_report: bool,
     pub rates: Vec<ProjectRate>,
+    /// Ansprechpersonen nach `position`.
+    pub contacts: Vec<ProjectContact>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }

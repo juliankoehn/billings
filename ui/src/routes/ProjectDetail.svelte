@@ -5,6 +5,7 @@
   import MoneyStrip from "../components/MoneyStrip.svelte"
   import AssignInvoicesDialog from "../components/project/AssignInvoicesDialog.svelte"
   import BudgetBar from "../components/project/BudgetBar.svelte"
+  import ProjectContacts from "../components/project/ProjectContacts.svelte"
   import ProjectDialog from "../components/project/ProjectDialog.svelte"
   import TimeEntries from "../components/project/TimeEntries.svelte"
   import OfferList from "../components/offer/OfferList.svelte"
@@ -16,6 +17,7 @@
   import type { ProjectStats } from "../lib/api/generated/ProjectStats"
   import { formatDate, formatMoney } from "../lib/format"
   import { effortHours, formatHours, toInput } from "../lib/projects"
+  import { hrefFor, recordHref } from "../lib/people"
   import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
 
@@ -32,10 +34,13 @@
   let loaded = $state(false)
   let editOpen = $state(false)
   let assignOpen = $state(false)
+  let recipientHref = $state("")
 
   async function reload() {
     const [p, s, all] = await Promise.all([api.projectsGet(id), api.projectsStats(id), api.invoicesList()])
     project = p
+    recipientHref = hrefFor(p.customerId, new Map())
+    void api.customersGet(p.customerId).then((c) => (recipientHref = recordHref(c)), () => {})
     stats = s
     invoices = all.filter((i) => i.projectId === id)
     loaded = true
@@ -84,7 +89,7 @@
     <div>
       <h1><span class="dot" style:background={project.color} aria-hidden="true"></span>{project.name}</h1>
       <p class="sub">
-        <a href={`#/customers/${project.customerId}`}>{project.customerName}</a>
+        <a href={recipientHref}>{project.customerName}</a>
         {#if project.number} · {project.number}{/if}
         {#if project.startDate || project.endDate}
           · {project.startDate ? formatDate(project.startDate) : "…"} – {project.endDate ? formatDate(project.endDate) : "offen"}
@@ -134,6 +139,8 @@
   />
 
   {#if project.notes}<p class="note"><span class="label-caps">Notiz</span> {project.notes}</p>{/if}
+
+  <ProjectContacts {project} onchanged={(p) => (project = p)} />
 
   <h2 class="section">Rechnungen</h2>
   <InvoiceTable {invoices} {loaded} hideCustomer unassignable label={`Rechnungen von ${project.name}`} empty="Diesem Projekt ist noch keine Rechnung zugeordnet." onchanged={reload} />

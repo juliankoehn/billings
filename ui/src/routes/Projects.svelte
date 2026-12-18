@@ -5,9 +5,16 @@
   import MoneyStrip from "../components/MoneyStrip.svelte"
   import BudgetBar from "../components/project/BudgetBar.svelte"
   import ProjectDialog from "../components/project/ProjectDialog.svelte"
+  import ColumnPicker from "../components/custom/ColumnPicker.svelte"
+  import CustomCells from "../components/custom/CustomCells.svelte"
+  import CustomFilters from "../components/custom/CustomFilters.svelte"
+  import CustomHeads from "../components/custom/CustomHeads.svelte"
   import { useApi } from "../lib/api/client"
+  import type { Customer } from "../lib/api/generated/Customer"
   import type { ProjectOverview } from "../lib/api/generated/ProjectOverview"
+  import { CustomList } from "../lib/customList.svelte"
   import { formatDate, formatMoney } from "../lib/format"
+  import { hrefFor } from "../lib/people"
   import { effortHours, formatHours, usage } from "../lib/projects"
 
   const api = useApi()
@@ -16,13 +23,20 @@
   let loaded = $state(false)
   let showClosed = $state(false)
   let dialogOpen = $state(false)
+  let kinds = $state(new Map<string, Customer["kind"]>())
+  const custom = new CustomList(api, "projects")
+  const shown = $derived(custom.apply(rows, (r) => r.project.id))
 
   async function reload() {
     rows = await api.projectsOverview(undefined, showClosed)
     loaded = true
   }
 
-  onMount(reload)
+  onMount(() => {
+    void custom.load()
+    void reload()
+    void api.customersList().then((list) => (kinds = new Map(list.map((c) => [c.id, c.kind]))))
+  })
 
   const active = $derived(rows.filter((r) => r.project.status === "active"))
   const openMinutes = $derived(active.reduce((s, r) => s + r.stats.openMinutes, 0))
@@ -47,14 +61,15 @@
 <div class="filters">
   <Switch bind:checked={showClosed} onCheckedChange={() => void Promise.resolve().then(reload)} aria-labelledby={`${id}-closed`}><SwitchThumb /></Switch>
   <span id={`${id}-closed`}>Abgeschlossene zeigen</span>
+  {#if custom.active.length}<ColumnPicker {custom} /><CustomFilters {custom} />{/if}
 </div>
 
 <table class="data" aria-label="Projekte">
   <thead>
-    <tr><th>Projekt</th><th>Kunde</th><th>Ende</th><th>Budget</th><th>Stunden</th><th class="num">Offen</th></tr>
+    <tr><th>Projekt</th><th>Empfänger</th><th>Ende</th><th>Budget</th><th>Stunden</th><th class="num">Offen</th><CustomHeads {custom} /></tr>
   </thead>
   <tbody>
-    {#each rows as { project: p, stats: s } (p.id)}
+    {#each shown as { project: p, stats: s } (p.id)}
       {@const h = effortHours(s)}
       <tr data-closed={p.status === "closed" ? "" : undefined}>
         <td>
@@ -63,7 +78,7 @@
           {#if p.number}<span class="muted"> {p.number}</span>{/if}
           {#if p.status === "closed"}<span class="muted"> · abgeschlossen</span>{/if}
         </td>
-        <td><a class="plain" href={`#/customers/${p.customerId}`}>{p.customerName}</a></td>
+        <td><a class="plain" href={hrefFor(p.customerId, kinds)}>{p.customerName}</a></td>
         <td class:overdue={s.overdue}>{p.endDate ? `${formatDate(p.endDate)}${s.overdue ? " · überschritten" : ""}` : "–"}</td>
         <td>
           <BudgetBar label={`Budget ${p.name}`} unit="eur" max={p.budgetAmount ? Number(p.budgetAmount) : null}
@@ -78,16 +93,17 @@
             ]} />
         </td>
         <td class="num">{formatMoney(s.openGross)}</td>
+        <CustomCells {custom} id={p.id} />
       </tr>
     {:else}
       {#if loaded}
-        <tr><td colspan="6" class="empty">Noch keine Projekte. Lege mit „Neues Projekt“ dein erstes an.</td></tr>
+        <tr><td colspan={6 + custom.columns.length} class="empty">{custom.filters.length ? "Keine Projekte in diesem Filter." : "Noch keine Projekte. Lege mit „Neues Projekt“ dein erstes an."}</td></tr>
       {/if}
     {/each}
   </tbody>
 </table>
 
-<ProjectDialog bind:open={dialogOpen} project={null} onsaved={reload} />
+<ProjectDialog bind:open={dialogOpen} project={null} onsaved={() => Promise.all([reload(), custom.refresh()])} />
 
 <style>
   .filters {

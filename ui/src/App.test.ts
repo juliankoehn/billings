@@ -7,14 +7,15 @@ test("navigates between sections", async () => {
   window.location.hash = ""
   render(App, { props: { api: createFakeApi() } })
   expect(await screen.findByRole("heading", { level: 1, name: "Vorgänge" })).toBeInTheDocument()
-  await userEvent.click(screen.getByRole("link", { name: "Kunden" }))
-  expect(await screen.findByRole("heading", { level: 1, name: "Kunden" })).toBeInTheDocument()
-  expect(screen.getByRole("link", { name: "Kunden" })).toHaveAttribute("aria-current", "page")
+  await userEvent.click(screen.getByRole("button", { name: "CRM" }))
+  await userEvent.click(await screen.findByRole("link", { name: "Firmen" }))
+  expect(await screen.findByRole("heading", { level: 1, name: "Firmen" })).toBeInTheDocument()
+  expect(screen.getByRole("button", { name: "CRM" })).toHaveAttribute("aria-current", "true")
   expect(screen.getByRole("button", { name: "Vorgänge" })).not.toHaveAttribute("aria-current")
 })
 
 test("opens Angebote from the Vorgänge menu", async () => {
-  window.location.hash = "#/customers"
+  window.location.hash = "#/companies"
   render(App, { props: { api: createFakeApi() } })
   const user = userEvent.setup()
   const nav = screen.getByRole("navigation", { name: "Hauptnavigation" })

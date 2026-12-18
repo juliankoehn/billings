@@ -23,7 +23,8 @@ fn create_customer_copies_contact_fields_and_links() {
     let t = common::core();
     let c = create(&t, &src(), "c-1").unwrap();
     assert_eq!(c.company_name, "Beispiel GmbH");
-    assert_eq!(c.contact_name, "Erika Beispiel");
+    // Firmen tragen keinen Ansprechpartner mehr in `contact_name` (abgeleitet: leer).
+    assert_eq!(c.contact_name, "");
     assert_eq!(
         (c.street.as_str(), c.city.as_str()),
         ("Werkstraße 2", "Kiel")
@@ -37,22 +38,15 @@ fn create_customer_copies_contact_fields_and_links() {
 }
 
 #[test]
-fn contact_without_address_is_refused() {
+fn contact_without_address_creates_company() {
     let t = common::core();
     let mut contact = common::contact_sample("c-2", "Ohne Adresse AG", "Kiel");
     contact.addresses.clear();
     let s = MemoryContacts::new("memory", vec![contact]);
-    match create(&t, &s, "c-2") {
-        Err(CoreError::Validation(i)) => {
-            let f: Vec<_> = i.iter().map(|i| i.field.as_str()).collect();
-            assert!(
-                f.contains(&"street") && f.contains(&"postalCode") && f.contains(&"city"),
-                "{f:?}"
-            );
-        }
-        other => panic!("{other:?}"),
-    }
-    assert!(t.core.customers().list(None).unwrap().is_empty());
+    let c = create(&t, &s, "c-2").unwrap();
+    assert_eq!(c.company_name, "Ohne Adresse AG");
+    assert!(!c.has_address());
+    assert!(t.core.contacts().link_of(c.id).unwrap().is_some());
 }
 
 #[test]
@@ -161,16 +155,16 @@ fn contact_with_country_name_maps_to_iso_code() {
 }
 
 #[test]
-fn contact_with_unknown_country_is_refused_with_a_field_error() {
+fn contact_with_unknown_country_leaves_address_incomplete() {
+    // Unbekanntes Land wird nicht geraten: das Feld bleibt leer, die Anschrift gilt als
+    // unvollständig und wird erst beim Ausstellen eines Dokuments verlangt.
     let t = common::core();
     let mut c = common::contact_sample("c-4", "Utopia AG", "Nirgendwo");
     c.addresses[0].country = "Utopia".into();
     let s = MemoryContacts::new("memory", vec![c]);
-    match create(&t, &s, "c-4") {
-        Err(CoreError::Validation(i)) => assert!(i.iter().any(|i| i.field == "country")),
-        other => panic!("{other:?}"),
-    }
-    assert!(t.core.customers().list(None).unwrap().is_empty());
+    let c = create(&t, &s, "c-4").unwrap();
+    assert_eq!(c.country, "");
+    assert!(!c.has_address());
 }
 
 #[test]

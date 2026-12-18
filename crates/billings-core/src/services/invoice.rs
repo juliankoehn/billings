@@ -1,8 +1,13 @@
 use super::Core;
-use super::customer::load_customer;
+use super::custom_fields::{copy_values, snapshot_fields, write_values};
+use super::customer::{
+    attention_if_valid, check_recipient, document_buyer, load_customer, settle_recipient,
+};
 use super::settings::load_settings;
 use crate::calc::{LineCalcInput, compute_totals};
+use crate::custom_text::{PlaceholderValues, document_values, resolve};
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomModel;
 use crate::model::invoice::*;
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use crate::money::validate_scale;
@@ -35,7 +40,7 @@ pub(crate) fn due_date(invoice_date: NaiveDate, payment_days: u32) -> NaiveDate 
 
 const COLUMNS: &str = "id, status, kind, number, cancels_id, cancelled_by_id, customer_id, invoice_date, service_time, \
     payment_days, buyer_reference, order_reference, intro_text, closing_text, snapshot, pdf_file, pdf_sha256, \
-    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report, offer_id";
+    issued_at, paid_on, created_at, updated_at, payment_methods, xml_file, project_id, time_report, offer_id, attention_id";
 
 struct Header {
     inv: Invoice,
@@ -60,6 +65,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             cancels_id: opt_uuid(4)?,
             cancelled_by_id: opt_uuid(5)?,
             customer_id: parse_uuid(&r.get::<_, String>(6)?)?,
+            attention_id: opt_uuid(26)?,
             invoice_date,
             service_time,
             payment_days,
@@ -309,6 +315,86 @@ pub(crate) fn attach_offer(
     Ok(())
 }
 
+/// Datensätze, deren eigene Felder auf der Rechnung erscheinen: Kontakt, Projekt (falls
+/// zugeordnet) und die Rechnung selbst, in dieser Reihenfolge.
+pub(crate) fn custom_records(inv: &Invoice) -> [(CustomModel, Option<Uuid>); 3] {
+    [
+        (CustomModel::Customer, Some(inv.customer_id)),
+        (CustomModel::Project, inv.project_id),
+        (CustomModel::Invoice, Some(inv.id)),
+    ]
+}
+
+/// Löst die Platzhalter in Einleitungs- und Schlusstext auf. Ein Text mit unbekanntem
+/// Platzhalter bleibt unverändert; zurück kommt je Text (`introText`, `closingText`) die Liste
+/// der unbekannten Platzhalter.
+pub(crate) fn resolve_texts(
+    values: &PlaceholderValues,
+    intro: &mut String,
+    closing: &mut String,
+) -> Vec<(&'static str, Vec<String>)> {
+    let mut unknown = Vec::new();
+    for (field, text) in [("introText", intro), ("closingText", closing)] {
+        match resolve(text, values) {
+            Ok(r) => *text = r,
+            Err(u) => unknown.push((field, u)),
+        }
+    }
+    unknown
+}
+
+/// Hinweis „Unbekanntes Feld: {kunde.x}“ je Text mit unbekannten Platzhaltern.
+pub(crate) fn unknown_placeholder_issues(
+    unknown: &[(&'static str, Vec<String>)],
+) -> Vec<ValidationIssue> {
+    unknown
+        .iter()
+        .map(|(field, names)| {
+            let list = names
+                .iter()
+                .map(|n| format!("{{{n}}}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let label = if names.len() == 1 {
+                "Unbekanntes Feld"
+            } else {
+                "Unbekannte Felder"
+            };
+            ValidationIssue::new(*field, format!("{label}: {list}"))
+        })
+        .collect()
+}
+
+/// Friert die eigenen Felder von Kontakt, Projekt und Rechnung ein und löst die Platzhalter
+/// in Einleitungs- und Schlusstext auf. Gibt die unbekannten Platzhalter zurück; `strict`
+/// (Stellen) macht sie zum Fehler, sonst (Vorschau) bleibt der betroffene Text unaufgelöst.
+/// Eine Stornorechnung übernimmt die eingefrorenen Felder der stornierten Rechnung; ihre Texte
+/// stammen schon aus deren Snapshot und werden nicht erneut aufgelöst.
+pub(crate) fn attach_custom(
+    conn: &Connection,
+    inv: &Invoice,
+    snap: &mut InvoiceSnapshot,
+    strict: bool,
+) -> Result<Vec<String>> {
+    if inv.kind == InvoiceKind::Cancellation
+        && let Some(orig) = inv.cancels_id
+    {
+        snap.custom_fields = load_invoice(conn, orig)?
+            .snapshot
+            .map(|s| s.custom_fields)
+            .unwrap_or_default();
+        return Ok(Vec::new());
+    }
+    let records = custom_records(inv);
+    snap.custom_fields = snapshot_fields(conn, &records, &snap.currency)?;
+    let values = document_values(conn, &records, inv.attention_id, &snap.currency)?;
+    let unknown = resolve_texts(&values, &mut snap.intro_text, &mut snap.closing_text);
+    if strict && !unknown.is_empty() {
+        return Err(CoreError::Validation(unknown_placeholder_issues(&unknown)));
+    }
+    Ok(unknown.into_iter().flat_map(|(_, u)| u).collect())
+}
+
 /// Prüft eine Projektzuordnung. `current` ist die bisherige Zuordnung: sie bleibt gültig,
 /// auch wenn das Projekt inzwischen abgeschlossen ist.
 pub(crate) fn check_project(
@@ -497,8 +583,9 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
     let t = ts(now());
     conn.execute(
         "INSERT INTO invoices (id, status, kind, cancels_id, customer_id, invoice_date, service_time, payment_days,
-         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id, time_report)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16)",
+         buyer_reference, order_reference, intro_text, closing_text, created_at, updated_at, payment_methods, project_id, time_report,
+         attention_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?13, ?14, ?15, ?16, ?17)",
         params![
             n.id.to_string(),
             n.status.as_str(),
@@ -515,7 +602,8 @@ pub(crate) fn insert_invoice(conn: &Connection, n: NewInvoice) -> Result<()> {
             t,
             serde_json::to_string(&n.input.payment_method_ids)?,
             n.input.project_id.map(|p| p.to_string()),
-            n.input.time_report
+            n.input.time_report,
+            n.input.attention_id.map(|a| a.to_string())
         ],
     )?;
     insert_lines(conn, n.id, &n.input.lines)
@@ -608,7 +696,7 @@ impl InvoiceService<'_> {
             if let Some(file) = &inv.pdf_file {
                 return Ok(std::fs::read(self.core.data_dir().join(file))?);
             }
-            let customer = load_customer(&conn, inv.customer_id)?;
+            let customer = document_buyer(&conn, inv.customer_id, inv.attention_id)?;
             (inv, customer, load_settings(&conn)?)
         };
         let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
@@ -617,6 +705,7 @@ impl InvoiceService<'_> {
             attach_project(&conn, &inv, &mut snap)?;
             attach_time_report(&conn, &inv, &mut snap)?;
             attach_offer(&conn, &inv, &mut snap)?;
+            attach_custom(&conn, &inv, &mut snap, false)?;
         }
         attach_design(self.core, &settings, &mut snap, false)?;
         let logo = load_logo(self.core, &settings);
@@ -669,11 +758,12 @@ impl InvoiceService<'_> {
             match &inv.snapshot {
                 Some(s) => (s.clone(), false, settings),
                 None => {
-                    let customer = load_customer(&conn, inv.customer_id)?;
+                    let customer = document_buyer(&conn, inv.customer_id, inv.attention_id)?;
                     let mut snap = crate::pdf::build_snapshot(&inv, &customer, &settings, "", None);
                     attach_project(&conn, &inv, &mut snap)?;
                     attach_time_report(&conn, &inv, &mut snap)?;
                     attach_offer(&conn, &inv, &mut snap)?;
+                    attach_custom(&conn, &inv, &mut snap, false)?;
                     attach_design(self.core, &settings, &mut snap, false)?;
                     (snap, true, settings)
                 }
@@ -738,11 +828,13 @@ impl InvoiceService<'_> {
 
     pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Invoice> {
         let conn = self.core.conn();
+        check_recipient(&conn, customer_id, None)?;
         let customer = load_customer(&conn, customer_id)?;
         let settings = load_settings(&conn)?;
         let Period { from, to } = previous_full_month(today);
         let input = DraftInput {
             customer_id,
+            attention_id: None,
             invoice_date: today,
             service_time: ServiceTime::Period { from, to },
             payment_days: customer
@@ -764,6 +856,7 @@ impl InvoiceService<'_> {
             project_id: None,
             time_report: false,
             expected_updated_at: None,
+            custom: None,
         };
         let id = Uuid::now_v7();
         insert_invoice(
@@ -792,7 +885,12 @@ impl InvoiceService<'_> {
                 "Der Entwurf wurde inzwischen geändert – bitte neu laden",
             ));
         }
-        load_customer(&conn, input.customer_id)?;
+        input.attention_id = settle_recipient(
+            &conn,
+            (current.customer_id, current.attention_id),
+            input.customer_id,
+            input.attention_id,
+        )?;
         check_project(
             &conn,
             input.customer_id,
@@ -800,6 +898,12 @@ impl InvoiceService<'_> {
             current.project_id,
             true,
         )?;
+        // Neu gewähltes Projekt ohne Ansprechpartner: die erste Ansprechperson des Projekts.
+        if input.attention_id.is_none()
+            && let Some(pid) = input.project_id.filter(|p| Some(*p) != current.project_id)
+        {
+            input.attention_id = super::project::first_contact(&conn, pid, input.customer_id)?;
+        }
         if let ServiceTime::Period { from, to } = &input.service_time
             && from > to
         {
@@ -814,7 +918,7 @@ impl InvoiceService<'_> {
         tx.execute(
             "UPDATE invoices SET customer_id=?2, invoice_date=?3, service_time=?4, payment_days=?5, buyer_reference=?6,
              order_reference=?7, intro_text=?8, closing_text=?9, updated_at=?10, payment_methods=?11, project_id=?12,
-             time_report=?13, billing_increment=?14 WHERE id=?1",
+             time_report=?13, billing_increment=?14, attention_id=?15 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -829,19 +933,30 @@ impl InvoiceService<'_> {
                 serde_json::to_string(&input.payment_method_ids)?,
                 input.project_id.map(|p| p.to_string()),
                 input.time_report,
-                increment
+                increment,
+                input.attention_id.map(|a| a.to_string())
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
         bind_time_entries(&tx, id, &input.lines)?;
+        // Pflichtfelder der Rechnung blockieren erst das Stellen, nicht das Speichern.
+        if let Some(values) = &input.custom {
+            write_values(&tx, CustomModel::Invoice, id, values, false)?;
+        }
         tx.commit()?;
         load_invoice(&conn, id)
     }
 
     pub fn delete_draft(&self, id: Uuid) -> Result<()> {
-        let conn = self.core.conn();
+        let mut conn = self.core.conn();
         require_draft(&load_invoice(&conn, id)?)?;
-        conn.execute("DELETE FROM invoices WHERE id = ?1", [id.to_string()])?;
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM invoices_x WHERE invoice_id = ?1",
+            [id.to_string()],
+        )?;
+        tx.execute("DELETE FROM invoices WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -877,6 +992,7 @@ impl InvoiceService<'_> {
         };
         let input = DraftInput {
             customer_id: src.customer_id,
+            attention_id: attention_if_valid(&conn, src.customer_id, src.attention_id)?,
             invoice_date: today,
             service_time,
             payment_days: customer
@@ -893,6 +1009,7 @@ impl InvoiceService<'_> {
             }),
             time_report: false,
             expected_updated_at: None,
+            custom: None,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(
@@ -905,6 +1022,8 @@ impl InvoiceService<'_> {
                 input: &input,
             },
         )?;
+        // Eigene Werte: aktueller Stand der Quelle, wie bei den Kundendaten.
+        copy_values(&conn, CustomModel::Invoice, id, new_id)?;
         // Kopien von Teilrechnungen (und Neuauflagen stornierter Rechnungen) gehören weiter
         // zum Angebot, sonst stünde dort dauerhaft zu viel offen.
         if !link_duplicate_to_offer(&conn, new_id, src.offer_id)? {
@@ -957,6 +1076,17 @@ impl InvoiceService<'_> {
                 ));
             }
         }
+        // Entwurf ohne Ansprechpartner bekommt die erste Ansprechperson des neuen Projekts.
+        let attention = match project_id {
+            Some(pid)
+                if inv.status == InvoiceStatus::Draft
+                    && inv.attention_id.is_none()
+                    && inv.project_id != Some(pid) =>
+            {
+                super::project::first_contact(&conn, pid, inv.customer_id)?
+            }
+            _ => None,
+        };
         let tx = conn.transaction()?;
         for target in related {
             tx.execute(
@@ -966,6 +1096,12 @@ impl InvoiceService<'_> {
                     project_id.map(|p| p.to_string()),
                     ts(now())
                 ],
+            )?;
+        }
+        if let Some(a) = attention {
+            tx.execute(
+                "UPDATE invoices SET attention_id = ?2 WHERE id = ?1",
+                params![id.to_string(), a.to_string()],
             )?;
         }
         tx.commit()?;

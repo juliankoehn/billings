@@ -1,11 +1,15 @@
 pub mod article;
+pub mod crm;
+pub mod custom;
 pub mod customer;
 pub mod design;
 pub mod invoice;
+pub mod note;
 pub mod offer;
 pub mod project;
 pub mod settings;
 pub mod time;
+pub mod timeline;
 
 use chrono::{DateTime, SecondsFormat, Utc};
 

@@ -17,7 +17,9 @@
   import type { AddressBookInfo } from "../lib/api/generated/AddressBookInfo"
   import type { ContactAccountInput } from "../lib/api/generated/ContactAccountInput"
   import type { ContactsIntegration } from "../lib/api/generated/ContactsIntegration"
+  import type { Customer } from "../lib/api/generated/Customer"
   import type { SwitchReport } from "../lib/api/generated/SwitchReport"
+  import { hrefFor } from "../lib/people"
   import { toast } from "../lib/toast"
   import TextField from "./TextField.svelte"
 
@@ -43,6 +45,7 @@
   let fieldErrors = $state<Record<string, string>>({})
   let busy = $state(false)
   let report = $state<SwitchReport | null>(null)
+  let kinds = $state(new Map<string, Customer["kind"]>())
   let sectionError = $state<string | null>(null)
 
   let askOpen = $state(false)
@@ -214,7 +217,7 @@
       await run()
       return
     }
-    const subject = n === 1 ? "1 Kunde ist" : `${n} Kunden sind`
+    const subject = n === 1 ? "1 Kontakt ist" : `${n} Kontakte sind`
     const target = to === null ? "keiner Quelle" : to === MAC ? "der Kontakte-App" : sourceName(CARDDAV)
     ask = {
       title: "Kontaktquelle wechseln?",
@@ -235,6 +238,7 @@
     try {
       const r = await api.contactsSwitchSource(to)
       report = r.relinked + r.released.length > 0 ? r : null
+      if (r.released.length) kinds = new Map((await api.customersList()).map((c) => [c.id, c.kind]))
       await load()
     } catch (e) {
       sectionError = `Die Quelle konnte nicht gewechselt werden: ${describe(e)}`
@@ -247,7 +251,7 @@
   function askRemove() {
     ask = {
       title: "Verbindung trennen?",
-      text: "Das Konto, das gespeicherte Passwort und die Verknüpfungen mit diesem Adressbuch werden gelöscht. Verknüpfte Kunden werden wieder bearbeitbar.",
+      text: "Das Konto, das gespeicherte Passwort und die Verknüpfungen mit diesem Adressbuch werden gelöscht. Verknüpfte Firmen und Kontakte werden wieder bearbeitbar.",
       confirm: "Trennen",
       run: remove,
     }
@@ -315,15 +319,15 @@
 
     {#if report}
       <div class="report" role="region" aria-label="Ergebnis des Wechsels">
-        <p>{report.relinked} von {report.relinked + report.released.length} Kunden neu verknüpft.</p>
+        <p>{report.relinked} von {report.relinked + report.released.length} Kontakten neu verknüpft.</p>
         {#if report.released.length}
           <p>{report.released.length} nicht gefunden:</p>
           <ul>
             {#each report.released as c (c.customerId)}
-              <li><a href={`#/customers/${c.customerId}`}>{c.customerName}</a></li>
+              <li><a href={hrefFor(c.customerId, kinds)}>{c.customerName}</a></li>
             {/each}
           </ul>
-          <p class="muted">Im Kunden unter „Mit Adressbuch verknüpfen“ lässt sich die Verknüpfung neu setzen.</p>
+          <p class="muted">In der Firma oder im Kontakt lässt sich die Verknüpfung unter „Mit Adressbuch verknüpfen“ neu setzen.</p>
         {/if}
       </div>
     {/if}

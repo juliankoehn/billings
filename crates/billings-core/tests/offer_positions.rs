@@ -63,6 +63,8 @@ fn accepted_offer(t: &TestCore) -> Offer {
                 ],
                 payment_plan: Vec::new(),
                 expected_updated_at: None,
+                attention_id: None,
+                custom: None,
             },
         )
         .unwrap();
@@ -88,6 +90,8 @@ fn draft_input(inv: &Invoice, lines: Vec<LineInput>) -> DraftInput {
         project_id: inv.project_id,
         time_report: false,
         expected_updated_at: None,
+        attention_id: None,
+        custom: None,
     }
 }
 
@@ -382,6 +386,8 @@ fn unchosen_optional_line_is_not_billable() {
                 ],
                 payment_plan: Vec::new(),
                 expected_updated_at: None,
+                attention_id: None,
+                custom: None,
             },
         )
         .unwrap();

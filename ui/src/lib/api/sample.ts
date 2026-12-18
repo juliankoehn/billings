@@ -1,3 +1,4 @@
+import { emptyCustomer } from "../people"
 import type { OfferLineInput } from "./generated/OfferLineInput"
 import { defaultSettings, createFakeApi } from "./fake"
 
@@ -13,7 +14,7 @@ export async function createSampleApi() {
     nextNumber: 40,
     settings,
     customers: [
-      { companyName: "ACME GmbH", contactName: "Jana Berg", customerNumber: "K-1001" },
+      { companyName: "ACME GmbH", customerNumber: "K-1001" },
       { contactName: "Wladimir Petrov", city: "Köln", postalCode: "50667" },
       { companyName: "Nordlicht Digital GmbH", city: "Hamburg", postalCode: "20095" },
     ],
@@ -21,6 +22,8 @@ export async function createSampleApi() {
   const dev = await api.articlesCreate({ title: "Beratung / Softwareentwicklung", description: "", unitCode: "HUR", unitPrice: "180", taxRate: "19" })
   const board = await api.articlesCreate({ title: "Beirat", description: "Monatliche Beiratstätigkeit", unitCode: "LS", unitPrice: "1500", taxRate: "19" })
   const [acme, nord, wlad] = await api.customersList()
+  await api.customersCreate({ ...emptyCustomer("person", acme.id), firstName: "Jana", lastName: "Berg", position: "Buchhaltung", email: "jana.berg@acme.example" })
+  await api.customersCreate({ ...emptyCustomer("person", acme.id), firstName: "Tom", lastName: "Kraus", position: "Einkauf", phone: "030 555 12 34" })
   const line = (a: typeof dev, quantity: string) => ({ articleId: a.id, title: a.title, description: a.description, quantity, unitCode: a.unitCode, unitPrice: a.unitPrice, taxRate: a.taxRate, timeEntryIds: [] as string[] })
   const project = (customerId: string, name: string, extra: Partial<Parameters<typeof api.projectsCreate>[0]>) =>
     api.projectsCreate({

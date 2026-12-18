@@ -1,0 +1,346 @@
+<script lang="ts">
+  import { Button } from "@ui-sdk/svelte/button"
+  import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox"
+  import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
+  import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
+  import { Input } from "@ui-sdk/svelte/input"
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
+  import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
+  import { CheckIcon } from "@lucide/svelte"
+  import { untrack } from "svelte"
+  import { toApiError, useApi } from "../../lib/api/client"
+  import type { CustomField } from "../../lib/api/generated/CustomField"
+  import type { CustomModel } from "../../lib/api/generated/CustomModel"
+  import type { FieldType } from "../../lib/api/generated/FieldType"
+  import type { TypeChangePreview } from "../../lib/api/generated/TypeChangePreview"
+  import { toast } from "../../lib/toast"
+  import TextField from "../TextField.svelte"
+  import { LINK_TARGETS, TYPE_LABEL, TYPES, modelLabel, suggestKey } from "./labels"
+
+  interface Props {
+    open: boolean
+    model: CustomModel
+    field: CustomField | null
+    onsaved: () => void
+  }
+
+  type OptionDraft = { uid: number; id: string; label: string; hidden: boolean }
+
+  let { open = $bindable(), model, field, onsaved }: Props = $props()
+  const api = useApi()
+  const SHOWN_FAILURES = 10
+
+  let label = $state("")
+  let key = $state("")
+  let keyTouched = $state(false)
+  let fieldType = $state<FieldType>("text")
+  let required = $state(false)
+  let showOnDocuments = $state(false)
+  let linkModel = $state<CustomModel | null>(null)
+  let options = $state<OptionDraft[]>([])
+  let issues = $state<Record<string, string>>({})
+  let general = $state<string | null>(null)
+  let saving = $state(false)
+
+  let retyping = $state(false)
+  let retypeTo = $state<FieldType | null>(null)
+  let preview = $state<TypeChangePreview | null>(null)
+  let previewError = $state<string | null>(null)
+  let nextUid = 0
+
+  const currentType = $derived(field ? field.fieldType : fieldType)
+  const isSelect = $derived(currentType === "select" || currentType === "multiSelect")
+  const retypeChoices = $derived(TYPES.filter((t) => t !== field?.fieldType))
+
+  $effect(() => {
+    if (open) untrack(reset)
+  })
+
+  $effect(() => {
+    if (!keyTouched) key = suggestKey(label)
+  })
+
+  $effect(() => {
+    const to = retypeTo
+    if (!field || !to) return
+    const id = field.id
+    preview = null
+    previewError = null
+    api
+      .customFieldTypePreview(id, to)
+      .then((p) => {
+        if (retypeTo === to) preview = p
+      })
+      .catch((e) => {
+        if (retypeTo === to) previewError = toApiError(e).message
+      })
+  })
+
+  function reset() {
+    issues = {}
+    general = null
+    saving = false
+    retyping = false
+    retypeTo = null
+    preview = null
+    previewError = null
+    label = field?.label ?? ""
+    key = field?.key ?? ""
+    keyTouched = !!field
+    fieldType = field?.fieldType ?? "text"
+    required = field?.required ?? false
+    showOnDocuments = field?.showOnDocuments ?? false
+    linkModel = field?.linkModel ?? null
+    options = (field?.options ?? []).map((o) => ({ ...o, uid: nextUid++ }))
+  }
+
+  function addOption() {
+    options.push({ uid: nextUid++, id: "", label: "", hidden: false })
+  }
+
+  function take(e: unknown) {
+    const err = toApiError(e)
+    const shown = new Set(["label", "key", "options", "linkModel"])
+    issues = Object.fromEntries(err.issues.map((i) => [i.field, i.message]))
+    const rest = err.issues.filter((i) => !shown.has(i.field)).map((i) => i.message)
+    general = err.issues.length ? (rest.length ? rest.join(" ") : null) : err.message
+  }
+
+  async function submit(event: SubmitEvent) {
+    event.preventDefault()
+    saving = true
+    issues = {}
+    general = null
+    const opts = isSelect ? options.map(({ id, label, hidden }) => ({ id, label, hidden })) : []
+    try {
+      if (field) {
+        await api.customFieldUpdate(field.id, {
+          label, key: key.trim(), required, options: opts, showOnDocuments,
+        })
+        toast(`Feld „${label.trim()}“ gespeichert`)
+      } else {
+        const created = await api.customFieldCreate(model, {
+          label,
+          key: keyTouched ? key.trim() || null : null,
+          fieldType,
+          required,
+          options: opts,
+          linkModel: fieldType === "link" ? linkModel : null,
+          showOnDocuments: model === "article" || model === "note" ? false : showOnDocuments,
+        })
+        toast(`Feld „${created.label}“ angelegt`)
+      }
+      open = false
+      onsaved()
+    } catch (e) {
+      take(e)
+    } finally {
+      saving = false
+    }
+  }
+
+  async function changeType() {
+    if (!field || !retypeTo) return
+    saving = true
+    try {
+      const changed = await api.customFieldChangeType(field.id, retypeTo)
+      toast(`Typ von „${changed.label}“ geändert`, { description: "Vorher wurde eine Sicherung angelegt." })
+      open = false
+      onsaved()
+    } catch (e) {
+      previewError = toApiError(e).message
+    } finally {
+      saving = false
+    }
+  }
+
+  const plural = (n: number) => (n === 1 ? "1 Wert lässt" : `${n} Werte lassen`)
+</script>
+
+<Dialog bind:open container={document.body}>
+  <DialogBackdrop />
+  <DialogContent class="form-dialog">
+    <DialogTitle>{field ? "Feld bearbeiten" : "Feld hinzufügen"}</DialogTitle>
+    <DialogDescription>Eigenes Feld am Modell {modelLabel(model)}.</DialogDescription>
+    <form onsubmit={submit} class="dialog-form">
+      {#if general}<p class="bad wide" role="alert">{general}</p>{/if}
+      <TextField label="Beschriftung" bind:value={label} error={issues.label} />
+      <TextField
+        label="Schlüssel"
+        bind:value={key}
+        error={issues.key}
+        description="Für Platzhalter wie {'{kunde.schluessel}'}"
+        onchange={() => (keyTouched = true)}
+      />
+
+      {#if field}
+        <div class="type-row wide">
+          <span class="type-label">Typ</span>
+          <span>{TYPE_LABEL[field.fieldType]}</span>
+          {#if !retyping}
+            <Button type="button" class="quiet-button" onclick={() => (retyping = true)}>Typ ändern…</Button>
+          {/if}
+        </div>
+        {#if field.fieldType === "link" && field.linkModel}
+          <p class="muted wide">Verknüpft mit {modelLabel(field.linkModel)}</p>
+        {/if}
+      {:else}
+        <Field>
+          <FieldLabel>Typ</FieldLabel>
+          <Select bind:value={fieldType} items={TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] }))}>
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {#each TYPES as t (t)}<SelectItem value={t}>{TYPE_LABEL[t]}</SelectItem>{/each}
+            </SelectContent>
+          </Select>
+        </Field>
+        {#if fieldType === "link"}
+          <Field invalid={issues.linkModel ? true : undefined}>
+            <FieldLabel>Verknüpft mit</FieldLabel>
+            <Select bind:value={linkModel} items={LINK_TARGETS}>
+              <SelectTrigger><SelectValue placeholder="Modell wählen" /></SelectTrigger>
+              <SelectContent>
+                {#each LINK_TARGETS as m (m.value)}<SelectItem value={m.value}>{m.label}</SelectItem>{/each}
+              </SelectContent>
+            </Select>
+            {#if issues.linkModel}<FieldError match>{issues.linkModel}</FieldError>{/if}
+          </Field>
+        {/if}
+      {/if}
+
+      {#if retyping && field}
+        <section class="retype wide" aria-label="Typ ändern">
+          <Field>
+            <FieldLabel>Neuer Typ</FieldLabel>
+            <Select bind:value={retypeTo} items={retypeChoices.map((t) => ({ value: t, label: TYPE_LABEL[t] }))}>
+              <SelectTrigger><SelectValue placeholder="Typ wählen" /></SelectTrigger>
+              <SelectContent>
+                {#each retypeChoices as t (t)}<SelectItem value={t}>{TYPE_LABEL[t]}</SelectItem>{/each}
+              </SelectContent>
+            </Select>
+          </Field>
+          {#if previewError}
+            <p class="bad" role="alert">{previewError}</p>
+          {:else if preview}
+            {#if preview.failures.length}
+              <p>
+                {plural(preview.failures.length)} sich nicht umwandeln: {preview.failures
+                  .slice(0, SHOWN_FAILURES)
+                  .map((f) => f.value)
+                  .join(", ")}{preview.failures.length > SHOWN_FAILURES ? ", …" : ""}
+              </p>
+              <p class="muted">Diese Werte werden beim Ändern geleert.</p>
+            {:else}
+              <p>{preview.total ? `Alle ${preview.total} Werte lassen sich umwandeln.` : "Das Feld hat noch keine Werte."}</p>
+            {/if}
+          {/if}
+          <p class="muted">Vorher wird eine Sicherung angelegt. Eine Typänderung lässt sich nicht zurücknehmen.</p>
+          <div class="row">
+            <Button type="button" class="quiet-button" onclick={() => { retyping = false; retypeTo = null }}>Abbrechen</Button>
+            <Button type="button" data-variant="solid" disabled={saving || !preview || !!previewError} onclick={changeType}>Typ ändern</Button>
+          </div>
+        </section>
+      {/if}
+
+
+      {#if isSelect}
+        <fieldset class="options wide">
+          <legend>Optionen</legend>
+          <ul>
+            {#each options as o, i (o.uid)}
+              <li>
+                <Input bind:value={o.label} aria-label={`Option ${i + 1}`} autocomplete="off" />
+                <label class="check-row">
+                  <Checkbox bind:checked={o.hidden}><CheckboxIndicator><CheckIcon aria-hidden="true" /></CheckboxIndicator></Checkbox>
+                  Ausgeblendet
+                </label>
+                <Button type="button" class="quiet-button" aria-label={`Option ${i + 1} entfernen`} onclick={() => options.splice(i, 1)}>Entfernen</Button>
+              </li>
+            {/each}
+          </ul>
+          <Button type="button" onclick={addOption}>Option hinzufügen</Button>
+          {#if issues.options}<p class="bad" role="alert">{issues.options}</p>{/if}
+        </fieldset>
+      {/if}
+
+      <Field class="wide">
+        <label class="switch-row"><Switch bind:checked={required}><SwitchThumb /></Switch>Pflichtfeld</label>
+      </Field>
+      {#if model !== "article" && model !== "note"}
+        <Field class="wide">
+          <label class="switch-row"><Switch bind:checked={showOnDocuments}><SwitchThumb /></Switch>Auf Dokumenten zeigen</label>
+        </Field>
+      {/if}
+
+      <div class="dialog-actions wide">
+        <DialogClose type="button">Abbrechen</DialogClose>
+        <Button type="submit" data-variant="solid" disabled={saving}>{field ? "Speichern" : "Feld anlegen"}</Button>
+      </div>
+    </form>
+  </DialogContent>
+</Dialog>
+
+<style>
+  .switch-row,
+  .check-row {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .type-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .type-label {
+    font-weight: 600;
+  }
+  .retype {
+    display: grid;
+    gap: 0.6rem;
+    padding: 0.75rem 1rem;
+    border: var(--frame);
+  }
+  .retype p {
+    margin: 0;
+  }
+  .row {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .options {
+    border: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+  }
+  .options legend {
+    font-weight: 600;
+    padding: 0;
+    margin-bottom: 0.5rem;
+  }
+  .options ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+    width: 100%;
+  }
+  .options li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .bad {
+    color: var(--alert);
+    margin: 0;
+  }
+  p.muted {
+    margin: 0;
+  }
+</style>

@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
 import { formatDate } from "../lib/format"
+import { seedPeople } from "./recipientFixtures"
 
 const complete = { company: { ...createFakeApiSettings().company, taxNumber: "215/5555/1234" } }
 
@@ -10,10 +11,10 @@ function createFakeApiSettings() {
   return { company: { name: "Julian", ownerName: "", legalForm: "", street: "", postalCode: "", city: "", country: "DE", phone: "", email: "", website: "", taxNumber: "", vatId: "", registerCourt: "", registerNumber: "", managingDirectors: "" } }
 }
 
-async function openDraft(settings = {}) {
-  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH" }], nextNumber: 43, settings })
-  const [customer] = await api.customersList()
-  const draft = await api.invoicesCreateDraft(customer.id)
+async function openDraft(settings = {}, customer = {}) {
+  const api = createFakeApi({ customers: [{ companyName: "ACME GmbH", ...customer }], nextNumber: 43, settings })
+  const [acme] = await api.customersList()
+  const draft = await api.invoicesCreateDraft(acme.id)
   window.location.hash = `#/invoices/${draft.id}`
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
@@ -54,6 +55,16 @@ test("issuing with missing tax number lists the problem", async () => {
   await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
   const dialog = await screen.findByRole("alertdialog")
   expect(within(dialog).getByText("Steuernummer oder USt-IdNr. fehlt in den Einstellungen")).toBeInTheDocument()
+  expect(within(dialog).queryByRole("button", { name: "Jetzt stellen" })).not.toBeInTheDocument()
+})
+
+test("issuing for a company without address names the company", async () => {
+  await openDraft(complete, { street: "", postalCode: "", city: "" })
+  const user = userEvent.setup()
+  await addLine(user)
+  await user.click(screen.getByRole("button", { name: "Rechnung stellen" }))
+  const dialog = await screen.findByRole("alertdialog")
+  expect(within(dialog).getByText(/Adresse von ACME GmbH fehlt/)).toBeInTheDocument()
   expect(within(dialog).queryByRole("button", { name: "Jetzt stellen" })).not.toBeInTheDocument()
 })
 
@@ -164,7 +175,7 @@ test("a deleted customer stays visible on its draft", async () => {
   window.location.hash = `#/invoices/${draft.id}`
   render(App, { props: { api } })
   await screen.findByRole("heading", { level: 1, name: /Rechnungsentwurf/ })
-  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Kunde" })).toHaveTextContent("ACME GmbH"))
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Empfänger" })).toHaveValue("ACME GmbH"))
 })
 
 async function openDraftWithLines() {
@@ -246,4 +257,32 @@ test("open filter includes installments and final invoices", async () => {
   await screen.findByRole("heading", { level: 1, name: "Vorgänge" })
   await user.click(screen.getByRole("radio", { name: "Offen" }))
   expect(await screen.findByRole("link", { name: `Abschlagsrechnung ${issued.number} öffnen` })).toBeInTheDocument()
+})
+
+test("new invoice for a person of a company sets recipient and attention", async () => {
+  const { api, acme, max } = await seedPeople()
+  window.location.hash = "#/invoices"
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Neue Rechnung" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neue Rechnung" })
+  expect(dialog.textContent).not.toMatch(/Kunde/)
+  await user.type(within(dialog).getByRole("combobox", { name: "Empfänger" }), "Max")
+  await user.click(await screen.findByRole("option", { name: "Max Mustermann – ACME GmbH" }))
+  expect(await within(dialog).findByText("z. Hd. Max Mustermann")).toBeInTheDocument()
+  await user.click(within(dialog).getByRole("button", { name: "Entwurf anlegen" }))
+  await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/invoices\/.+/))
+  const created = await api.invoicesGet(window.location.hash.split("/")[2])
+  expect(created).toMatchObject({ customerId: acme.id, attentionId: max.id })
+})
+
+test("new invoice dialog without recipients points to companies and contacts", async () => {
+  const api = createFakeApi()
+  window.location.hash = "#/invoices"
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Neue Rechnung" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neue Rechnung" })
+  expect(dialog.textContent).not.toMatch(/Kunde/)
+  expect(within(dialog).getByRole("link", { name: "Neue Firma" })).toHaveAttribute("href", "#/companies/new")
 })

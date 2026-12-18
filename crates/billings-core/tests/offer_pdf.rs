@@ -54,6 +54,8 @@ pub fn open_offer(t: &TestCore) -> Offer {
                 ],
                 payment_plan: Vec::new(),
                 expected_updated_at: None,
+                attention_id: None,
+                custom: None,
             },
         )
         .unwrap();

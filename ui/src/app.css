@@ -156,6 +156,19 @@ h3 {
   margin-bottom: 1rem;
 }
 
+/* Suche, Spalten und Filter über einer Liste. */
+.list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.list-tools .search {
+  margin-bottom: 0;
+}
+
 table.data {
   width: 100%;
   border-collapse: collapse;
@@ -347,4 +360,67 @@ button.link:focus-visible {
 
 .dialog-form .dialog-actions {
   margin-top: 0.5rem;
+}
+
+/* Feste CRM-Farbpalette für Status und Tags. */
+.crm-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.65rem;
+  height: 0.65rem;
+  border-radius: 50%;
+  background: var(--crm-color, #8a8a84);
+}
+[data-crm-color="gray"] { --crm-color: #8a8a84; }
+[data-crm-color="red"] { --crm-color: #d2343f; }
+[data-crm-color="orange"] { --crm-color: #e07b20; }
+[data-crm-color="yellow"] { --crm-color: #d9b21c; }
+[data-crm-color="green"] { --crm-color: #2f9e57; }
+[data-crm-color="teal"] { --crm-color: #1f9e9a; }
+[data-crm-color="blue"] { --crm-color: #2f6fd6; }
+[data-crm-color="purple"] { --crm-color: #8a4fd0; }
+
+.crm-rows {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: var(--frame);
+  background: var(--paper);
+}
+.crm-rows li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--rule-soft);
+}
+.crm-rows li:last-child {
+  border-bottom: none;
+}
+.crm-rows li[data-archived] .crm-label {
+  color: var(--quiet);
+}
+.crm-rows .crm-label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+.crm-rows .row-actions {
+  display: flex;
+  gap: 0.25rem;
+  margin-inline-start: auto;
+  align-items: center;
+}
+.crm-badge {
+  font-size: 0.85rem;
+}
+.crm-add {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 1rem;
+}
+.crm-status,
+.crm-tags {
+  margin-bottom: 1.5rem;
 }

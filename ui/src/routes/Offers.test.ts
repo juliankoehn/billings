@@ -2,6 +2,7 @@ import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { type FakeApi, offerItem, offerWith, seedOffers } from "./offerFixtures"
+import { seedPeople } from "./recipientFixtures"
 
 function start(hash: string, api: FakeApi) {
   window.location.hash = hash
@@ -14,7 +15,7 @@ test("creates an offer from the list", async () => {
   const user = userEvent.setup()
   await user.click(await screen.findByRole("button", { name: "Neues Angebot" }))
   const dialog = await screen.findByRole("dialog", { name: "Neues Angebot" })
-  await user.click(within(dialog).getByRole("combobox", { name: "Kunde" }))
+  await user.type(within(dialog).getByRole("combobox", { name: "Empfänger" }), "ACME")
   await user.click(await screen.findByRole("option", { name: "ACME GmbH" }))
   await user.click(within(dialog).getByRole("button", { name: "Angebot anlegen" }))
   await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/offers\/.+/))
@@ -45,8 +46,23 @@ test("switches between invoices and offers", async () => {
 test("customer page lists offers", async () => {
   const { api, acme } = await seedOffers()
   await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")], { title: "Website" })
-  start(`#/customers/${acme.id}`, api)
+  start(`#/companies/${acme.id}`, api)
+  await userEvent.click(await screen.findByRole("tab", { name: "Angebote" }))
   const region = await screen.findByRole("region", { name: "Angebote" })
   expect(await within(region).findByText("Website")).toBeInTheDocument()
   expect(within(region).getByRole("button", { name: "Neues Angebot" })).toBeInTheDocument()
+})
+
+test("new offer for a person of a company sets recipient and attention", async () => {
+  const { api, acme, max } = await seedPeople()
+  start("#/offers", api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Neues Angebot" }))
+  const dialog = await screen.findByRole("dialog", { name: "Neues Angebot" })
+  expect(dialog.textContent).not.toMatch(/Kunde/)
+  await user.type(within(dialog).getByRole("combobox", { name: "Empfänger" }), "Max")
+  await user.click(await screen.findByRole("option", { name: "Max Mustermann – ACME GmbH" }))
+  await user.click(within(dialog).getByRole("button", { name: "Angebot anlegen" }))
+  await vi.waitFor(() => expect(window.location.hash).toMatch(/^#\/offers\/.+/))
+  expect(await api.offersGet(window.location.hash.split("/")[2])).toMatchObject({ customerId: acme.id, attentionId: max.id })
 })

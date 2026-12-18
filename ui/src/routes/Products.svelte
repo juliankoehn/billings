@@ -10,10 +10,15 @@
   } from "@ui-sdk/svelte/alert-dialog"
   import { Button } from "@ui-sdk/svelte/button"
   import { onMount } from "svelte"
+  import ColumnPicker from "../components/custom/ColumnPicker.svelte"
+  import CustomCells from "../components/custom/CustomCells.svelte"
+  import CustomFilters from "../components/custom/CustomFilters.svelte"
+  import CustomHeads from "../components/custom/CustomHeads.svelte"
   import ProductDialog from "../components/ProductDialog.svelte"
   import { useApi } from "../lib/api/client"
   import type { Article } from "../lib/api/generated/Article"
   import type { Settings } from "../lib/api/generated/Settings"
+  import { CustomList } from "../lib/customList.svelte"
   import { formatMoney } from "../lib/format"
 
   const api = useApi()
@@ -22,6 +27,8 @@
   let loaded = $state(false)
   let dialogOpen = $state(false)
   let editing = $state<Article | null>(null)
+  const custom = new CustomList(api, "articles")
+  const rows = $derived(custom.apply(products, (p) => p.id))
 
   async function reload() {
     products = await api.articlesList()
@@ -29,9 +36,14 @@
   }
 
   onMount(async () => {
+    void custom.load()
     settings = await api.settingsGet()
     await reload()
   })
+
+  async function saved() {
+    await Promise.all([reload(), custom.refresh()])
+  }
 
   const unitLabel = (code: string) => settings?.units.find((u) => u.code === code)?.label ?? code
 
@@ -52,12 +64,16 @@
   <Button data-variant="solid" onclick={() => openDialog(null)}>Neues Produkt</Button>
 </header>
 
+{#if custom.active.length}
+  <div class="list-tools"><ColumnPicker {custom} /><CustomFilters {custom} /></div>
+{/if}
+
 <table class="data" aria-label="Produkte">
   <thead>
-    <tr><th>Bezeichnung</th><th>Einheit</th><th class="num">Preis netto</th><th class="num">USt</th><th><span class="sr-only">Aktionen</span></th></tr>
+    <tr><th>Bezeichnung</th><th>Einheit</th><th class="num">Preis netto</th><th class="num">USt</th><CustomHeads {custom} /><th><span class="sr-only">Aktionen</span></th></tr>
   </thead>
   <tbody>
-    {#each products as p (p.id)}
+    {#each rows as p (p.id)}
       <tr>
         <td>
           <button class="link" onclick={() => openDialog(p)}>{p.title}</button>
@@ -66,6 +82,7 @@
         <td>{unitLabel(p.unitCode)}</td>
         <td class="num strong">{formatMoney(p.unitPrice)}</td>
         <td class="num">{p.taxRate} %</td>
+        <CustomCells {custom} id={p.id} />
         <td class="num">
           <AlertDialog onOpenChange={(open, d) => remove(p.id, open, d.returnValue)}>
             <AlertDialogTrigger class="quiet-button">Löschen</AlertDialogTrigger>
@@ -83,14 +100,14 @@
       </tr>
     {:else}
       {#if loaded}
-        <tr><td colspan="5" class="empty">Noch keine Produkte. Lege mit „Neues Produkt“ z. B. deinen Stundensatz an.</td></tr>
+        <tr><td colspan={5 + custom.columns.length} class="empty">{custom.filters.length ? "Keine Produkte in diesem Filter." : "Noch keine Produkte. Lege mit „Neues Produkt“ z. B. deinen Stundensatz an."}</td></tr>
       {/if}
     {/each}
   </tbody>
 </table>
 
 {#if settings}
-  <ProductDialog bind:open={dialogOpen} product={editing} {settings} onsaved={reload} />
+  <ProductDialog bind:open={dialogOpen} product={editing} {settings} onsaved={saved} />
 {/if}
 
 <style>

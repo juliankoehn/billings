@@ -7,6 +7,7 @@
   import type { Contact } from "../lib/api/generated/Contact"
   import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
   import type { ContactSummary } from "../lib/api/generated/ContactSummary"
+  import type { CompanyChoice } from "../lib/api/generated/CompanyChoice"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { CustomerMatch } from "../lib/api/generated/CustomerMatch"
   import type { CustomerExtras } from "../lib/api/generated/CustomerExtras"
@@ -17,13 +18,15 @@
   interface Props {
     open: boolean
     source: ContactSourceInfo
-    /** Gesetzt: bestehenden Kunden verknüpfen. Sonst: neuen Kunden anlegen. */
+    /** Gesetzt: bestehenden Datensatz verknüpfen. Sonst: neu übernehmen. */
     customerId?: string | null
-    /** `linkedExisting`: der Kontakt wurde mit einem vorhandenen Kunden verknüpft, ohne dessen Felder zu ändern. */
+    /** Personenkarten werden Kontakt dieser Firma. */
+    companyId?: string | null
+    /** `linkedExisting`: der Kontakt wurde mit einem vorhandenen Datensatz verknüpft, ohne dessen Felder zu ändern. */
     ondone: (customer: Customer, linkedExisting?: boolean) => void
   }
 
-  let { open = $bindable(), source, customerId = null, ondone }: Props = $props()
+  let { open = $bindable(), source, customerId = null, companyId = null, ondone }: Props = $props()
   const api = useApi()
   let extras = $state<CustomerExtras>(freshExtras())
   function freshExtras(): CustomerExtras {
@@ -40,6 +43,15 @@
   let duplicateChoice = $state("new")
   let error = $state("")
   let busy = $state(false)
+  let preset = $state<Customer | null>(null)
+  let suggestion = $state<Customer | null>(null)
+  let companyKind = $state<"existing" | "create" | "none">("none")
+
+  // `isCompany` kommt abgeleitet aus dem Core (gekennzeichnet oder ohne Namen mit Organisation).
+  const personCard = $derived(picked !== null && !picked.isCompany)
+  const organization = $derived(picked?.organization.trim() ?? "")
+  // Rechnungsfelder gehören zum Empfänger: zur Karte selbst oder zur neu angelegten Firma.
+  const showExtras = $derived(!personCard || companyKind !== "existing")
 
   $effect(() => {
     if (!open) return
@@ -49,6 +61,10 @@
     duplicates = null
     error = ""
     extras = freshExtras()
+    preset = null
+    suggestion = null
+    const presetId = companyId
+    if (presetId) api.customersGet(presetId).then((c) => (preset = c))
   })
 
   $effect(() => {
@@ -75,6 +91,13 @@
       addressIndex = work(c.addresses.map((a) => a.label))
       emailIndex = work(c.emails.map((e) => e.label))
       if (!customerId) {
+        suggestion = null
+        if (c.isCompany) companyKind = "none"
+        else if (companyId) companyKind = "existing"
+        else if (c.organization.trim()) {
+          suggestion = await api.contactsSuggestCompany(c.organization)
+          companyKind = suggestion ? "existing" : "create"
+        } else companyKind = "none"
         const found = await api.contactsMatches(s.reference.externalId, { addressIndex, emailIndex })
         duplicates = found.length ? found : null
         duplicateChoice = found[0]?.customerId ?? "new"
@@ -85,7 +108,7 @@
     }
   }
 
-  const reasonLabels = { email: "gleiche E-Mail", nameAndPostalCode: "gleicher Name und PLZ" } as const
+  const reasonLabels = { email: "gleiche E-Mail", nameAndPostalCode: "gleicher Name und PLZ", nameAndCompany: "gleicher Name und Firma" } as const
 
   async function continueDuplicates() {
     if (!picked) return
@@ -118,9 +141,15 @@
     try {
       const choice = { addressIndex, emailIndex }
       const id = picked.reference.externalId
+      const existing = companyId ?? suggestion?.id
+      const company: CompanyChoice | undefined = !personCard
+        ? undefined
+        : companyKind === "existing" && existing
+          ? { kind: "existing", id: existing }
+          : { kind: companyKind === "create" ? "create" : "none" }
       const customer = customerId
         ? await api.contactsLink(customerId, source.id, id, choice)
-        : await api.contactsCreateCustomer(source.id, id, choice, $state.snapshot(extras))
+        : await api.contactsCreateCustomer(source.id, id, { ...choice, company }, $state.snapshot(extras))
       open = false
       ondone(customer)
     } catch (e) {
@@ -158,7 +187,21 @@
         <Button type="button" data-variant="solid" disabled={busy} onclick={continueDuplicates}>Weiter</Button>
       </div>
     {:else if picked}
-      <p><strong>{picked.organization || `${picked.givenName} ${picked.familyName}`}</strong></p>
+      <p><strong>{personCard ? `${picked.givenName} ${picked.familyName}`.trim() : picked.organization}</strong>{#if personCard && organization} · {organization}{/if}</p>
+      {#if !customerId && personCard}
+        {#if companyId}
+          <p>Wird Kontakt von {preset?.companyName ?? "dieser Firma"}.</p>
+        {:else if organization}
+          <fieldset>
+            <legend>Firma</legend>
+            {#if suggestion}
+              <label><input type="radio" name="company" checked={companyKind === "existing"} onchange={() => (companyKind = "existing")} />Zu Firma {suggestion.companyName} hinzufügen</label>
+            {/if}
+            <label><input type="radio" name="company" checked={companyKind === "create"} onchange={() => (companyKind = "create")} />Firma {organization} neu anlegen</label>
+            <label><input type="radio" name="company" checked={companyKind === "none"} onchange={() => (companyKind = "none")} />Ohne Firma</label>
+          </fieldset>
+        {/if}
+      {/if}
       {#if picked.addresses.length > 1}
         <fieldset>
           <legend>Adresse</legend>
@@ -175,7 +218,7 @@
           {/each}
         </fieldset>
       {/if}
-      {#if !customerId}
+      {#if !customerId && showExtras}
         <fieldset>
           <legend>Umsatzsteuer</legend>
           {#each Object.entries(taxModeLabels) as [value, label] (value)}
@@ -193,7 +236,7 @@
       {#if error}<p role="alert">{error}</p>{/if}
       <div class="dialog-actions">
         <Button type="button" onclick={back}>Zurück</Button>
-        <Button type="button" data-variant="solid" disabled={busy} onclick={submit}>{customerId ? "Verknüpfen" : "Kunden anlegen"}</Button>
+        <Button type="button" data-variant="solid" disabled={busy} onclick={submit}>{customerId ? "Verknüpfen" : "Übernehmen"}</Button>
       </div>
     {:else}
       <Input type="search" aria-label="Kontakte suchen" placeholder="Name oder Firma" bind:value={query} />

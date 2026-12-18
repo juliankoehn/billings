@@ -54,6 +54,7 @@ fn hour_article(t: &TestCore, title: &str) -> Uuid {
             unit_code: "HUR".into(),
             unit_price: dec!(95),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id

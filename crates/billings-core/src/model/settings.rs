@@ -149,6 +149,13 @@ pub struct Settings {
     pub payment_methods: Vec<PaymentMethod>,
     pub zugferd: bool,
     pub design: crate::model::design::InvoiceDesign,
+    /// Status, auf den eine Firma nach ihrer ersten gestellten Rechnung rückt (`None` = aus).
+    /// Ändert sich nur über `StatusService::set_after_first_invoice`.
+    #[ts(optional = nullable)]
+    pub status_after_first_invoice_company: Option<uuid::Uuid>,
+    /// Wie `status_after_first_invoice_company`, für Kontakte.
+    #[ts(optional = nullable)]
+    pub status_after_first_invoice_person: Option<uuid::Uuid>,
 }
 
 impl Default for Settings {
@@ -191,6 +198,8 @@ impl Default for Settings {
             payment_methods: Vec::new(),
             zugferd: true,
             design: Default::default(),
+            status_after_first_invoice_company: None,
+            status_after_first_invoice_person: None,
         }
     }
 }

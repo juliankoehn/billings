@@ -18,6 +18,7 @@ import type { LinkChoice } from "./generated/LinkChoice"
 import type { LinkInfo } from "./generated/LinkInfo"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
+import type { CustomerFilter } from "./generated/CustomerFilter"
 import type { DraftInput } from "./generated/DraftInput"
 import type { ErrorPayload } from "./generated/ErrorPayload"
 import type { Invoice } from "./generated/Invoice"
@@ -46,6 +47,32 @@ import type { InvoiceDesign } from "./generated/InvoiceDesign"
 import type { LetterheadSlot } from "./generated/LetterheadSlot"
 import type { Settings } from "./generated/Settings"
 import type { ValidationIssue } from "./generated/ValidationIssue"
+import type { CustomField } from "./generated/CustomField"
+import type { CustomModel } from "./generated/CustomModel"
+import type { CustomValue } from "./generated/CustomValue"
+import type { FieldFilter } from "./generated/FieldFilter"
+import type { FieldInput } from "./generated/FieldInput"
+import type { FieldPatch } from "./generated/FieldPatch"
+import type { FieldType } from "./generated/FieldType"
+import type { FieldUsage } from "./generated/FieldUsage"
+import type { ListView } from "./generated/ListView"
+import type { Revision } from "./generated/Revision"
+import type { TypeChangePreview } from "./generated/TypeChangePreview"
+import type { Change } from "./generated/Change"
+import type { CrmColor } from "./generated/CrmColor"
+import type { CrmModel } from "./generated/CrmModel"
+import type { CrmStatus } from "./generated/CrmStatus"
+import type { ListFilter } from "./generated/ListFilter"
+import type { Note } from "./generated/Note"
+import type { NoteFilter } from "./generated/NoteFilter"
+import type { NoteInput } from "./generated/NoteInput"
+import type { SavedView } from "./generated/SavedView"
+import type { SavedViewInput } from "./generated/SavedViewInput"
+import type { Tag } from "./generated/Tag"
+import type { TimelinePage } from "./generated/TimelinePage"
+
+/** Werte eigener Felder, nach Feld-ID. */
+export type CustomValues = { [fieldId: string]: CustomValue }
 
 export interface BillingsApi {
   appVersion(): Promise<string>
@@ -64,6 +91,9 @@ export interface BillingsApi {
   sequenceGet(): Promise<NumberSequence>
   sequenceSetNext(next: number): Promise<NumberSequence>
   customersList(query?: string): Promise<Customer[]>
+  customersListFiltered(filter: CustomerFilter): Promise<Customer[]>
+  /** Nicht gelöschte Personen einer Firma. */
+  customersContactsOf(companyId: string): Promise<Customer[]>
   customersGet(id: string): Promise<Customer>
   customersCreate(input: CustomerInput): Promise<Customer>
   customersUpdate(id: string, input: CustomerInput): Promise<Customer>
@@ -87,6 +117,8 @@ export interface BillingsApi {
   integrationsCarddavRemove(): Promise<void>
   integrationsOpenAppleAccount(): Promise<void>
   contactsSwitchSource(to: string | null): Promise<SwitchReport>
+  /** Vorhandene Firma mit dem Namen der Organisation (Groß-/Kleinschreibung egal). */
+  contactsSuggestCompany(organization: string): Promise<Customer | null>
   contactsMatches(externalId: string, choice: LinkChoice): Promise<CustomerMatch[]>
   contactsLinkKeeping(customerId: string, externalId: string, choice: LinkChoice): Promise<Customer>
   invoicesList(status?: InvoiceStatus): Promise<InvoiceSummary[]>
@@ -143,6 +175,65 @@ export interface BillingsApi {
   offersBillPositions(id: string, quantities: PositionQuantity[]): Promise<Invoice>
   offersCreateInstallment(id: string, input: InstallmentInput): Promise<Invoice>
   offersCreateFinalInvoice(id: string): Promise<Invoice>
+  customFields(model: CustomModel): Promise<CustomField[]>
+  customFieldCreate(model: CustomModel, input: FieldInput): Promise<CustomField>
+  customFieldUpdate(id: string, patch: FieldPatch): Promise<CustomField>
+  customFieldsReorder(model: CustomModel, ids: string[]): Promise<void>
+  customFieldArchive(id: string): Promise<CustomField>
+  customFieldRestore(id: string): Promise<CustomField>
+  customFieldUsage(id: string): Promise<FieldUsage>
+  /** Endgültig löschen (nur archivierte Felder); legt vorher eine Sicherung an. */
+  customFieldDelete(id: string): Promise<Revision>
+  customFieldTypePreview(id: string, to: FieldType): Promise<TypeChangePreview>
+  customFieldChangeType(id: string, to: FieldType): Promise<CustomField>
+  /** Änderungsverlauf der Felder, neueste zuerst. */
+  customRevisions(): Promise<Revision[]>
+  customRevisionUndo(nr: number): Promise<Revision>
+  customValues(model: CustomModel, recordId: string): Promise<CustomValues>
+  customValuesAll(model: CustomModel): Promise<Record<string, CustomValues>>
+  customFilter(model: CustomModel, filters: FieldFilter[]): Promise<string[]>
+  listViewGet(list: string): Promise<ListView | null>
+  listViewSave(list: string, view: ListView): Promise<void>
+  /** Status eines Modells (auch archivierte), nach Position. */
+  crmStatuses(model: CrmModel): Promise<CrmStatus[]>
+  crmStatusCreate(model: CrmModel, label: string, color: CrmColor): Promise<CrmStatus>
+  crmStatusUpdate(id: string, label: string, color: CrmColor): Promise<CrmStatus>
+  /** `ids` muss genau die Status des Modells enthalten. */
+  crmStatusesReorder(model: CrmModel, ids: string[]): Promise<void>
+  crmStatusArchive(id: string): Promise<CrmStatus>
+  crmStatusUnarchive(id: string): Promise<CrmStatus>
+  /** Nur ungenutzte Status; sonst Fehler mit Meldung des Core. */
+  crmStatusDelete(id: string): Promise<void>
+  /** Status „Nach erster Rechnung“; `null` = Automatik aus. */
+  crmStatusAfterFirstInvoice(model: CrmModel): Promise<string | null>
+  crmStatusSetAfterFirstInvoice(model: CrmModel, statusId: string | null): Promise<void>
+  /** Alle Tags (auch archivierte), nach Beschriftung. */
+  tagsList(): Promise<Tag[]>
+  tagCreate(label: string, color: CrmColor): Promise<Tag>
+  tagUpdate(id: string, label: string, color: CrmColor): Promise<Tag>
+  tagArchive(id: string): Promise<Tag>
+  tagUnarchive(id: string): Promise<Tag>
+  /** Ersetzt die Tags einer Firma oder eines Kontakts. */
+  customersSetTags(customerId: string, tagIds: string[]): Promise<Customer>
+  /** Setzt nur den Status einer Firma oder eines Kontakts (übrige Felder bleiben). */
+  customersSetStatus(customerId: string, statusId: string): Promise<Customer>
+  /** Änderungsprotokoll, neueste zuerst. */
+  customersChanges(customerId: string): Promise<Change[]>
+  notesList(filter: NoteFilter): Promise<Note[]>
+  notesGet(id: string): Promise<Note>
+  notesCreate(input: NoteInput): Promise<Note>
+  notesUpdate(id: string, input: NoteInput): Promise<Note>
+  notesDelete(id: string): Promise<void>
+  /** Zeitleiste, neueste zuerst; `cursor` = `nextCursor` der vorigen Seite, `limit` Vorgabe 50. */
+  timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, cursor?: string | null): Promise<TimelinePage>
+  /** Gespeicherte Ansichten einer Liste (ohne Standardansicht). */
+  savedViews(list: string): Promise<SavedView[]>
+  /** `id = null` legt an, sonst ersetzen. */
+  savedViewSave(id: string | null, input: SavedViewInput): Promise<SavedView>
+  savedViewRename(id: string, name: string): Promise<SavedView>
+  savedViewDelete(id: string): Promise<void>
+  /** IDs der Datensätze, die alle Filter (Felder, Status, Tags) erfüllen. */
+  customListFilter(model: CustomModel, filters: ListFilter[]): Promise<string[]>
 }
 
 export class ApiError extends Error {

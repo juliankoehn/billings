@@ -274,6 +274,15 @@ pub async fn contacts_link(
     .await
 }
 
+/// Vorhandene Firma mit dem Namen der Organisation einer Karte.
+#[tauri::command]
+pub async fn contacts_suggest_company(
+    core: State<'_, Core>,
+    organization: String,
+) -> R<Option<Customer>> {
+    core.contacts().suggest_company(&organization)
+}
+
 /// Mögliche Dubletten des Kontakts der aktiven Quelle unter den unverknüpften Kunden.
 #[tauri::command]
 pub async fn contacts_matches(

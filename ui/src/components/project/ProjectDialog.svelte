@@ -9,9 +9,12 @@
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
-  import { useApi } from "../../lib/api/client"
+  import { useApi, type CustomValues } from "../../lib/api/client"
+  import type { CustomField } from "../../lib/api/generated/CustomField"
+  import CustomFieldsSection from "../custom/CustomFieldsSection.svelte"
+  import { customErrors } from "../custom/values"
   import type { Article } from "../../lib/api/generated/Article"
-  import type { Customer } from "../../lib/api/generated/Customer"
+  import RecipientPicker from "../recipient/RecipientPicker.svelte"
   import type { Project } from "../../lib/api/generated/Project"
   import { createErrors } from "../../lib/errors.svelte"
   import { formatMoney, parseDecimalDe } from "../../lib/format"
@@ -38,7 +41,6 @@
   const errors = createErrors()
   const id = $props.id()
 
-  let customers = $state<Customer[]>([])
   let catalog = $state<Article[]>([])
   let taxRates = $state<string[]>([])
   let customer = $state<string | null>(null)
@@ -60,7 +62,12 @@
   let newTax = $state("19")
   let localErrors = $state<Record<string, string>>({})
   let saving = $state(false)
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
 
+  /** Ansprechpersonen gehören zur Empfänger-Firma: Wechselt der Empfänger, entfallen sie. */
+  const recipientChanged = $derived(!!project && customer !== project.customerId)
+  const dropsContacts = $derived(recipientChanged && (project?.contacts.length ?? 0) > 0)
   const hourProducts = $derived(catalog.filter((a) => a.unitCode === "HUR" && !rates.some((r) => r.articleId === a.id)))
   const toInput = (v: string | null) => (v ?? "").replace(".", ",")
 
@@ -84,8 +91,15 @@
     rates = (project?.rates ?? []).map((r) => ({
       articleId: r.articleId, title: r.title, catalogPrice: r.catalogPrice, hourlyRate: toInput(r.hourlyRate),
     }))
-    void Promise.all([api.customersList(), api.articlesList(), api.settingsGet()]).then(([c, a, s]) => {
-      customers = c
+    customFields = null
+    customValues = {}
+    const current = project?.id ?? null
+    void Promise.all([api.customFields("project"), current ? api.customValues("project", current) : {}]).then(([f, v]) => {
+      if (!open || (project?.id ?? null) !== current) return
+      customValues = v
+      customFields = f
+    })
+    void Promise.all([api.articlesList(), api.settingsGet()]).then(([a, s]) => {
       catalog = a
       taxRates = s.taxRates
       newTax = s.taxRates[0] ?? "19"
@@ -135,7 +149,7 @@
     const amount = optionalDecimal("budgetAmount", budgetAmount)
     const hours = optionalDecimal("budgetHours", budgetHours)
     const rateValues = rates.map((r, i) => optionalDecimal(`rate.${i}`, r.hourlyRate))
-    if (!customer) localErrors.customerId = "Kunde wählen"
+    if (!customer) localErrors.customerId = "Empfänger wählen"
     if (Object.keys(localErrors).length || !customer) return
     saving = true
     try {
@@ -145,6 +159,8 @@
         budgetAmount: amount ?? null, budgetHours: hours ?? null,
         billingIncrementMinutes: Number(increment), billable, startDate, endDate, includeTimeReport,
         rates: rates.map((r, i) => ({ articleId: r.articleId, hourlyRate: rateValues[i] ?? null })),
+        custom: customFields ? $state.snapshot(customValues) : undefined,
+        contacts: project && !recipientChanged ? project.contacts.map((c) => ({ personId: c.personId, role: c.role })) : [],
       }
       const saved = project ? await api.projectsUpdate(project.id, input) : await api.projectsCreate(input)
       toast(project ? "Projekt gespeichert" : "Projekt angelegt")
@@ -166,17 +182,11 @@
     <DialogTitle>{project ? "Projekt bearbeiten" : "Neues Projekt"}</DialogTitle>
     <DialogDescription>Budget, Laufzeit und Leistungen. Rechnungen und Zeit ordnest du danach zu.</DialogDescription>
     <form onsubmit={save} class="dialog-form">
-      {#if !project && !customerId}
-        <Field invalid={err("customerId") ? true : undefined} class="wide">
-          <FieldLabel>Kunde</FieldLabel>
-          <Select bind:value={customer} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
-            <SelectTrigger><SelectValue placeholder="Kunde wählen" /></SelectTrigger>
-            <SelectContent>
-              {#each customers as c (c.id)}<SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>{/each}
-            </SelectContent>
-          </Select>
-          <FieldError>{err("customerId")}</FieldError>
-        </Field>
+      {#if project || !customerId}
+        <RecipientPicker bind:customerId={customer} withAttention={false} error={err("customerId")} class="wide" />
+        {#if dropsContacts}
+          <p class="hint wide" role="note">Neuer Empfänger: Die Ansprechpersonen werden beim Speichern entfernt.</p>
+        {/if}
       {/if}
       <TextField label="Name" bind:value={name} error={err("name")} placeholder="z. B. Website-Relaunch" />
       <TextField label="Projektnummer" bind:value={number} placeholder={project ? "" : "automatisch"} description={project ? "Steht auf der Rechnung und in der E-Rechnung." : "Leer lassen: nächste Nummer aus dem Nummernkreis."} />
@@ -280,6 +290,9 @@
       </section>
 
       <TextField label="Notizen (intern)" bind:value={notes} multiline class="wide" />
+      {#if customFields}
+        <CustomFieldsSection model="project" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={project !== null} class="wide" />
+      {/if}
       <div class="dialog-actions wide">
         <DialogClose type="button">Abbrechen</DialogClose>
         <Button type="submit" data-variant="solid" disabled={saving}>{project ? "Speichern" : "Projekt anlegen"}</Button>

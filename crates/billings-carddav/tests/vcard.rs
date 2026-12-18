@@ -160,3 +160,57 @@ fn v4_kind_individual_is_kept() {
     let raw = "BEGIN:VCARD\r\nVERSION:4.0\r\nKIND:individual\r\nFN:Max\r\nN:Muster;Max;;;\r\nUID:I\r\nEND:VCARD\r\n";
     assert!(map_vcard("carddav", raw, "i.vcf").is_some());
 }
+
+fn raw_card(body: &str) -> Contact {
+    let raw = format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:K-1\r\n{body}\r\nEND:VCARD\r\n");
+    map_vcard("carddav", &raw, "f").expect("contact")
+}
+
+#[test]
+fn person_with_org_and_phones() {
+    let c = raw_card(
+        "N:Mustermann;Max;;;\r\nFN:Max Mustermann\r\nORG:ACME;\r\nTEL;TYPE=CELL:+49 170 1\r\nTEL;TYPE=WORK,VOICE:+49 431 2",
+    );
+    assert_eq!(
+        (c.given_name.as_str(), c.family_name.as_str()),
+        ("Max", "Mustermann")
+    );
+    assert_eq!(c.organization, "ACME");
+    assert!(!c.is_company);
+    let phones: Vec<_> = c
+        .phones
+        .iter()
+        .map(|p| (p.label.as_str(), p.number.as_str()))
+        .collect();
+    assert_eq!(phones, vec![("work", "+49 431 2"), ("cell", "+49 170 1")]);
+    let f = c.fields(&c.default_choice());
+    assert_eq!(f.first_name, "Max");
+    assert_eq!(f.last_name, "Mustermann");
+    assert_eq!(f.phone, "+49 431 2");
+    assert!(!f.is_company);
+}
+
+#[test]
+fn apple_show_as_company() {
+    let c = raw_card(
+        "N:Mustermann;Max;;;\r\nFN:ACME\r\nORG:ACME;\r\nX-ABShowAs:COMPANY\r\nitem1.TEL:+49 431 2\r\nitem1.X-ABLabel:_$!<Mobile>!$_",
+    );
+    assert!(c.is_company);
+    assert!(c.fields(&c.default_choice()).is_company);
+    assert_eq!(c.phones[0].label, "mobile");
+}
+
+#[test]
+fn empty_name_with_org_is_company() {
+    let c = raw_card("N:;;;;\r\nFN:ACME\r\nORG:ACME");
+    assert_eq!(c.organization, "ACME");
+    assert!(c.fields(&c.default_choice()).is_company);
+}
+
+#[test]
+fn v4_kind_org_and_tel_uri() {
+    let raw = "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:K-2\r\nKIND:org\r\nFN:ACME\r\nORG:ACME\r\nTEL;VALUE=uri;TYPE=work:tel:+49-431-2\r\nEND:VCARD\r\n";
+    let c = map_vcard("carddav", raw, "f").unwrap();
+    assert!(c.is_company);
+    assert_eq!(c.phones[0].number, "+49-431-2");
+}

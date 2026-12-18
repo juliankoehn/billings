@@ -127,7 +127,7 @@ pub struct RenderData {
     return_line: String,
     seller_name: String,
     buyer_lines: Vec<String>,
-    info: Vec<[String; 2]>,
+    pub(super) info: Vec<[String; 2]>,
     intro: String,
     closing: String,
     lines: Vec<RenderLine>,
@@ -354,6 +354,13 @@ pub fn render_data(s: &InvoiceSnapshot, draft: bool) -> RenderData {
     if !seller.vat_id.is_empty() {
         info.push(["Unsere USt-IdNr.".into(), seller.vat_id.clone()]);
     }
+    // Eigene Felder in der eingefrorenen Reihenfolge: Kontakt, Projekt, Dokument.
+    info.extend(
+        s.custom_fields
+            .iter()
+            .filter(|f| f.show_on_documents && !f.value.trim().is_empty())
+            .map(|f| [f.label.clone(), f.value.clone()]),
+    );
 
     let show_rate = {
         let mut rates: Vec<_> = s.lines.iter().map(|l| l.tax_rate).collect();

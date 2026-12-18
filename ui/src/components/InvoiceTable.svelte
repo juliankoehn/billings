@@ -11,10 +11,13 @@
   import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu"
   import { toApiError, useApi } from "../lib/api/client"
   import type { InvoiceSummary } from "../lib/api/generated/InvoiceSummary"
+  import type { CustomList } from "../lib/customList.svelte"
   import { formatDate, formatMoney, todayIso } from "../lib/format"
   import { isOverdue, invoiceKindLabel, isClaim } from "../lib/invoices"
   import { useRouter } from "../lib/router.svelte"
   import { toast } from "../lib/toast"
+  import CustomCells from "./custom/CustomCells.svelte"
+  import CustomHeads from "./custom/CustomHeads.svelte"
   import PaidDialog from "./PaidDialog.svelte"
   import RLabel from "./RLabel.svelte"
   import StatusBadge from "./StatusBadge.svelte"
@@ -26,10 +29,12 @@
     empty?: string
     hideCustomer?: boolean
     unassignable?: boolean
+    /** Eigene Spalten, Sortierung und Filter der Vorgangsliste. */
+    custom?: CustomList
     onchanged: () => void
   }
 
-  const { invoices, loaded, label = "Vorgänge", empty = "Noch keine Vorgänge.", hideCustomer = false, unassignable = false, onchanged }: Props = $props()
+  const { invoices, loaded, label = "Vorgänge", empty = "Noch keine Vorgänge.", hideCustomer = false, unassignable = false, custom, onchanged }: Props = $props()
   const api = useApi()
   const router = useRouter()
   const today = todayIso()
@@ -38,11 +43,13 @@
   let paidOpen = $state(false)
 
   const rank = (i: InvoiceSummary) => (i.status === "draft" ? 0 : isOverdue(i, today) ? 1 : i.status === "issued" ? 2 : 3)
-  const sorted = $derived(
+  const ranked = $derived(
     invoices
       .slice()
       .sort((a, b) => rank(a) - rank(b) || (rank(a) === 2 ? a.dueDate.localeCompare(b.dueDate) : b.invoiceDate.localeCompare(a.invoiceDate))),
   )
+  // Eine eigene Sortierspalte geht vor; bei gleichen Werten bleibt die Rangfolge.
+  const sorted = $derived(custom ? custom.apply(ranked, (i) => i.id) : ranked)
   const rowLabel = (i: InvoiceSummary) => `${i.number ?? "Entwurf"} ${i.customerName}`
 
   async function act(inv: InvoiceSummary, action: unknown) {
@@ -105,11 +112,12 @@
   <thead>
     <tr>
       <th>Nummer</th>
-      {#if !hideCustomer}<th>Kunde</th>{/if}
+      {#if !hideCustomer}<th>Empfänger</th>{/if}
       <th>Datum</th>
       <th>Fällig</th>
       <th class="num">Betrag</th>
       <th>Status</th>
+      {#if custom}<CustomHeads {custom} />{/if}
       <th><span class="sr-only">Aktionen</span></th>
     </tr>
   </thead>
@@ -132,6 +140,7 @@
         <td>{inv.status === "paid" && inv.paidOn ? `bez. ${formatDate(inv.paidOn)}` : inv.status === "draft" ? "—" : formatDate(inv.dueDate)}</td>
         <td class="num amount-cell">{formatMoney(inv.grossTotal)}</td>
         <td><StatusBadge status={inv.status} overdue={isOverdue(inv, today)} /></td>
+        {#if custom}<CustomCells {custom} id={inv.id} />{/if}
         <td class="num">
           <Menu onAction={(value) => act(inv, value)}>
             <MenuTrigger aria-label={`Aktionen für ${rowLabel(inv)}`} class="row-menu"><MoreHorizontal aria-hidden="true" size={18} /></MenuTrigger>
@@ -151,8 +160,8 @@
     {:else}
       {#if loaded}
         <tr>
-          <td colspan={hideCustomer ? 6 : 7} class="empty">
-            {empty}
+          <td colspan={(hideCustomer ? 6 : 7) + (custom?.columns.length ?? 0)} class="empty">
+            {custom?.filters.length ? "Keine Vorgänge in diesem Filter." : empty}
           </td>
         </tr>
       {/if}

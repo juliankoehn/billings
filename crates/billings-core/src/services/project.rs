@@ -1,9 +1,10 @@
 use super::Core;
 use super::customer::load_customer;
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::customer::CustomerKind;
 use crate::model::project::{
-    BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectInput, ProjectOverview, ProjectRate,
-    ProjectStats, ProjectStatus, WeekMinutes,
+    BILLING_INCREMENTS, PROJECT_COLORS, Project, ProjectContact, ProjectContactInput, ProjectInput,
+    ProjectOverview, ProjectRate, ProjectStats, ProjectStatus, WeekMinutes,
 };
 use crate::model::{now, parse_ts, parse_uuid, ts};
 use chrono::{Datelike, NaiveDate};
@@ -53,6 +54,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Project> {
         color: r.get(12)?,
         include_time_report: r.get(13)?,
         rates: Vec::new(),
+        contacts: Vec::new(),
         created_at: parse_ts(&r.get::<_, String>(14)?)?,
         updated_at: parse_ts(&r.get::<_, String>(15)?)?,
     })
@@ -84,7 +86,134 @@ fn load_rates(conn: &Connection, project_id: Uuid) -> Result<Vec<ProjectRate>> {
 fn complete(conn: &Connection, mut p: Project) -> Result<Project> {
     p.customer_name = load_customer(conn, p.customer_id)?.display_name();
     p.rates = load_rates(conn, p.id)?;
+    p.contacts = load_contacts(conn, p.id)?;
     Ok(p)
+}
+
+fn load_contacts(conn: &Connection, project_id: Uuid) -> Result<Vec<ProjectContact>> {
+    let mut stmt = conn.prepare(
+        "SELECT pc.person_id, pc.role, pc.position FROM project_contacts pc
+         JOIN customers c ON c.id = pc.person_id
+         WHERE pc.project_id = ?1 AND c.deleted_at IS NULL ORDER BY pc.position",
+    )?;
+    let rows = stmt
+        .query_map([project_id.to_string()], |r| {
+            Ok(ProjectContact {
+                person_id: parse_uuid(&r.get::<_, String>(0)?)?,
+                role: r.get(1)?,
+                position: r.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(rows)
+}
+
+/// Prüft Ansprechpersonen: nur nicht gelöschte Personen der Empfänger-Firma, keine doppelt;
+/// ist der Empfänger eine Person, bleibt die Liste leer.
+fn check_contacts(
+    conn: &Connection,
+    customer_id: Uuid,
+    contacts: &[ProjectContactInput],
+) -> Result<()> {
+    if contacts.is_empty() {
+        return Ok(());
+    }
+    if load_customer(conn, customer_id)?.kind != CustomerKind::Company {
+        return Err(CoreError::invalid(
+            "contacts",
+            "Ansprechpersonen gibt es nur bei Firmen als Empfänger",
+        ));
+    }
+    let mut issues = Vec::new();
+    let mut seen = Vec::new();
+    for c in contacts {
+        let belongs: bool = conn
+            .query_row(
+                "SELECT kind = 'person' AND deleted_at IS NULL AND company_id IS ?2
+                 FROM customers WHERE id = ?1",
+                params![c.person_id.to_string(), customer_id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if !belongs {
+            issues.push(ValidationIssue::new(
+                "contacts",
+                "Ansprechperson gehört nicht zur Firma des Projekts",
+            ));
+        }
+        if seen.contains(&c.person_id) {
+            issues.push(ValidationIssue::new(
+                "contacts",
+                "Ansprechperson ist doppelt",
+            ));
+        }
+        seen.push(c.person_id);
+    }
+    if issues.is_empty() {
+        Ok(())
+    } else {
+        Err(CoreError::Validation(issues))
+    }
+}
+
+fn write_contacts(conn: &Connection, id: Uuid, contacts: &[ProjectContactInput]) -> Result<()> {
+    conn.execute(
+        "DELETE FROM project_contacts WHERE project_id = ?1",
+        [id.to_string()],
+    )?;
+    for (i, c) in contacts.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO project_contacts (project_id, person_id, role, position)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![
+                id.to_string(),
+                c.person_id.to_string(),
+                c.role.trim(),
+                i as u32
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Erste Ansprechperson des Projekts, sofern `recipient` eine Firma ist und die Person
+/// (noch) zu ihr gehört: Ansprechpartner neuer Rechnungen aus dem Projekt.
+pub(crate) fn first_contact(
+    conn: &Connection,
+    project_id: Uuid,
+    recipient: Uuid,
+) -> Result<Option<Uuid>> {
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT pc.person_id FROM project_contacts pc
+             JOIN customers p ON p.id = pc.person_id
+             JOIN customers c ON c.id = ?2
+             WHERE pc.project_id = ?1 AND c.kind = 'company' AND p.kind = 'person'
+               AND p.deleted_at IS NULL AND p.company_id = ?2
+             ORDER BY pc.position LIMIT 1",
+            params![project_id.to_string(), recipient.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(id.map(|s| parse_uuid(&s)).transpose()?)
+}
+
+/// Entfernt eine Person aus den Projekten einer Firma (Firmenwechsel, Lösen, Löschen);
+/// `company` = `None`: aus allen Projekten.
+pub(crate) fn remove_contact(conn: &Connection, person: Uuid, company: Option<Uuid>) -> Result<()> {
+    match company {
+        Some(c) => conn.execute(
+            "DELETE FROM project_contacts WHERE person_id = ?1
+             AND project_id IN (SELECT id FROM projects WHERE customer_id = ?2)",
+            params![person.to_string(), c.to_string()],
+        )?,
+        None => conn.execute(
+            "DELETE FROM project_contacts WHERE person_id = ?1",
+            [person.to_string()],
+        )?,
+    };
+    Ok(())
 }
 
 pub(crate) fn load_project(conn: &Connection, id: Uuid) -> Result<Project> {
@@ -100,8 +229,13 @@ fn pick_color(id: Uuid) -> String {
     PROJECT_COLORS[(id.as_u128() % PROJECT_COLORS.len() as u128) as usize].to_string()
 }
 
-fn validate(conn: &Connection, input: &ProjectInput) -> Result<()> {
-    load_customer(conn, input.customer_id)?;
+/// `current`: bisheriger Kunde; ein unveränderter Kunde wird nicht erneut als Empfänger geprüft.
+fn validate(conn: &Connection, input: &ProjectInput, current: Option<Uuid>) -> Result<()> {
+    if current == Some(input.customer_id) {
+        load_customer(conn, input.customer_id)?;
+    } else {
+        super::customer::check_recipient(conn, input.customer_id, None)?;
+    }
     let mut issues = Vec::new();
     if input.name.trim().is_empty() {
         issues.push(ValidationIssue::new("name", "Name fehlt"));
@@ -241,7 +375,9 @@ impl ProjectService<'_> {
 
     pub fn create(&self, input: ProjectInput) -> Result<Project> {
         let mut conn = self.core.conn();
-        validate(&conn, &input)?;
+        validate(&conn, &input, None)?;
+        let contacts = input.contacts.clone().unwrap_or_default();
+        check_contacts(&conn, input.customer_id, &contacts)?;
         let id = Uuid::now_v7();
         let color = if input.color.is_empty() {
             pick_color(id)
@@ -276,6 +412,16 @@ impl ProjectService<'_> {
             ],
         )?;
         write_rates(&tx, id, &input)?;
+        write_contacts(&tx, id, &contacts)?;
+        if let Some(values) = &input.custom {
+            super::custom_fields::write_values(
+                &tx,
+                crate::model::custom::CustomModel::Project,
+                id,
+                values,
+                true,
+            )?;
+        }
         tx.commit()?;
         load_project(&conn, id)
     }
@@ -283,7 +429,17 @@ impl ProjectService<'_> {
     pub fn update(&self, id: Uuid, input: ProjectInput) -> Result<Project> {
         let mut conn = self.core.conn();
         let current = load_project(&conn, id)?;
-        validate(&conn, &input)?;
+        validate(&conn, &input, Some(current.customer_id))?;
+        // Ohne Angabe bleiben die Ansprechpersonen; mit neuem Empfänger gehören sie nicht mehr
+        // dazu und entfallen.
+        let contacts = match &input.contacts {
+            Some(c) => Some(c.clone()),
+            None if current.customer_id != input.customer_id => Some(Vec::new()),
+            None => None,
+        };
+        if let Some(c) = &contacts {
+            check_contacts(&conn, input.customer_id, c)?;
+        }
         if current.customer_id != input.customer_id {
             if count(
                 &conn,
@@ -366,12 +522,24 @@ impl ProjectService<'_> {
             ],
         )?;
         write_rates(&tx, id, &input)?;
+        if let Some(c) = &contacts {
+            write_contacts(&tx, id, c)?;
+        }
+        if let Some(values) = &input.custom {
+            super::custom_fields::write_values(
+                &tx,
+                crate::model::custom::CustomModel::Project,
+                id,
+                values,
+                true,
+            )?;
+        }
         tx.commit()?;
         load_project(&conn, id)
     }
 
     pub fn delete(&self, id: Uuid) -> Result<()> {
-        let conn = self.core.conn();
+        let mut conn = self.core.conn();
         load_project(&conn, id)?;
         if count(
             &conn,
@@ -406,7 +574,22 @@ impl ProjectService<'_> {
                 "Projekt hat Angebote – stattdessen abschließen",
             ));
         }
-        conn.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
+        // Die Begleittabelle hat keinen Cascade: ihre Zeile zuerst entfernen.
+        let tx = conn.transaction()?;
+        tx.execute(
+            "DELETE FROM projects_x WHERE project_id = ?1",
+            [id.to_string()],
+        )?;
+        tx.execute(
+            "DELETE FROM project_contacts WHERE project_id = ?1",
+            [id.to_string()],
+        )?;
+        tx.execute(
+            "DELETE FROM note_links WHERE entity = 'project' AND entity_id = ?1",
+            [id.to_string()],
+        )?;
+        tx.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 }

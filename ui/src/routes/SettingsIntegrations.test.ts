@@ -1,17 +1,20 @@
 import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
+import { recordHref } from "../lib/people"
 import { ApiError } from "../lib/api/client"
 import { createFakeApi, type FakeSeed } from "../lib/api/fake"
 import type { Contact } from "../lib/api/generated/Contact"
 
 const card = (id: string, org: string, source: string): Contact => ({
   reference: { source, externalId: id },
-  givenName: "Erika",
-  familyName: "Beispiel",
+  givenName: "",
+  familyName: "",
   organization: org,
   addresses: [{ label: "work", street: "Werkstraße 2", postalCode: "24103", city: "Kiel", country: "DE" }],
   emails: [{ label: "work", address: `${id}@example.org` }],
+  phones: [],
+  isCompany: true,
 })
 
 const extras = {
@@ -36,7 +39,7 @@ test("route_opens_integrations_tab", async () => {
   await open()
   expect(screen.getByRole("tab", { name: "Integrationen" })).toHaveAttribute("aria-selected", "true")
   const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-  expect(tabs.indexOf("Integrationen")).toBe(tabs.indexOf("Daten") + 1)
+  expect(tabs.indexOf("Integrationen")).toBe(tabs.indexOf("Datenmodell") + 1)
   expect(tabs.indexOf("Info")).toBe(tabs.indexOf("Integrationen") + 1)
 })
 
@@ -144,12 +147,13 @@ test("switch_with_links_asks_and_reports", async () => {
   await user.click(screen.getByRole("button", { name: "Speichern" }))
   const dialog = await screen.findByRole("alertdialog")
   expect(
-    within(dialog).getByText("2 Kunden sind mit der Kontakte-App verknüpft. Billings ordnet sie iCloud zu; nicht eindeutig zuordenbare werden entsperrt."),
+    within(dialog).getByText("2 Kontakte sind mit der Kontakte-App verknüpft. Billings ordnet sie iCloud zu; nicht eindeutig zuordenbare werden entsperrt."),
   ).toBeInTheDocument()
   expect((await api.integrationsContactsGet()).active).toBe("mac-contacts")
   await user.click(within(dialog).getByRole("button", { name: "Wechseln" }))
-  expect(await screen.findByText(/1 von 2 Kunden neu verknüpft/)).toBeInTheDocument()
-  expect(within(screen.getByRole("region", { name: "Ergebnis des Wechsels" })).getByRole("link", { name: "B" })).toHaveAttribute("href", `#/customers/${b.id}`)
+  expect(await screen.findByText(/1 von 2 Kontakten neu verknüpft/)).toBeInTheDocument()
+  expect(within(screen.getByRole("region", { name: "Ergebnis des Wechsels" })).getByRole("link", { name: "B" })).toHaveAttribute("href", recordHref(b))
+  expect(screen.getByRole("region", { name: "Ergebnis des Wechsels" }).textContent).not.toMatch(/Kunde/)
   expect((await api.integrationsContactsGet()).active).toBe("carddav")
 })
 

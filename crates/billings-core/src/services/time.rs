@@ -321,8 +321,9 @@ impl TimeService<'_> {
             })
             .collect();
         lines.extend(new_lines);
-        let update = DraftInput {
+        let mut update = DraftInput {
             customer_id: draft.customer_id,
+            attention_id: draft.attention_id,
             invoice_date: draft.invoice_date,
             service_time: draft.service_time.clone(),
             payment_days: draft.payment_days,
@@ -335,13 +336,18 @@ impl TimeService<'_> {
             project_id: Some(project.id),
             time_report: draft.time_report || input.time_report,
             expected_updated_at: None,
+            custom: None,
         };
         // Ein neuer Entwurf bekommt zuerst das Projekt, auch wenn es schon abgeschlossen ist:
         // Restzeit nach dem Abschließen abzurechnen ist der Normalfall.
         let result = if created {
+            // Das Zuordnen setzt die erste Ansprechperson des Projekts; sie bleibt erhalten.
             invoices
                 .assign_project(draft.id, Some(project.id), false)
-                .and_then(|_| invoices.update_draft(draft.id, update))
+                .and_then(|assigned| {
+                    update.attention_id = assigned.attention_id;
+                    invoices.update_draft(draft.id, update)
+                })
         } else {
             invoices.update_draft(draft.id, update)
         };

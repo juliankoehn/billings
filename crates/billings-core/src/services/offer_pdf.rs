@@ -2,10 +2,16 @@
 //! ausgegeben: sie werden dafür in einen `InvoiceSnapshot` mit passendem `DocumentType` übersetzt.
 
 use super::Core;
-use super::customer::load_customer;
+use super::custom_fields::snapshot_fields;
+use super::customer::document_buyer;
+use super::invoice::{resolve_texts, unknown_placeholder_issues};
 use super::offer::{OfferService, load_offer};
 use super::settings::load_settings;
-use crate::error::Result;
+use crate::custom_text::{
+    PlaceholderValues, attention_values, document_values, placeholder_values,
+};
+use crate::error::{CoreError, Result};
+use crate::model::custom::CustomModel;
 use crate::model::customer::Customer;
 use crate::model::invoice::{
     DocumentType, Invoice, InvoiceKind, InvoiceSnapshot, InvoiceStatus, Line, ServiceTime,
@@ -16,7 +22,7 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension};
 use uuid::Uuid;
 
-/// Kunde wie beim Annehmen eingefroren, sonst der aktuelle.
+/// Empfänger wie beim Annehmen eingefroren, sonst der aktuelle samt Ansprechpartner.
 pub(crate) fn offer_customer(conn: &Connection, offer: &Offer) -> Result<Customer> {
     let snapshot: Option<String> = conn
         .query_row(
@@ -28,7 +34,7 @@ pub(crate) fn offer_customer(conn: &Connection, offer: &Offer) -> Result<Custome
         .flatten();
     match snapshot {
         Some(json) => Ok(serde_json::from_str::<OfferSnapshot>(&json)?.customer),
-        None => load_customer(conn, offer.customer_id),
+        None => document_buyer(conn, offer.customer_id, offer.attention_id),
     }
 }
 
@@ -38,6 +44,87 @@ pub(crate) struct DocumentText<'a> {
     pub date: NaiveDate,
     pub intro: &'a str,
     pub closing: &'a str,
+    /// Unbekannte Platzhalter sind ein Fehler (Auftragsbestätigung), sonst bleibt der Text
+    /// unaufgelöst (Vorschau).
+    pub strict: bool,
+}
+
+/// Datensätze, deren eigene Felder auf dem Angebot erscheinen: Kontakt, Projekt (falls
+/// zugeordnet) und das Angebot selbst, in dieser Reihenfolge.
+pub(crate) fn offer_custom_records(offer: &Offer) -> [(CustomModel, Option<Uuid>); 3] {
+    [
+        (CustomModel::Customer, Some(offer.customer_id)),
+        (CustomModel::Project, offer.project_id),
+        (CustomModel::Offer, Some(offer.id)),
+    ]
+}
+
+/// Snapshot der Annahme; `None`, solange das Angebot nicht angenommen ist.
+fn frozen_snapshot(conn: &Connection, offer: &Offer) -> Result<Option<OfferSnapshot>> {
+    let snapshot: Option<String> = conn
+        .query_row(
+            "SELECT snapshot FROM offers WHERE id = ?1",
+            [offer.id.to_string()],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    Ok(match snapshot {
+        Some(json) => Some(serde_json::from_str::<OfferSnapshot>(&json)?),
+        None => None,
+    })
+}
+
+/// Setzt die eigenen Felder von Kontakt, Projekt und Angebot ins Dokument und löst die
+/// Platzhalter in Einleitungs- und Schlusstext auf. Ein angenommenes Angebot liest sie aus
+/// seinem Snapshot, sonst aus dem aktuellen Stand; das Angebot selbst zeigt dann die beim
+/// Annehmen aufgelösten Texte und löst nichts neu auf. Gibt die unbekannten Platzhalter
+/// zurück; `strict` macht sie zum Fehler, sonst bleibt der betroffene Text unaufgelöst.
+pub(crate) fn attach_offer_custom(
+    conn: &Connection,
+    offer: &Offer,
+    snap: &mut InvoiceSnapshot,
+    strict: bool,
+) -> Result<Vec<String>> {
+    let records = offer_custom_records(offer);
+    let values = match frozen_snapshot(conn, offer)? {
+        Some(OfferSnapshot {
+            custom_fields,
+            resolved_intro: Some(intro),
+            resolved_closing: Some(closing),
+            ..
+        }) if snap.document == DocumentType::Offer => {
+            snap.custom_fields = custom_fields;
+            snap.intro_text = intro;
+            snap.closing_text = closing;
+            return Ok(Vec::new());
+        }
+        Some(frozen) => {
+            // Bekannt sind die heutigen und die eingefrorenen Felder; Werte nur aus dem Snapshot.
+            let mut map = placeholder_values(conn, &records, &snap.currency)?.0;
+            map.values_mut().for_each(|v| *v = None);
+            for f in &frozen.custom_fields {
+                map.insert(
+                    format!("{}.{}", f.model.placeholder_prefix(), f.key),
+                    Some(f.value.clone()),
+                );
+            }
+            snap.custom_fields = frozen.custom_fields;
+            // Der Ansprechpartner ist nicht eingefroren: er wird wie bei der Annahme gesetzt
+            // aus seinem aktuellen Stand gelesen.
+            map.extend(attention_values(conn, offer.attention_id, &snap.currency)?.0);
+            PlaceholderValues(map)
+        }
+        None => {
+            snap.custom_fields = snapshot_fields(conn, &records, &snap.currency)?;
+            document_values(conn, &records, offer.attention_id, &snap.currency)?
+        }
+    };
+    let unknown = resolve_texts(&values, &mut snap.intro_text, &mut snap.closing_text);
+    if strict && !unknown.is_empty() {
+        return Err(CoreError::Validation(unknown_placeholder_issues(&unknown)));
+    }
+    Ok(unknown.into_iter().flat_map(|(_, u)| u).collect())
 }
 
 /// Übersetzt ein Angebot in die Druckdaten. Für die Auftragsbestätigung entfallen
@@ -80,6 +167,7 @@ pub(crate) fn offer_snapshot(
         cancels_id: None,
         cancelled_by_id: None,
         customer_id: offer.customer_id,
+        attention_id: offer.attention_id,
         invoice_date: text.date,
         service_time: ServiceTime::Date { date: text.date },
         payment_days: 0,
@@ -132,6 +220,7 @@ pub(crate) fn offer_snapshot(
         name,
         number: offer_project_number(conn, offer).unwrap_or_default(),
     });
+    attach_offer_custom(conn, offer, &mut snap, text.strict)?;
     super::invoice::attach_design(
         core,
         &settings,
@@ -168,6 +257,7 @@ impl OfferService<'_> {
                 date: offer.offer_date,
                 intro: &offer.intro_text,
                 closing: &offer.closing_text,
+                strict: false,
             },
         )?;
         Ok((snap, draft))

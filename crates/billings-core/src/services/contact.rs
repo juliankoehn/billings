@@ -1,8 +1,13 @@
 use super::Core;
 use super::customer::{apply_contact_fields, load_customer};
-use crate::contact::{Contact, ContactField, ContactFields, ContactSource, LinkChoice};
+use crate::contact::{
+    CompanyChoice, Contact, ContactField, ContactFields, ContactSource, LinkChoice,
+};
+use crate::db::fold_case;
 use crate::error::{CoreError, Result};
-use crate::model::customer::{Customer, CustomerInput, EInvoiceFormat};
+use crate::model::customer::{
+    Customer, CustomerInput, CustomerKind, EInvoiceFormat, full_name, split_name,
+};
 use crate::model::{now, parse_ts, ts};
 use crate::tax::TaxMode;
 use chrono::{DateTime, Utc};
@@ -54,11 +59,34 @@ fn field_value(c: &Customer, f: ContactField) -> &str {
     match f {
         ContactField::CompanyName => &c.company_name,
         ContactField::ContactName => &c.contact_name,
+        ContactField::FirstName => &c.first_name,
+        ContactField::LastName => &c.last_name,
         ContactField::Street => &c.street,
         ContactField::PostalCode => &c.postal_code,
         ContactField::City => &c.city,
         ContactField::Country => &c.country,
         ContactField::Email => &c.email,
+        ContactField::Phone => &c.phone,
+    }
+}
+
+/// Felder, die das Adressbuch bei diesem Datensatz führt (Abgleich, Sperre, Verknüpfen):
+/// Firma → Name, Adresse, E-Mail, Telefon; Person → Vorname, Nachname, E-Mail, Telefon und die
+/// Adresse nur ohne Firma. `contact_name` ist abgeleitet und wird nie verglichen.
+fn compared(c: &Customer, f: ContactField) -> bool {
+    led(c.kind, c.company_id.is_some(), f)
+}
+
+fn led(kind: CustomerKind, has_company: bool, f: ContactField) -> bool {
+    match (kind, f) {
+        (_, ContactField::ContactName) => false,
+        (_, ContactField::Email | ContactField::Phone) => true,
+        (CustomerKind::Company, ContactField::CompanyName) => true,
+        (CustomerKind::Company, ContactField::FirstName | ContactField::LastName) => false,
+        (CustomerKind::Person, ContactField::CompanyName) => false,
+        (CustomerKind::Person, ContactField::FirstName | ContactField::LastName) => true,
+        (CustomerKind::Company, f) => f.is_address(),
+        (CustomerKind::Person, f) => f.is_address() && !has_company,
     }
 }
 
@@ -66,11 +94,14 @@ fn input_value(i: &CustomerInput, f: ContactField) -> &str {
     match f {
         ContactField::CompanyName => &i.company_name,
         ContactField::ContactName => &i.contact_name,
+        ContactField::FirstName => &i.first_name,
+        ContactField::LastName => &i.last_name,
         ContactField::Street => &i.street,
         ContactField::PostalCode => &i.postal_code,
         ContactField::City => &i.city,
         ContactField::Country => &i.country,
         ContactField::Email => &i.email,
+        ContactField::Phone => &i.phone,
     }
 }
 
@@ -81,7 +112,7 @@ pub(crate) fn ensure_contact_fields_unchanged(
 ) -> Result<()> {
     let issues: Vec<_> = ContactField::ALL
         .iter()
-        .filter(|f| field_value(current, **f) != input_value(input, **f))
+        .filter(|f| compared(current, **f) && field_value(current, **f) != input_value(input, **f))
         .map(|f| crate::error::ValidationIssue::new(f.key(), "Wird vom Adressbuch geführt"))
         .collect();
     if issues.is_empty() {
@@ -132,6 +163,8 @@ pub struct FieldDecision {
 pub enum MatchReason {
     Email,
     NameAndPostalCode,
+    /// Person: gleicher Name und gleiche Firma.
+    NameAndCompany,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -146,12 +179,10 @@ pub struct CustomerMatch {
 
 const MAX_MATCHES: usize = 5;
 
-/// Vergleichsform: getrimmt, kleingeschrieben, Leerraumfolgen zu einem Leerzeichen.
+/// Vergleichsform: getrimmt, Leerraumfolgen zu einem Leerzeichen, Groß-/Kleinschreibung
+/// gefaltet (`fold_case`, `ß` = `ss`).
 fn norm(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    fold_case(&s.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
 struct LinkRow {
@@ -159,17 +190,23 @@ struct LinkRow {
     external_id: String,
     choice: LinkChoice,
     base: ContactFields,
+    /// Abgleichsstand von vor der Trennung in Vor- und Nachname (ohne `firstName`).
+    legacy: bool,
 }
 
 fn fields_of(c: &Customer) -> ContactFields {
     ContactFields {
         company_name: c.company_name.clone(),
         contact_name: c.contact_name.clone(),
+        first_name: c.first_name.clone(),
+        last_name: c.last_name.clone(),
         street: c.street.clone(),
         postal_code: c.postal_code.clone(),
         city: c.city.clone(),
         country: c.country.clone(),
         email: c.email.clone(),
+        phone: c.phone.clone(),
+        is_company: c.kind == CustomerKind::Company,
     }
 }
 
@@ -178,23 +215,75 @@ fn set_field(f: &mut ContactFields, field: ContactField, value: &str) {
     match field {
         ContactField::CompanyName => f.company_name = v,
         ContactField::ContactName => f.contact_name = v,
+        ContactField::FirstName => f.first_name = v,
+        ContactField::LastName => f.last_name = v,
         ContactField::Street => f.street = v,
         ContactField::PostalCode => f.postal_code = v,
         ContactField::City => f.city = v,
         ContactField::Country => f.country = v,
         ContactField::Email => f.email = v,
+        ContactField::Phone => f.phone = v,
     }
 }
 
-fn apply_fields(mut input: CustomerInput, f: &ContactFields) -> CustomerInput {
-    input.company_name = f.company_name.clone();
-    input.contact_name = f.contact_name.clone();
-    input.street = f.street.clone();
-    input.postal_code = f.postal_code.clone();
-    input.city = f.city.clone();
-    input.country = f.country.clone();
+/// Vor- und Nachname aus den Feldern; fehlen beide, aus `contact_name` geteilt.
+pub(crate) fn name_parts(f: &ContactFields) -> (String, String) {
+    if f.first_name.trim().is_empty() && f.last_name.trim().is_empty() {
+        split_name(&f.contact_name)
+    } else {
+        (
+            f.first_name
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" "),
+            f.last_name.split_whitespace().collect::<Vec<_>>().join(" "),
+        )
+    }
+}
+
+/// Übernimmt die vom Adressbuch geführten Felder in die Eingabe, je nach Art des Datensatzes
+/// (siehe [`led`]). `contact_name` und der Firmenname einer Person bleiben abgeleitet.
+pub(crate) fn apply_fields(mut input: CustomerInput, f: &ContactFields) -> CustomerInput {
+    let has_company = input.company_id.is_some();
+    match input.kind {
+        CustomerKind::Company => {
+            input.company_name = f.company_name.clone();
+        }
+        CustomerKind::Person => {
+            (input.first_name, input.last_name) = name_parts(f);
+            input.contact_name = full_name(&input.first_name, &input.last_name);
+        }
+    }
+    if led(input.kind, has_company, ContactField::Street) {
+        input.street = f.street.clone();
+        input.postal_code = f.postal_code.clone();
+        input.city = f.city.clone();
+        input.country = f.country.clone();
+    }
     input.email = f.email.clone();
+    input.phone = f.phone.clone();
     input
+}
+
+/// Liest einen gespeicherten Abgleichsstand; `legacy`, wenn ihm Vor- und Nachname fehlen.
+fn parse_base(raw: &str) -> Result<(ContactFields, bool)> {
+    let value: serde_json::Value = serde_json::from_str(raw)?;
+    let legacy = value.get("firstName").is_none();
+    Ok((serde_json::from_value(value)?, legacy))
+}
+
+/// Ergänzt einen alten Abgleichsstand um die damals unbekannten Felder, damit der erste Abgleich
+/// nach dem Update nichts meldet, was sich im Adressbuch nicht geändert hat: Hieß der Kontakt
+/// schon so, gilt die heutige Teilung des Namens; sonst die Teilung des alten Namens. Telefon war
+/// nie geführt und gilt als unverändert.
+fn upgrade_base(base: &mut ContactFields, now: &ContactFields) {
+    if norm(&base.contact_name) == norm(&now.contact_name) {
+        base.first_name = now.first_name.clone();
+        base.last_name = now.last_name.clone();
+    } else {
+        (base.first_name, base.last_name) = split_name(&base.contact_name);
+    }
+    base.phone = now.phone.clone();
 }
 
 /// Kunde, dessen Verknüpfung beim Quellenwechsel nicht übertragen werden konnte.
@@ -288,6 +377,7 @@ fn choice_for(contact: &Contact, base: &ContactFields) -> LinkChoice {
     LinkChoice {
         address_index,
         email_index,
+        company: CompanyChoice::None,
     }
 }
 
@@ -359,7 +449,7 @@ impl ContactService<'_> {
         match holder {
             Some(h) if Some(h.clone()) != except.map(|e| e.to_string()) => Err(CoreError::invalid(
                 "externalId",
-                "Kontakt ist bereits mit einem Kunden verknüpft",
+                "Kontakt ist bereits verknüpft",
             )),
             _ => Ok(()),
         }
@@ -405,27 +495,93 @@ impl ContactService<'_> {
     ) -> Result<Customer> {
         let contact = fetch(source, external_id)?;
         let fields = contact.fields(&choice);
-        let input = apply_fields(
-            CustomerInput {
-                vat_id: extra.vat_id,
-                leitweg_id: extra.leitweg_id,
-                note: extra.note,
-                tax_mode: extra.tax_mode,
-                payment_days: extra.payment_days,
-                payment_method_ids: extra.payment_method_ids,
-                e_invoice_format: extra.e_invoice_format,
-                ..Default::default()
-            },
-            &fields,
-        );
+        // Rechnungsfelder gehören zum Empfänger: zur Karte selbst oder zur neuen Firma.
+        let billing = CustomerInput {
+            vat_id: extra.vat_id,
+            leitweg_id: extra.leitweg_id,
+            note: extra.note,
+            tax_mode: extra.tax_mode,
+            payment_days: extra.payment_days,
+            payment_method_ids: extra.payment_method_ids,
+            e_invoice_format: extra.e_invoice_format,
+            ..Default::default()
+        };
         // Prüfen, anlegen und verknüpfen unter einer Sperre und in einer Transaktion.
         let conn = self.core.conn();
         let tx = conn.unchecked_transaction()?;
         self.ensure_free(&tx, source.id(), external_id, None)?;
-        let customer = self.core.customers().create_on(&tx, input)?;
+        let input = if fields.is_company {
+            CustomerInput {
+                kind: CustomerKind::Company,
+                ..billing
+            }
+        } else {
+            let company_id = match choice.company {
+                CompanyChoice::None => None,
+                CompanyChoice::Existing { id } => Some(id),
+                CompanyChoice::Create => {
+                    if fields.company_name.is_empty() {
+                        return Err(CoreError::invalid(
+                            "companyName",
+                            "Der Kontakt hat keine Firma",
+                        ));
+                    }
+                    // Adresse der Karte (auch keine) geht an die Firma; E-Mail und Telefon bleiben bei der
+                    // Person. Die Anschrift wird erst Pflicht, wenn ein Dokument das Haus verlässt.
+                    let company = self.core.customers().create_with(
+                        &tx,
+                        CustomerInput {
+                            kind: CustomerKind::Company,
+                            company_name: fields.company_name.clone(),
+                            street: fields.street.clone(),
+                            postal_code: fields.postal_code.clone(),
+                            city: fields.city.clone(),
+                            country: fields.country.clone(),
+                            ..billing.clone()
+                        },
+                        crate::model::crm::ChangeSource::Addressbook,
+                    )?;
+                    Some(company.id)
+                }
+            };
+            // Personen mit Firma sind keine Empfänger; ihre Rechnungsfelder blieben ungenutzt.
+            let base = if company_id.is_none() {
+                billing
+            } else {
+                CustomerInput::default()
+            };
+            CustomerInput {
+                kind: CustomerKind::Person,
+                company_id,
+                ..base
+            }
+        };
+        let customer = self.core.customers().create_with(
+            &tx,
+            apply_fields(input, &fields),
+            crate::model::crm::ChangeSource::Addressbook,
+        )?;
         self.store_link(&tx, customer.id, source.id(), external_id, &choice, &fields)?;
         tx.commit()?;
         load_customer(&conn, customer.id)
+    }
+
+    /// Bestehende, nicht gelöschte Firma mit diesem Namen (Groß-/Kleinschreibung und Leerraum
+    /// gefaltet), für den Vorschlag „Zu Firma X hinzufügen“.
+    pub fn suggest_company(&self, organization: &str) -> Result<Option<Customer>> {
+        let wanted = norm(organization);
+        if wanted.is_empty() {
+            return Ok(None);
+        }
+        Ok(self
+            .core
+            .customers()
+            .list_filtered(crate::model::customer::CustomerFilter {
+                kind: Some(CustomerKind::Company),
+                ..Default::default()
+            })?
+            .into_iter()
+            .find(|c| norm(&c.company_name) == wanted))
     }
 
     pub fn link(
@@ -442,11 +598,15 @@ impl ContactService<'_> {
         self.ensure_free(&conn, source.id(), external_id, Some(customer_id))?;
         let lost: Vec<_> = ContactField::ALL
             .iter()
-            .filter(|f| !field_value(&current, **f).is_empty() && fields.get(**f).is_empty())
+            .filter(|f| {
+                compared(&current, **f)
+                    && !field_value(&current, **f).is_empty()
+                    && fields.get(**f).is_empty()
+            })
             .map(|f| {
                 crate::error::ValidationIssue::new(
                     f.key(),
-                    "Der Kontakt hat dafür keinen Wert; der Kunde würde Daten verlieren",
+                    "Der Kontakt hat dafür keinen Wert; hier würden Daten verloren gehen",
                 )
             })
             .collect();
@@ -498,13 +658,19 @@ impl ContactService<'_> {
             .filter(|e| !e.is_empty())
             .collect();
         let plz = norm(&fields.postal_code);
-        // Anzeigename beider Seiten: Firma, sonst Ansprechpartner.
-        let name = if fields.company_name.is_empty() {
-            norm(&fields.contact_name)
+        let org = norm(&fields.company_name);
+        // Firmenkarte: Firmenname; Personenkarte: voller Name.
+        let (kind, name) = if fields.is_company {
+            (CustomerKind::Company, org.clone())
         } else {
-            norm(&fields.company_name)
+            (CustomerKind::Person, norm(&fields.contact_name))
         };
         let customers = self.core.customers().list(None)?;
+        let company_names: std::collections::HashMap<Uuid, String> = customers
+            .iter()
+            .filter(|c| c.kind == CustomerKind::Company)
+            .map(|c| (c.id, norm(&c.company_name)))
+            .collect();
         let conn = self.core.conn();
         let mut by_email = Vec::new();
         let mut by_name = Vec::new();
@@ -513,12 +679,20 @@ impl ContactService<'_> {
                 continue;
             }
             let email = norm(&c.email);
+            let same_name = !name.is_empty() && c.kind == kind && norm(&c.display_name()) == name;
             let reason = if !email.is_empty() && emails.contains(&email) {
                 MatchReason::Email
-            } else if !name.is_empty()
+            } else if same_name
+                && kind == CustomerKind::Person
+                && !org.is_empty()
+                && c.company_id.and_then(|id| company_names.get(&id)) == Some(&org)
+            {
+                MatchReason::NameAndCompany
+            } else if same_name
                 && !plz.is_empty()
-                && norm(&c.display_name()) == name
                 && norm(&c.postal_code) == plz
+                // Personen ohne Firma (Privatkunden) über Name und PLZ, wie bisher.
+                && (kind == CustomerKind::Company || (org.is_empty() && c.company_id.is_none()))
             {
                 MatchReason::NameAndPostalCode
             } else {
@@ -532,7 +706,7 @@ impl ContactService<'_> {
             };
             match reason {
                 MatchReason::Email => by_email.push(m),
-                MatchReason::NameAndPostalCode => by_name.push(m),
+                MatchReason::NameAndPostalCode | MatchReason::NameAndCompany => by_name.push(m),
             }
         }
         by_email.extend(by_name);
@@ -720,14 +894,17 @@ impl ContactService<'_> {
             if only.is_some_and(|o| o != customer_id) {
                 continue;
             }
+            let (base, legacy) = parse_base(&base)?;
             out.push(LinkRow {
                 customer_id,
                 external_id,
                 choice: LinkChoice {
                     address_index,
                     email_index,
+                    company: CompanyChoice::None,
                 },
-                base: serde_json::from_str(&base)?,
+                base,
+                legacy,
             });
         }
         Ok(out)
@@ -761,7 +938,9 @@ impl ContactService<'_> {
         Ok(out)
     }
 
-    /// Meldet Kunden, deren Kontakt sich seit dem letzten Abgleich geändert hat. Liest nur.
+    /// Meldet Kunden, deren Kontakt sich seit dem letzten Abgleich geändert hat. Schreibt nur
+    /// einen alten Abgleichsstand hochgestuft zurück, damit spätere Änderungen der damals nicht
+    /// geführten Felder (Telefon, Vor-/Nachname) gemeldet werden.
     pub fn check(&self, source: &dyn ContactSource) -> Result<Vec<ContactChange>> {
         let rows = self.rows(&self.core.conn(), source.id(), None)?;
         let mut out = Vec::new();
@@ -786,10 +965,25 @@ impl ContactService<'_> {
                 continue;
             };
             let now_fields = contact.fields(&row.choice);
+            let mut base = row.base;
+            if row.legacy {
+                upgrade_base(&mut base, &now_fields);
+                conn.execute(
+                    "UPDATE contact_links SET base = ?4
+                     WHERE customer_id = ?1 AND machine_id = ?2 AND source = ?3",
+                    params![
+                        row.customer_id.to_string(),
+                        self.core.machine_id().to_string(),
+                        source.id(),
+                        serde_json::to_string(&base)?
+                    ],
+                )?;
+            }
             let fields: Vec<FieldChange> = ContactField::ALL
                 .iter()
                 .filter(|f| {
-                    now_fields.get(**f) != row.base.get(**f)
+                    compared(&customer, **f)
+                        && now_fields.get(**f) != base.get(**f)
                         && now_fields.get(**f) != field_value(&customer, **f)
                 })
                 .map(|f| FieldChange {

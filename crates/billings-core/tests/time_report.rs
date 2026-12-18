@@ -24,6 +24,7 @@ fn article(t: &TestCore, title: &str) -> Uuid {
             unit_code: "HUR".into(),
             unit_price: dec!(95),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id
@@ -149,6 +150,7 @@ fn time_report_frozen_on_issue() {
                 unit_code: "HUR".into(),
                 unit_price: dec!(95),
                 tax_rate: dec!(19),
+                custom: None,
             },
         )
         .unwrap();

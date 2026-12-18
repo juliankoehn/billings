@@ -1,4 +1,5 @@
 use crate::calc::Totals;
+use crate::model::custom::{CustomValues, SnapshotField};
 use crate::model::customer::Customer;
 use chrono::{DateTime, NaiveDate, Utc};
 use rust_decimal::Decimal;
@@ -198,6 +199,10 @@ pub struct OfferLineInput {
 #[ts(export)]
 pub struct OfferInput {
     pub customer_id: Uuid,
+    /// Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub attention_id: Option<Uuid>,
     #[serde(default)]
     pub project_id: Option<Uuid>,
     pub offer_date: NaiveDate,
@@ -215,6 +220,10 @@ pub struct OfferInput {
     #[serde(default)]
     #[ts(optional)]
     pub expected_updated_at: Option<DateTime<Utc>>,
+    /// Eigene Werte des Angebots; `None` lässt sie unverändert, `Some` ersetzt sie.
+    #[serde(default)]
+    #[ts(optional)]
+    pub custom: Option<CustomValues>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -260,6 +269,17 @@ pub struct OfferSnapshot {
     pub totals: Totals,
     #[serde(default)]
     pub payment_plan: Vec<PaymentPlanItem>,
+    /// Beim Annehmen eingefrorene eigene Felder (Kontakt, Projekt, Angebot); fehlt bei alten
+    /// Snapshots.
+    #[serde(default)]
+    pub custom_fields: Vec<SnapshotField>,
+    /// Einleitungstext mit beim Annehmen aufgelösten Platzhaltern, wie er im PDF steht; fehlt
+    /// bei alten Snapshots.
+    #[serde(default)]
+    pub resolved_intro: Option<String>,
+    /// Schlusstext mit beim Annehmen aufgelösten Platzhaltern; fehlt bei alten Snapshots.
+    #[serde(default)]
+    pub resolved_closing: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -307,6 +327,10 @@ pub struct Offer {
     pub state: OfferState,
     pub customer_id: Uuid,
     pub customer_name: String,
+    /// Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub attention_id: Option<Uuid>,
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub offer_date: NaiveDate,

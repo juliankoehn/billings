@@ -129,6 +129,7 @@ fn stored_index_out_of_range_falls_back_to_default() {
             LinkChoice {
                 address_index: 7,
                 email_index: 7,
+                ..Default::default()
             },
             CustomerExtras::default(),
         )

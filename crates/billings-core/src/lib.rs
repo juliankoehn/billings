@@ -1,5 +1,6 @@
 pub mod calc;
 pub mod contact;
+pub mod custom_text;
 pub mod db;
 pub mod einvoice;
 pub mod error;

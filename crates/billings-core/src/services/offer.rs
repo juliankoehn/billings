@@ -1,8 +1,16 @@
 use super::Core;
-use super::customer::load_customer;
+use super::custom_fields::{copy_values, required_issues, snapshot_fields, write_values};
+use super::customer::{
+    address_issue, attention_if_valid, check_recipient, document_buyer, load_customer,
+    recipient_issues, require_address, settle_recipient,
+};
+use super::invoice::{resolve_texts, unknown_placeholder_issues};
+use super::offer_pdf::offer_custom_records;
 use super::settings::load_settings;
 use crate::calc::{LineCalcInput, Totals, compute_totals};
+use crate::custom_text::document_values;
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomModel;
 use crate::model::customer::Customer;
 use crate::model::invoice::{DraftInput, Invoice, InvoiceKind, InvoiceStatus, LineInput};
 use crate::model::offer::*;
@@ -19,7 +27,7 @@ pub struct OfferService<'a> {
 }
 
 const COLUMNS: &str = "id, number, status, customer_id, project_id, offer_date, valid_until, title, \
-    intro_text, closing_text, snapshot, accepted_at, created_at, updated_at";
+    intro_text, closing_text, snapshot, accepted_at, created_at, updated_at, attention_id";
 
 fn conv<E: std::error::Error + Send + Sync + 'static>(e: E) -> rusqlite::Error {
     rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e))
@@ -54,6 +62,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
             state: OfferState::Draft,
             customer_id: parse_uuid(&r.get::<_, String>(3)?)?,
             customer_name: String::new(),
+            attention_id: opt_uuid(r, 14)?,
             project_id: opt_uuid(r, 4)?,
             project_name: None,
             offer_date: date(r, 5)?,
@@ -412,13 +421,13 @@ impl OfferService<'_> {
 
     pub fn create_draft(&self, customer_id: Uuid, today: NaiveDate) -> Result<Offer> {
         let conn = self.core.conn();
-        load_customer(&conn, customer_id)?;
+        check_recipient(&conn, customer_id, None)?;
         let settings = load_settings(&conn)?;
         let id = Uuid::now_v7();
         let t = ts(now());
         conn.execute(
             &format!(
-                "INSERT INTO offers ({COLUMNS}) VALUES (?1, NULL, 'draft', ?2, NULL, ?3, ?4, '', ?5, ?6, NULL, NULL, ?7, ?7)"
+                "INSERT INTO offers ({COLUMNS}) VALUES (?1, NULL, 'draft', ?2, NULL, ?3, ?4, '', ?5, ?6, NULL, NULL, ?7, ?7, NULL)"
             ),
             params![
                 id.to_string(),
@@ -433,7 +442,7 @@ impl OfferService<'_> {
         load_offer(&conn, id, today)
     }
 
-    pub fn update_draft(&self, id: Uuid, input: OfferInput) -> Result<Offer> {
+    pub fn update_draft(&self, id: Uuid, mut input: OfferInput) -> Result<Offer> {
         let mut conn = self.core.conn();
         let current = load_offer(&conn, id, today_local())?;
         if !matches!(current.status, OfferStatus::Draft | OfferStatus::Open) {
@@ -451,11 +460,17 @@ impl OfferService<'_> {
                 "Das Angebot wurde inzwischen geändert – bitte neu laden",
             ));
         }
+        input.attention_id = settle_recipient(
+            &conn,
+            (current.customer_id, current.attention_id),
+            input.customer_id,
+            input.attention_id,
+        )?;
         validate(&conn, &input, current.project_id)?;
         let tx = conn.transaction()?;
         tx.execute(
             "UPDATE offers SET customer_id=?2, project_id=?3, offer_date=?4, valid_until=?5, title=?6,
-             intro_text=?7, closing_text=?8, updated_at=?9 WHERE id=?1",
+             intro_text=?7, closing_text=?8, updated_at=?9, attention_id=?10 WHERE id=?1",
             params![
                 id.to_string(),
                 input.customer_id.to_string(),
@@ -465,7 +480,8 @@ impl OfferService<'_> {
                 input.title.trim(),
                 input.intro_text,
                 input.closing_text,
-                ts(now())
+                ts(now()),
+                input.attention_id.map(|a| a.to_string())
             ],
         )?;
         insert_lines(&tx, id, &input.lines)?;
@@ -481,12 +497,16 @@ impl OfferService<'_> {
             "UPDATE offers SET payment_plan = ?2 WHERE id = ?1",
             params![id.to_string(), serde_json::to_string(&plan)?],
         )?;
+        // Pflichtfelder blockieren erst das Abschließen, nicht das Speichern.
+        if let Some(values) = &input.custom {
+            write_values(&tx, CustomModel::Offer, id, values, false)?;
+        }
         tx.commit()?;
         load_offer(&conn, id, today_local())
     }
 
     pub fn delete_draft(&self, id: Uuid) -> Result<()> {
-        let conn = self.core.conn();
+        let mut conn = self.core.conn();
         let offer = load_offer(&conn, id, today_local())?;
         if offer.status != OfferStatus::Draft {
             return Err(CoreError::invalid(
@@ -494,7 +514,11 @@ impl OfferService<'_> {
                 "Nur Entwürfe können gelöscht werden – abgeschlossene Angebote stattdessen ablehnen",
             ));
         }
-        conn.execute("DELETE FROM offers WHERE id = ?1", [id.to_string()])?;
+        // Die Begleittabelle hat keinen Cascade: ihre Zeile zuerst entfernen.
+        let tx = conn.transaction()?;
+        tx.execute("DELETE FROM offers_x WHERE offer_id = ?1", [id.to_string()])?;
+        tx.execute("DELETE FROM offers WHERE id = ?1", [id.to_string()])?;
+        tx.commit()?;
         Ok(())
     }
 }
@@ -542,6 +566,30 @@ fn set_status(conn: &Connection, id: Uuid, status: OfferStatus) -> Result<()> {
     Ok(())
 }
 
+/// Fehlende Pflichtfelder des Angebots und unbekannte Platzhalter in seinen Texten.
+fn custom_issues(conn: &Connection, offer: &Offer) -> Result<Vec<ValidationIssue>> {
+    Ok(resolved_offer_texts(conn, offer)?.0)
+}
+
+/// Prüft Pflichtfelder und Platzhalter wie [`custom_issues`] und liefert zusätzlich Einleitungs-
+/// und Schlusstext mit aufgelösten Platzhaltern (EUR wie der Druck des Angebots).
+fn resolved_offer_texts(
+    conn: &Connection,
+    offer: &Offer,
+) -> Result<(Vec<ValidationIssue>, String, String)> {
+    let mut issues = required_issues(conn, CustomModel::Offer, offer.id)?;
+    let values = document_values(
+        conn,
+        &offer_custom_records(offer),
+        offer.attention_id,
+        "EUR",
+    )?;
+    let (mut intro, mut closing) = (offer.intro_text.clone(), offer.closing_text.clone());
+    let unknown = resolve_texts(&values, &mut intro, &mut closing);
+    issues.extend(unknown_placeholder_issues(&unknown));
+    Ok((issues, intro, closing))
+}
+
 impl OfferService<'_> {
     pub fn finalize(&self, id: Uuid, today: NaiveDate) -> Result<Offer> {
         let mut conn = self.core.conn();
@@ -559,8 +607,16 @@ impl OfferService<'_> {
             .filter(|(_, l)| l.kind == OfferLineKind::Item && l.title.trim().is_empty())
             .map(|(i, _)| ValidationIssue::new(format!("lines.{i}.title"), "Bezeichnung fehlt"))
             .collect();
-        if !titles.is_empty() {
-            return Err(CoreError::Validation(titles));
+        let mut issues = titles;
+        issues.extend(recipient_issues(
+            &conn,
+            offer.customer_id,
+            offer.attention_id,
+        )?);
+        issues.extend(address_issue(&load_customer(&conn, offer.customer_id)?));
+        issues.extend(custom_issues(&conn, &offer)?);
+        if !issues.is_empty() {
+            return Err(CoreError::Validation(issues));
         }
         if !offer
             .lines
@@ -611,7 +667,17 @@ impl OfferService<'_> {
                 ));
             }
         }
-        let customer = load_customer(&conn, offer.customer_id)?;
+        // Offene Angebote sind noch bearbeitbar: Pflichtfelder und Platzhalter erneut prüfen.
+        // Die Texte werden aufgelöst eingefroren, damit spätere Feldänderungen das angenommene
+        // Angebot nicht verändern.
+        let (issues, resolved_intro, resolved_closing) = resolved_offer_texts(&conn, &offer)?;
+        if !issues.is_empty() {
+            return Err(CoreError::Validation(issues));
+        }
+        check_recipient(&conn, offer.customer_id, offer.attention_id)?;
+        require_address(&load_customer(&conn, offer.customer_id)?)?;
+        // Eingefroren wird der Empfänger samt Ansprechpartner, wie er gedruckt wird.
+        let customer = document_buyer(&conn, offer.customer_id, offer.attention_id)?;
         let settings = load_settings(&conn)?;
         let mut lines = offer.lines.clone();
         for l in lines.iter_mut() {
@@ -629,6 +695,9 @@ impl OfferService<'_> {
             lines,
             totals,
             payment_plan: offer.payment_plan.clone(),
+            custom_fields: snapshot_fields(&conn, &offer_custom_records(&offer), "EUR")?,
+            resolved_intro: Some(resolved_intro),
+            resolved_closing: Some(resolved_closing),
         };
         let tx = conn.transaction()?;
         for l in &snapshot.lines {
@@ -699,9 +768,11 @@ impl OfferService<'_> {
 
     pub fn duplicate(&self, id: Uuid, today: NaiveDate) -> Result<Offer> {
         let src = self.get(id)?;
+        let attention = attention_if_valid(&self.core.conn(), src.customer_id, src.attention_id)?;
         let draft = self.create_draft(src.customer_id, today)?;
         let input = OfferInput {
             customer_id: src.customer_id,
+            attention_id: attention,
             project_id: src.project_id,
             offer_date: draft.offer_date,
             valid_until: draft.valid_until,
@@ -725,9 +796,10 @@ impl OfferService<'_> {
                 .collect(),
             payment_plan: src.payment_plan.clone(),
             expected_updated_at: None,
+            custom: None,
         };
-        match self.update_draft(draft.id, input.clone()) {
-            Ok(o) => Ok(o),
+        let copy = match self.update_draft(draft.id, input.clone()) {
+            Ok(o) => o,
             // Ein inzwischen abgeschlossenes Projekt wird nicht übernommen.
             Err(_) => self.update_draft(
                 draft.id,
@@ -735,8 +807,11 @@ impl OfferService<'_> {
                     project_id: None,
                     ..input
                 },
-            ),
-        }
+            )?,
+        };
+        // Eigene Werte: aktueller Stand der Quelle, wie bei den Kundendaten.
+        copy_values(&self.core.conn(), CustomModel::Offer, id, copy.id)?;
+        Ok(copy)
     }
 
     /// Übernimmt das angenommene Angebot vollständig in einen Rechnungsentwurf.
@@ -838,6 +913,9 @@ impl OfferService<'_> {
         adjust: impl FnOnce(&mut DraftInput),
     ) -> Result<Invoice> {
         let invoices = self.core.invoices();
+        // Der Ansprechpartner des Angebots, sofern er noch zur Firma gehört.
+        let attention =
+            attention_if_valid(&self.core.conn(), offer.customer_id, offer.attention_id)?;
         let draft = invoices.create_draft(offer.customer_id, today)?;
         let claimed = {
             let conn = self.core.conn();
@@ -867,6 +945,7 @@ impl OfferService<'_> {
             let current = invoices.get(draft.id)?;
             let mut input = DraftInput {
                 customer_id: current.customer_id,
+                attention_id: attention,
                 invoice_date: current.invoice_date,
                 service_time: current.service_time.clone(),
                 payment_days: current.payment_days,
@@ -879,6 +958,7 @@ impl OfferService<'_> {
                 project_id: current.project_id,
                 time_report: false,
                 expected_updated_at: None,
+                custom: None,
             };
             adjust(&mut input);
             invoices.update_draft(draft.id, input)

@@ -10,6 +10,7 @@ import type { InvoiceKind } from "./InvoiceKind";
 import type { Line } from "./Line";
 import type { PaymentPlanItem } from "./PaymentPlanItem";
 import type { ServiceTime } from "./ServiceTime";
+import type { SnapshotField } from "./SnapshotField";
 import type { SnapshotLetterheads } from "./SnapshotLetterheads";
 import type { SnapshotLogo } from "./SnapshotLogo";
 import type { SnapshotPayment } from "./SnapshotPayment";
@@ -41,4 +42,9 @@ offerNumber: string | null, offerDate: string | null, deductions?: Array<Deducti
 /**
  * Zahlungsplan im Angebot bzw. in der Auftragsbestätigung.
  */
-paymentPlan?: Array<PaymentPlanItem>, };
+paymentPlan?: Array<PaymentPlanItem>, 
+/**
+ * Beim Stellen eingefrorene eigene Felder (Kontakt, Projekt, Dokument); fehlt bei alten
+ * Snapshots.
+ */
+customFields: Array<SnapshotField>, };

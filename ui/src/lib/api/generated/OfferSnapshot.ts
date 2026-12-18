@@ -2,9 +2,24 @@
 import type { Customer } from "./Customer";
 import type { OfferLine } from "./OfferLine";
 import type { PaymentPlanItem } from "./PaymentPlanItem";
+import type { SnapshotField } from "./SnapshotField";
 import type { Totals } from "./Totals";
 
 /**
  * Inhalt eines angenommenen Angebots, eingefroren wie der Snapshot einer Rechnung.
  */
-export type OfferSnapshot = { customer: Customer, projectName: string | null, projectNumber: string | null, lines: Array<OfferLine>, totals: Totals, paymentPlan: Array<PaymentPlanItem>, };
+export type OfferSnapshot = { customer: Customer, projectName: string | null, projectNumber: string | null, lines: Array<OfferLine>, totals: Totals, paymentPlan: Array<PaymentPlanItem>, 
+/**
+ * Beim Annehmen eingefrorene eigene Felder (Kontakt, Projekt, Angebot); fehlt bei alten
+ * Snapshots.
+ */
+customFields: Array<SnapshotField>, 
+/**
+ * Einleitungstext mit beim Annehmen aufgelösten Platzhaltern, wie er im PDF steht; fehlt
+ * bei alten Snapshots.
+ */
+resolvedIntro: string | null, 
+/**
+ * Schlusstext mit beim Annehmen aufgelösten Platzhaltern; fehlt bei alten Snapshots.
+ */
+resolvedClosing: string | null, };

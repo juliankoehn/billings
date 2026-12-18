@@ -69,11 +69,12 @@ Vier Vorlagen – **Klassisch**, **Modern**, **Minimal**, **Kompakt** – mit Ak
 ## Funktionen
 
 - **Rechnungen**: Entwurf → gestellt → bezahlt (mit Zahlungsdatum) · Storno mit eigener Nummer, beide Dokumente verknüpft · lückenloser, frei formatierbarer Nummernkreis (`{YYYY}-{NNNN}`, optional jährlicher Neustart)
-- **Kunden**: GmbH, Freiberufler, Privat · automatische Kundennummern (`K-{NNNN}`) · eigenes Zahlungsziel, eigene Zahlungswege, Leitweg-ID für Behörden
-- **E-Rechnung**: ZUGFeRD/Factur-X im Profil EN 16931, eingebettet in jedes PDF/A-3 (abschaltbar) · XRechnung 3.0 pro Kunde mit Leitweg-ID, zusätzlich als XML archiviert · jede Pipeline prüft mit KoSIT-Validator und Mustang (`scripts/validate-einvoice.sh`)
+- **Firmen und Kontakte**: Firmen mit beliebig vielen Kontakten, Privatkontakte als eigene Empfänger · Ansprechpartner („z. Hd.“) je Rechnung und Angebot · automatische Kundennummern (`K-{NNNN}`) · eigenes Zahlungsziel, eigene Zahlungswege, Leitweg-ID für Behörden: [docs/contacts.md](docs/contacts.md)
+- **Mini-CRM**: Status (konfigurierbar, Automatik nach erster Rechnung) und Tags für Firmen und Kontakte · Zeitleiste mit Notizen, Rechnungen, Angeboten und Änderungsprotokoll · Notizen mit eigenen Feldern · Listenfilter und gespeicherte Ansichten · mehrere Ansprechpersonen je Projekt: [docs/crm.md](docs/crm.md)
+- **E-Rechnung**: ZUGFeRD/Factur-X im Profil EN 16931, eingebettet in jedes PDF/A-3 (abschaltbar) · XRechnung 3.0 pro Empfänger mit Leitweg-ID, zusätzlich als XML archiviert · jede Pipeline prüft mit KoSIT-Validator und Mustang (`scripts/validate-einvoice.sh`)
 - **Design**: vier Vorlagen, Farbe, Schrift, Logo, Tabellenstil · eigenes Briefpapier für Seite 1 und Folgeseiten, PDF wird beim Hochladen PDF/A-tauglich umgewandelt · Design und Briefpapier werden beim Stellen eingefroren
-- **Zahlungswege**: beliebig viele Bankkonten und PayPal · pro Weg „standardmäßig auf der Rechnung“ · pro Kunde und pro Rechnung übersteuerbar
-- **Sicherheit der Daten**: tägliche Backups der Datenbank (14 Tage) · PDFs werden vor dem Festschreiben auf die Platte synchronisiert · Snapshot jeder Rechnung inkl. Logo – spätere Änderungen an Kunde oder Firma ändern nichts mehr
+- **Zahlungswege**: beliebig viele Bankkonten und PayPal · pro Weg „standardmäßig auf der Rechnung“ · pro Firma, Kontakt und Rechnung übersteuerbar
+- **Sicherheit der Daten**: tägliche Backups der Datenbank (14 Tage) · PDFs werden vor dem Festschreiben auf die Platte synchronisiert · Snapshot jeder Rechnung inkl. Logo – spätere Änderungen an Empfänger oder eigener Firma ändern nichts mehr
 - **Bedienung**: eigene Fensterleiste, Tastatur-freundlich, ruhige Übergänge (respektiert „Bewegung reduzieren“)
 
 ## Installation
@@ -124,6 +125,9 @@ Repository-Secrets: `TAURI_SIGNING_PRIVATE_KEY`, optional `TAURI_SIGNING_PRIVATE
 - [x] Abschlags- und Schlussrechnungen aus Angeboten
 - [x] Adressbuch-Anbindung (macOS Kontakte), weitere Adapter dokumentiert: [docs/contacts.md](docs/contacts.md)
 - [x] iCloud-/CardDAV-Adressbuch als Kontaktquelle (Einstellungen › Integrationen): [docs/contacts.md](docs/contacts.md#carddav-icloud-und-andere)
+- [x] Firmen und Kontakte mit Ansprechpartnern auf Rechnungen und Angeboten: [docs/contacts.md](docs/contacts.md)
+- [x] Eigene Felder für Firmen, Kontakte, Artikel, Projekte, Angebote, Rechnungen und Notizen mit Listenspalten, Filtern und Platzhaltern: [docs/custom-fields.md](docs/custom-fields.md)
+- [x] Mini-CRM: Status, Tags, Zeitleiste, Notizen, gespeicherte Ansichten, Projekt-Ansprechpersonen: [docs/crm.md](docs/crm.md)
 - [ ] Mahnwesen und Gutschriften als weitere Vorgänge
 - [ ] Wiederkehrende Rechnungen als automatische Entwürfe
 - [ ] Sync zwischen Rechnern über S3-kompatiblen Speicher

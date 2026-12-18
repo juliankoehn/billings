@@ -27,7 +27,9 @@ test("customer change clears project", async () => {
   render(App, { props: { api } })
   const user = userEvent.setup()
   await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Projekt" })).toHaveTextContent("Relaunch"))
-  await user.click(screen.getByRole("combobox", { name: "Kunde" }))
+  const box = screen.getByRole("combobox", { name: "Empfänger" })
+  await user.clear(box)
+  await user.type(box, "Andere")
   await user.click(await screen.findByRole("option", { name: "Andere AG" }))
   await vi.waitFor(() => expect(api.calls.invoicesUpdateDraft.at(-1)?.[1]).toMatchObject({ projectId: null }))
 })
@@ -37,6 +39,6 @@ test("project field stays hidden for customers without projects", async () => {
   const draft = await api.invoicesCreateDraft(acme.id)
   window.location.hash = `#/invoices/${draft.id}`
   render(App, { props: { api } })
-  await screen.findByRole("combobox", { name: "Kunde" })
+  await screen.findByRole("combobox", { name: "Empfänger" })
   expect(screen.queryByRole("combobox", { name: "Projekt" })).not.toBeInTheDocument()
 })

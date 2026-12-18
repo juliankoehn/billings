@@ -1,4 +1,5 @@
 use crate::calc::{TaxGroup, Totals};
+use crate::model::custom::{CustomValues, SnapshotField};
 use crate::model::customer::Customer;
 use crate::model::settings::{BankAccount, Company};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -107,6 +108,10 @@ pub struct LineInput {
 #[ts(export)]
 pub struct DraftInput {
     pub customer_id: Uuid,
+    /// Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub attention_id: Option<Uuid>,
     pub invoice_date: NaiveDate,
     pub service_time: ServiceTime,
     pub payment_days: u32,
@@ -130,6 +135,10 @@ pub struct DraftInput {
     #[serde(default)]
     #[ts(optional)]
     pub expected_updated_at: Option<DateTime<Utc>>,
+    /// Eigene Werte der Rechnung; `None` lässt sie unverändert, `Some` ersetzt sie.
+    #[serde(default)]
+    #[ts(optional)]
+    pub custom: Option<CustomValues>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -231,6 +240,10 @@ pub struct InvoiceSnapshot {
     /// Zahlungsplan im Angebot bzw. in der Auftragsbestätigung.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub payment_plan: Vec<crate::model::offer::PaymentPlanItem>,
+    /// Beim Stellen eingefrorene eigene Felder (Kontakt, Projekt, Dokument); fehlt bei alten
+    /// Snapshots.
+    #[serde(default)]
+    pub custom_fields: Vec<SnapshotField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -309,6 +322,10 @@ pub struct Invoice {
     pub cancels_id: Option<Uuid>,
     pub cancelled_by_id: Option<Uuid>,
     pub customer_id: Uuid,
+    /// Ansprechpartner („z. Hd.“): Person der Empfänger-Firma.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub attention_id: Option<Uuid>,
     pub invoice_date: NaiveDate,
     pub service_time: ServiceTime,
     pub payment_days: u32,

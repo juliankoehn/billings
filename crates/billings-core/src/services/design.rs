@@ -131,6 +131,15 @@ impl DesignService<'_> {
             e_invoice_format: EInvoiceFormat::default(),
             created_at: now,
             updated_at: now,
+            kind: Default::default(),
+            company_id: None,
+            first_name: String::new(),
+            last_name: String::new(),
+            position: String::new(),
+            phone: String::new(),
+            mobile: String::new(),
+            status_id: None,
+            tag_ids: Vec::new(),
         };
         let line = |position: u32, title: &str, description: &str, qty, unit: &str, price| Line {
             id: Uuid::nil(),
@@ -181,6 +190,7 @@ impl DesignService<'_> {
             cancels_id: None,
             cancelled_by_id: None,
             customer_id: customer.id,
+            attention_id: None,
             invoice_date: today,
             service_time: ServiceTime::Date { date: today },
             payment_days,

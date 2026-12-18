@@ -432,6 +432,7 @@ fn relink_recomputes_indices_for_new_order() {
             LinkChoice {
                 address_index: 1,
                 email_index: 1,
+                ..Default::default()
             },
             CustomerExtras::default(),
         )
@@ -469,6 +470,7 @@ fn relink_without_matching_address_uses_default_choice() {
             LinkChoice {
                 address_index: 0,
                 email_index: 0,
+                ..Default::default()
             },
             CustomerExtras::default(),
         )

@@ -15,9 +15,12 @@ export function isIcloudSource(source: ContactSourceInfo): boolean {
 export const fieldLabels = {
   companyName: "Firma",
   contactName: "Ansprechpartner",
+  firstName: "Vorname",
+  lastName: "Nachname",
   street: "Straße",
   postalCode: "PLZ",
   city: "Ort",
   country: "Land",
   email: "E-Mail",
+  phone: "Telefon",
 } as const

@@ -2,16 +2,21 @@ pub mod article;
 pub mod confirmation;
 pub mod contact;
 pub mod contact_account;
+pub mod crm;
+pub mod custom_fields;
+pub mod custom_lifecycle;
 pub mod customer;
 pub mod design;
 pub mod installment;
 pub mod invoice;
 pub mod issue;
+pub mod note;
 pub mod offer;
 pub mod offer_pdf;
 pub mod project;
 pub mod settings;
 pub mod time;
+pub mod timeline;
 
 use crate::db;
 use crate::error::Result;
@@ -54,6 +59,7 @@ impl Core {
         let mut conn = Connection::open(data_dir.join("billings.sqlite3"))?;
         db::configure(&conn)?;
         db::migrate(&mut conn)?;
+        custom_fields::verify_schema(&conn)?;
         let machine_id = load_or_create_machine_id(&conn)?;
         Ok(Core {
             conn: Mutex::new(conn),
@@ -139,5 +145,27 @@ impl Core {
 
     pub fn offers(&self) -> offer::OfferService<'_> {
         offer::OfferService { core: self }
+    }
+}
+
+impl Core {
+    pub fn custom_fields(&self) -> custom_fields::CustomFieldService<'_> {
+        custom_fields::CustomFieldService { core: self }
+    }
+
+    pub fn statuses(&self) -> crm::StatusService<'_> {
+        crm::StatusService { core: self }
+    }
+
+    pub fn tags(&self) -> crm::TagService<'_> {
+        crm::TagService { core: self }
+    }
+
+    pub fn notes(&self) -> note::NoteService<'_> {
+        note::NoteService { core: self }
+    }
+
+    pub fn timeline(&self) -> timeline::TimelineService<'_> {
+        timeline::TimelineService { core: self }
     }
 }

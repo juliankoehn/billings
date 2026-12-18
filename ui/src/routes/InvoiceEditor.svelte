@@ -17,6 +17,8 @@
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
   import { onDestroy, onMount, untrack } from "svelte"
+  import AttentionField from "../components/recipient/AttentionField.svelte"
+  import RecipientPicker from "../components/recipient/RecipientPicker.svelte"
   import PaidDialog from "../components/PaidDialog.svelte"
   import PaymentChoice from "../components/PaymentChoice.svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
@@ -26,9 +28,12 @@
   import LineItems from "../components/LineItems.svelte"
   import type { LineDraft } from "../lib/lineDraft"
   import { invoiceKindLabel, isClaim } from "../lib/invoices"
-  import { toApiError, useApi } from "../lib/api/client"
+  import CustomFieldsSection from "../components/custom/CustomFieldsSection.svelte"
+  import PlaceholderMenu from "../components/custom/PlaceholderMenu.svelte"
+  import { customErrors } from "../components/custom/values"
+  import { toApiError, useApi, type CustomValues } from "../lib/api/client"
+  import type { CustomField } from "../lib/api/generated/CustomField"
   import type { Article } from "../lib/api/generated/Article"
-  import type { Customer } from "../lib/api/generated/Customer"
   import type { DraftInput } from "../lib/api/generated/DraftInput"
   import type { Invoice } from "../lib/api/generated/Invoice"
   import type { IssueCheck } from "../lib/api/generated/IssueCheck"
@@ -51,10 +56,10 @@
 
   let invoice = $state<Invoice | null>(null)
   let related = $state<Invoice | null>(null)
-  let customers = $state<Customer[]>([])
   let products = $state<Article[]>([])
   let settings = $state<Settings | null>(null)
-  let customerId = $state("")
+  let customerId = $state<string | null>(null)
+  let attentionId = $state<string | null>(null)
   let invoiceDate = $state<string | null>(null)
   let serviceMode = $state<"period" | "date">("period")
   let serviceFrom = $state<string | null>(null)
@@ -69,6 +74,8 @@
   let paymentMethodIds = $state<string[]>([])
   let projectId = $state<string | null>(null)
   let timeReport = $state(false)
+  let customFields = $state<CustomField[] | null>(null)
+  let customValues = $state<CustomValues>({})
   let nextKey = 1
   let nets = $state<Record<number, string>>({})
   let saveState = $state<"idle" | "saving" | "saved" | "error">("idle")
@@ -96,6 +103,7 @@
     if (relatedId) api.invoicesGet(relatedId).then((r) => (related = r))
     else related = null
     customerId = inv.customerId
+    attentionId = inv.attentionId ?? null
     invoiceDate = inv.invoiceDate
     if (inv.serviceTime.type === "period") {
       serviceMode = "period"
@@ -130,8 +138,10 @@
   }
 
   onMount(async () => {
-    const [inv, list, s, prods] = await Promise.all([api.invoicesGet(id), api.customersList(), api.settingsGet(), api.articlesList()])
-    customers = list.some((c) => c.id === inv.customerId) ? list : [...list, await api.customersGet(inv.customerId)]
+    // Ohne eigene Felder bleibt `custom` beim Speichern weg und die Werte unverändert.
+    const custom = Promise.all([api.customFields("invoice"), api.customValues("invoice", id)]).catch(() => null)
+    const [inv, s, prods, loaded] = await Promise.all([api.invoicesGet(id), api.settingsGet(), api.articlesList(), custom])
+    if (loaded) [customFields, customValues] = loaded
     products = prods
     settings = s
     load(inv)
@@ -153,7 +163,7 @@
   )
 
   function buildInput(): DraftInput | null {
-    if (!invoiceDate) return null
+    if (!invoiceDate || !customerId) return null
     if (parsed.some((p) => p.quantity === null || p.unitPrice === null)) return null
     const serviceTime =
       serviceMode === "period"
@@ -166,6 +176,7 @@
     if (!serviceTime) return null
     return {
       customerId,
+      attentionId,
       invoiceDate,
       serviceTime,
       paymentDays: paymentDays ?? 0,
@@ -176,6 +187,7 @@
       paymentMethodIds: [...paymentMethodIds],
       projectId,
       timeReport,
+      custom: customFields ? $state.snapshot(customValues) : undefined,
       lines: lines.map((l, i) => ({
         articleId: l.articleId,
         title: l.title,
@@ -214,6 +226,7 @@
       const err = toApiError(e)
       if (err.issueFor("updatedAt")) {
         load(await api.invoicesGet(id))
+        if (customFields) customValues = await api.customValues("invoice", id)
         dirty = false
         clearTimeout(timer)
         saveState = "idle"
@@ -229,7 +242,7 @@
   }
 
   $effect(() => {
-    JSON.stringify([customerId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport])
+    JSON.stringify([customerId, attentionId, invoiceDate, serviceMode, serviceFrom, serviceTo, serviceDate, paymentDays, buyerReference, orderReference, introText, closingText, lines, paymentMethodIds, projectId, timeReport, customValues])
     if (!untrack(() => ready) || untrack(() => readOnly)) return
     dirty = true
     clearTimeout(timer)
@@ -463,17 +476,8 @@
     <form class="editor" onsubmit={(e) => e.preventDefault()}>
       <fieldset disabled={readOnly}>
         <div class="row">
-          <Field>
-            <FieldLabel>Kunde</FieldLabel>
-            <Select bind:value={customerId} disabled={readOnly || hasTimeLines} items={customers.map((c) => ({ value: c.id, label: c.companyName || c.contactName }))}>
-              <SelectTrigger><SelectValue /></SelectTrigger>
-              <SelectContent>
-                {#each customers as c (c.id)}
-                  <SelectItem value={c.id}>{c.companyName || c.contactName}</SelectItem>
-                {/each}
-              </SelectContent>
-            </Select>
-          </Field>
+          <RecipientPicker bind:customerId bind:attentionId disabled={readOnly || hasTimeLines} error={errors.for("customerId")} />
+          <AttentionField recipientId={customerId} bind:attentionId disabled={readOnly} error={errors.for("attentionId")} />
           {#if !readOnly && (projects.length || projectId)}
             {@render projectField((v) => (projectId = v), hasTimeLines)}
           {/if}
@@ -514,7 +518,9 @@
 
         {#if errors.for("serviceTime")}<p class="error" role="alert">{errors.for("serviceTime")}</p>{/if}
 
-        <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
+        <PlaceholderMenu scope="invoice" bind:value={introText} label="Einleitungstext" disabled={readOnly}>
+          <TextField label="Einleitungstext" bind:value={introText} multiline disabled={readOnly} />
+        </PlaceholderMenu>
 
         <LineItems bind:lines {settings} {products} {readOnly} {nets} {parsed} {errors} newKey={() => nextKey++} />
 
@@ -539,19 +545,32 @@
 
         <div class="row">
           <TextField label="Ihre Referenz / Leitweg-ID" bind:value={buyerReference} disabled={readOnly} />
-          <TextField label="Bestellnummer des Kunden" bind:value={orderReference} disabled={readOnly} />
+          <TextField label="Bestellnummer des Empfängers" bind:value={orderReference} disabled={readOnly} />
         </div>
+        {#if customFields}
+          <CustomFieldsSection
+            model="invoice"
+            fields={customFields}
+            bind:values={customValues}
+            readonly={readOnly}
+            errors={customErrors(errors.all)}
+            existing
+            frozen={invoice.snapshot?.customFields ?? null}
+          />
+        {/if}
         <PaymentChoice methods={settings.paymentMethods} bind:selected={paymentMethodIds} legend="Zahlungswege auf dieser Rechnung" disabled={readOnly} />
         {#if errors.for("paymentMethods")}<p class="error" role="alert">{errors.for("paymentMethods")}</p>{/if}
 
-        <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+        <PlaceholderMenu scope="invoice" bind:value={closingText} label="Schlusstext" disabled={readOnly}>
+          <TextField label="Schlusstext" bind:value={closingText} multiline disabled={readOnly} />
+        </PlaceholderMenu>
         {#if hasTimeLines || timeReport}
           <div class="switch-row">
             <Switch bind:checked={timeReport} disabled={readOnly} aria-labelledby="time-report-label"><SwitchThumb /></Switch>
             <span id="time-report-label">Stundennachweis anhängen</span>
           </div>
         {/if}
-        {#if hasTimeLines && !readOnly}<p class="hint">Kunde und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
+        {#if hasTimeLines && !readOnly}<p class="hint">Empfänger und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
 
         {#if !readOnly}
           <div class="danger">

@@ -9,6 +9,8 @@ const contact = (id: string, org: string, city: string): Contact => ({
   organization: org,
   addresses: [{ label: "work", street: "Werkstraße 2", postalCode: "24103", city, country: "DE" }],
   emails: [{ label: "work", address: "büro@example.org" }],
+  phones: [],
+  isCompany: false,
 })
 
 const extras = {

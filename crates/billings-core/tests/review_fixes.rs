@@ -26,6 +26,7 @@ fn article(t: &TestCore, title: &str) -> Uuid {
             unit_code: "HUR".into(),
             unit_price: dec!(95),
             tax_rate: dec!(19),
+            custom: None,
         })
         .unwrap()
         .id
@@ -109,6 +110,8 @@ fn input_of(t: &TestCore, id: Uuid) -> ProjectInput {
                 hourly_rate: r.hourly_rate,
             })
             .collect(),
+        custom: None,
+        contacts: None,
     }
 }
 
@@ -241,7 +244,7 @@ fn customer_with_only_closed_projects_can_be_deleted() {
         messages(err),
         [(
             "id".to_string(),
-            "Kunde hat laufende Projekte – erst abschließen".to_string()
+            "Hat laufende Projekte – erst abschließen".to_string()
         )]
     );
     t.core

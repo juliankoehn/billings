@@ -9,8 +9,13 @@
   import { type BillingsApi, setApi } from "./lib/api/client"
   import { createRouter, setRouter } from "./lib/router.svelte"
   import { createTimer, setTimer } from "./lib/timer.svelte"
-  import CustomerDetail from "./routes/CustomerDetail.svelte"
-  import Customers from "./routes/Customers.svelte"
+  import Companies from "./routes/Companies.svelte"
+  import CompanyDetail from "./routes/CompanyDetail.svelte"
+  import ContactDetail from "./routes/ContactDetail.svelte"
+  import Contacts from "./routes/Contacts.svelte"
+  import CustomerRedirect from "./routes/CustomerRedirect.svelte"
+  import NoteDetail from "./routes/NoteDetail.svelte"
+  import Notes from "./routes/Notes.svelte"
   import InvoiceEditor from "./routes/InvoiceEditor.svelte"
   import Invoices from "./routes/Invoices.svelte"
   import OfferEditor from "./routes/OfferEditor.svelte"
@@ -44,12 +49,26 @@
       <Invoices />
     {:else if router.route.name === "invoice"}
       {#key router.route.id}<InvoiceEditor id={router.route.id} />{/key}
-    {:else if router.route.name === "customers"}
-      <Customers />
-    {:else if router.route.name === "customerNew"}
-      <Customers create />
+    {:else if router.route.name === "companies"}
+      <Companies />
+    {:else if router.route.name === "companyNew"}
+      <Companies create />
+    {:else if router.route.name === "company"}
+      {#key router.route.id}<CompanyDetail id={router.route.id} />{/key}
+    {:else if router.route.name === "contacts"}
+      <Contacts />
+    {:else if router.route.name === "contactNew"}
+      <Contacts create />
+    {:else if router.route.name === "contact"}
+      {#key router.route.id}<ContactDetail id={router.route.id} />{/key}
     {:else if router.route.name === "customer"}
-      {#key router.route.id}<CustomerDetail id={router.route.id} />{/key}
+      {#key router.route.id}<CustomerRedirect id={router.route.id} />{/key}
+    {:else if router.route.name === "notes"}
+      <Notes />
+    {:else if router.route.name === "noteNew"}
+      <NoteDetail id={null} />
+    {:else if router.route.name === "note"}
+      {#key router.route.id}<NoteDetail id={router.route.id} />{/key}
     {:else if router.route.name === "products"}
       <Products />
     {:else if router.route.name === "offers"}

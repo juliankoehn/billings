@@ -1,6 +1,8 @@
 //! Abbildung einer vCard (2.1/3.0/4.0, auch Apples Gruppen-Properties) auf `Contact`.
 
-use billings_core::contact::{Contact, ContactRef, LabeledEmail, PostalAddress, normalize_country};
+use billings_core::contact::{
+    Contact, ContactRef, LabeledEmail, LabeledPhone, PostalAddress, normalize_country,
+};
 use calcard::vcard::{VCard, VCardEntry, VCardKind, VCardParameterName, VCardProperty, VCardValue};
 use calcard::{Entry, Parser};
 
@@ -60,6 +62,20 @@ pub fn map_vcard(source_id: &str, raw: &str, fallback_id: &str) -> Option<Contac
         .collect();
     mails.sort_by_key(|(r, _)| *r);
     let emails = mails.into_iter().map(|(_, m)| m).collect();
+    let mut tels: Vec<_> = card
+        .entries
+        .iter()
+        .filter(|e| e.name == VCardProperty::Tel)
+        .filter_map(|e| {
+            let raw = value_text(e, 0);
+            // vCard 4 schreibt Nummern oft als URI (`tel:+49…`).
+            let number = raw.strip_prefix("tel:").unwrap_or(&raw).trim().to_string();
+            let label = label(&card, e);
+            (!number.is_empty()).then(|| (rank(e, &label), LabeledPhone { label, number }))
+        })
+        .collect();
+    tels.sort_by_key(|(r, _)| *r);
+    let phones = tels.into_iter().map(|(_, p)| p).collect();
 
     Some(Contact {
         reference: ContactRef {
@@ -71,6 +87,23 @@ pub fn map_vcard(source_id: &str, raw: &str, fallback_id: &str) -> Option<Contac
         organization,
         addresses,
         emails,
+        phones,
+        is_company: is_company(&card),
+    })
+}
+
+/// Ausdrücklich als Firma gekennzeichnet: Apple `X-ABShowAs:COMPANY` oder vCard 4 `KIND:org`.
+/// Karten ohne Namen mit Organisation erkennt der Core selbst (`Contact::is_company`).
+fn is_company(card: &VCard) -> bool {
+    card.entries.iter().any(|e| match &e.name {
+        VCardProperty::Kind => match e.values.first() {
+            Some(VCardValue::Kind(k)) => *k == VCardKind::Org,
+            _ => value_text(e, 0).eq_ignore_ascii_case("org"),
+        },
+        VCardProperty::Other(n) => {
+            n.eq_ignore_ascii_case("X-ABShowAs") && value_text(e, 0).eq_ignore_ascii_case("company")
+        }
+        _ => false,
     })
 }
 

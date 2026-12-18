@@ -69,7 +69,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="empty">Keine Rechnungen ohne Projekt für diesen Kunden.</p>
+      <p class="empty">Keine Rechnungen ohne Projekt für diesen Empfänger.</p>
     {/if}
     <div class="dialog-actions">
       <DialogClose type="button">Abbrechen</DialogClose>

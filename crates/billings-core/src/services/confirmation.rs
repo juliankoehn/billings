@@ -80,6 +80,8 @@ impl OfferService<'_> {
                 "Nur angenommene Angebote können bestätigt werden",
             ));
         }
+        // Gedruckt wird der eingefrorene Empfänger: er braucht eine Anschrift.
+        super::customer::require_address(&super::offer_pdf::offer_customer(&conn, &offer)?)?;
         let offer_number = offer.number.clone().unwrap_or_default();
         let intro = fill(&input.intro_text, &offer_number, offer.offer_date);
         let closing = fill(&input.closing_text, &offer_number, offer.offer_date);
@@ -105,8 +107,11 @@ impl OfferService<'_> {
                 date: input.date,
                 intro: &intro,
                 closing: &closing,
+                strict: true,
             },
         )?;
+        // Gespeichert wird der aufgelöste Text, wie er im PDF steht.
+        let (intro, closing) = (snap.intro_text.clone(), snap.closing_text.clone());
         let logo = snap.logo.as_ref().map(|l| (l.bytes(), l.format.clone()));
         let pdf = crate::pdf::render_pdf(
             &snap,

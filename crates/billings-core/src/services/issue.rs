@@ -1,11 +1,15 @@
-use super::customer::load_customer;
+use super::custom_fields::required_issues;
+use super::customer::{address_issue, document_buyer, load_customer, recipient_issues};
 use super::invoice::{
-    InvoiceService, NewInvoice, calc_inputs, insert_invoice, load_invoice, load_logo, require_draft,
+    InvoiceService, NewInvoice, calc_inputs, custom_records, insert_invoice, load_invoice,
+    load_logo, require_draft, resolve_texts, unknown_placeholder_issues,
 };
 use super::settings::{load_sequence, load_settings};
 use crate::calc::compute_totals;
+use crate::custom_text::document_values;
 use crate::einvoice::{Profile, cii_xml};
 use crate::error::{CoreError, Result, ValidationIssue};
+use crate::model::custom::CustomModel;
 use crate::model::customer::EInvoiceFormat;
 use crate::model::customer::{Customer, CustomerInput};
 use crate::model::invoice::*;
@@ -29,26 +33,6 @@ pub struct IssueCheck {
     pub issues: Vec<ValidationIssue>,
     pub invoice_date_in_past: bool,
     pub earlier_than_last_issued: Option<NaiveDate>,
-}
-
-fn customer_input(c: &Customer) -> CustomerInput {
-    CustomerInput {
-        customer_number: c.customer_number.clone(),
-        company_name: c.company_name.clone(),
-        contact_name: c.contact_name.clone(),
-        street: c.street.clone(),
-        postal_code: c.postal_code.clone(),
-        city: c.city.clone(),
-        country: c.country.clone(),
-        email: c.email.clone(),
-        vat_id: c.vat_id.clone(),
-        leitweg_id: c.leitweg_id.clone(),
-        note: c.note.clone(),
-        tax_mode: c.tax_mode,
-        payment_days: c.payment_days,
-        payment_method_ids: c.payment_method_ids.clone(),
-        e_invoice_format: c.e_invoice_format,
-    }
 }
 
 fn mandatory_issues(
@@ -123,7 +107,8 @@ fn mandatory_issues(
             "Für Positionen mit 0 % fehlt der Hinweis auf die Steuerbefreiung (Einstellungen → Steuer)",
         ));
     }
-    if let Err(CoreError::Validation(v)) = customer_input(customer).validate() {
+    issues.extend(address_issue(customer));
+    if let Err(CoreError::Validation(v)) = CustomerInput::from(customer).validate() {
         issues.extend(
             v.into_iter()
                 .map(|i| ValidationIssue::new(format!("customer.{}", i.field), i.message)),
@@ -175,12 +160,26 @@ fn last_issued_date(conn: &Connection) -> Result<Option<NaiveDate>> {
     Ok(d.and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()))
 }
 
+/// Fehlende Pflichtfelder der Rechnung und unbekannte Platzhalter in ihren Texten.
+fn custom_issues(conn: &Connection, inv: &Invoice) -> Result<Vec<ValidationIssue>> {
+    let mut issues = required_issues(conn, CustomModel::Invoice, inv.id)?;
+    // Nur die Schlüssel zählen; die Währung beeinflusst lediglich die Formatierung.
+    let placeholders = document_values(conn, &custom_records(inv), inv.attention_id, "EUR")?;
+    let (mut intro, mut closing) = (inv.intro_text.clone(), inv.closing_text.clone());
+    let unknown = resolve_texts(&placeholders, &mut intro, &mut closing);
+    issues.extend(unknown_placeholder_issues(&unknown));
+    Ok(issues)
+}
+
 fn check(conn: &Connection, inv: &Invoice, today: NaiveDate) -> Result<IssueCheck> {
     let customer = load_customer(conn, inv.customer_id)?;
     let settings = load_settings(conn)?;
     let last = last_issued_date(conn)?;
+    let mut issues = recipient_issues(conn, inv.customer_id, inv.attention_id)?;
+    issues.extend(mandatory_issues(inv, &customer, &settings));
+    issues.extend(custom_issues(conn, inv)?);
     Ok(IssueCheck {
-        issues: mandatory_issues(inv, &customer, &settings),
+        issues,
         invoice_date_in_past: inv.invoice_date < today,
         earlier_than_last_issued: last.filter(|l| *l > inv.invoice_date),
     })
@@ -259,8 +258,11 @@ impl InvoiceService<'_> {
         if !c.issues.is_empty() {
             return Err(CoreError::Validation(c.issues));
         }
-        let customer = load_customer(&tx, inv.customer_id)?;
+        let customer = document_buyer(&tx, inv.customer_id, inv.attention_id)?;
         let settings = load_settings(&tx)?;
+        // Statusautomatik „Nach erster Rechnung“, in derselben Transaktion und vor dem
+        // Schreiben der PDF (scheitert sie, entsteht keine Datei).
+        super::crm::apply_first_invoice(&tx, inv.customer_id)?;
         let file = self.finalize(&tx, &inv, &customer, &settings, None)?;
         // Durch Abschläge vollständig beglichen: nichts mehr offen.
         if inv.kind == InvoiceKind::Final && inv.amount_due <= rust_decimal::Decimal::ZERO {
@@ -293,6 +295,7 @@ impl InvoiceService<'_> {
         super::invoice::attach_project(conn, inv, &mut snap)?;
         super::invoice::attach_time_report(conn, inv, &mut snap)?;
         super::invoice::attach_offer(conn, inv, &mut snap)?;
+        super::invoice::attach_custom(conn, inv, &mut snap, true)?;
         super::invoice::attach_design(self.core, settings, &mut snap, true)?;
         let logo = load_logo(self.core, settings);
         snap.logo = logo
@@ -375,6 +378,7 @@ impl InvoiceService<'_> {
         super::installment::check_installment_cancellable(&tx, &orig)?;
         let input = DraftInput {
             customer_id: orig.customer_id,
+            attention_id: orig.attention_id,
             invoice_date: today,
             service_time: snap.service_time.clone(),
             payment_days: 0,
@@ -410,6 +414,7 @@ impl InvoiceService<'_> {
             project_id: orig.project_id,
             time_report: false,
             expected_updated_at: None,
+            custom: None,
         };
         let new_id = Uuid::now_v7();
         insert_invoice(

@@ -2,7 +2,6 @@ import type { BillingsApi, CustomValues } from "../../lib/api/client"
 import type { CustomField } from "../../lib/api/generated/CustomField"
 import type { CustomModel } from "../../lib/api/generated/CustomModel"
 import type { CustomValue } from "../../lib/api/generated/CustomValue"
-import { noteLabel } from "../../lib/notes"
 import { formatDate, formatMoney, formatNumber } from "../../lib/format"
 
 export type LinkTarget = { value: string; label: string }
@@ -39,8 +38,8 @@ export async function linkTargets(api: BillingsApi, model: CustomModel): Promise
       }))
     case "invoice":
       return (await api.invoicesList()).map((i) => ({ value: i.id, label: `${i.number ?? "Rechnungsentwurf"} – ${i.customerName}` }))
-    case "note":
-      return (await api.notesList({})).map((n) => ({ value: n.id, label: noteLabel(n) }))
+    case "activity":
+      return (await api.activitiesList({})).map((a) => ({ value: a.id, label: a.subject }))
   }
 }
 

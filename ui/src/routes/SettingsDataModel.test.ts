@@ -43,7 +43,7 @@ test("overview_lists_seven_models_with_counts", async () => {
   const table = await screen.findByRole("table", { name: "Modelle" })
   const rows = within(table).getAllByRole("row").slice(1)
   expect(rows.map((r) => within(r).getAllByRole("cell")[0].textContent?.trim())).toEqual([
-    "Firma", "Kontakt", "Notiz", "Projekt", "Angebot", "Rechnung", "Artikel",
+    "Firma", "Kontakt", "Aktivität", "Projekt", "Angebot", "Rechnung", "Artikel",
   ])
   const company = SYSTEM.company.length
   await vi.waitFor(() => expect(within(rows[0]).getAllByRole("cell")[1]).toHaveTextContent(`${company + 2} (2 eigene)`))

@@ -64,9 +64,14 @@ import type { CrmColor } from "./generated/CrmColor"
 import type { CrmModel } from "./generated/CrmModel"
 import type { CrmStatus } from "./generated/CrmStatus"
 import type { ListFilter } from "./generated/ListFilter"
-import type { Note } from "./generated/Note"
-import type { NoteFilter } from "./generated/NoteFilter"
-import type { NoteInput } from "./generated/NoteInput"
+import type { Activity } from "./generated/Activity"
+import type { ActivityCounts } from "./generated/ActivityCounts"
+import type { ActivityFilter } from "./generated/ActivityFilter"
+import type { ActivityInput } from "./generated/ActivityInput"
+import type { ActivityLink } from "./generated/ActivityLink"
+import type { ActivityType } from "./generated/ActivityType"
+import type { ActivityTypeInput } from "./generated/ActivityTypeInput"
+import type { CustomerSummary } from "./generated/CustomerSummary"
 import type { SavedView } from "./generated/SavedView"
 import type { SavedViewInput } from "./generated/SavedViewInput"
 import type { Tag } from "./generated/Tag"
@@ -221,11 +226,44 @@ export interface BillingsApi {
   customersSetStatus(customerId: string, statusId: string): Promise<Customer>
   /** Änderungsprotokoll, neueste zuerst. */
   customersChanges(customerId: string): Promise<Change[]>
-  notesList(filter: NoteFilter): Promise<Note[]>
-  notesGet(id: string): Promise<Note>
-  notesCreate(input: NoteInput): Promise<Note>
-  notesUpdate(id: string, input: NoteInput): Promise<Note>
-  notesDelete(id: string): Promise<void>
+  /**
+   * Ändert genau ein Feld (Inline-Bearbeitung): Systemfeld wie `companyName`, `email`,
+   * `paymentDays`, `taxMode`, `status`, `companyId`; `address` mit `{ street, postalCode, city,
+   * country }` (fehlende Teile bleiben); `custom.<Feld-ID>` mit einem `CustomValue` oder `null`.
+   * Fehler stehen am Schlüssel; vom Adressbuch geführte Felder werden abgelehnt.
+   */
+  customersUpdateField(id: string, key: string, value: unknown): Promise<Customer>
+  /** Kennzahlen der Detailseite (Firma inkl. Kontakte als Empfänger). */
+  customersSummary(id: string): Promise<CustomerSummary>
+  /** Offene aufsteigend nach Fälligkeit, erledigte absteigend nach Erledigt-Zeitpunkt; „jetzt“ = lokale Zeit. */
+  activitiesList(filter: ActivityFilter): Promise<Activity[]>
+  activitiesGet(id: string): Promise<Activity>
+  activitiesCreate(input: ActivityInput): Promise<Activity>
+  activitiesUpdate(id: string, input: ActivityInput): Promise<Activity>
+  /** Abhaken (Zeitpunkt jetzt, ein bestehender bleibt) oder wieder öffnen. */
+  activitiesSetDone(id: string, done: boolean): Promise<Activity>
+  /** `dueDate` YYYY-MM-DD, `dueTime` HH:MM oder `null` (ganztägig); setzt die Erinnerung zurück. */
+  activitiesReschedule(id: string, dueDate: string, dueTime: string | null): Promise<Activity>
+  activitiesDelete(id: string): Promise<void>
+  /** Überfällige und heute fällige offene Aktivitäten (für das Badge). */
+  activitiesCounts(): Promise<ActivityCounts>
+  /** Offene Aktivitäten, deren Erinnerung jetzt fällig ist und noch nicht gezeigt wurde. */
+  activitiesDueReminders(): Promise<Activity[]>
+  activitiesMarkReminded(id: string): Promise<void>
+  /** Offene Aktivitäten einer Firma (inkl. Kontakte), eines Kontakts oder Projekts, überfällige zuerst. */
+  activitiesFocus(entity: ActivityLink): Promise<Activity[]>
+  /** Alle Typen (auch archivierte) in ihrer Reihenfolge. */
+  activityTypesList(): Promise<ActivityType[]>
+  activityTypeCreate(input: ActivityTypeInput): Promise<ActivityType>
+  activityTypeUpdate(id: string, input: ActivityTypeInput): Promise<ActivityType>
+  /** `ids` muss genau alle Typen enthalten. */
+  activityTypesReorder(ids: string[]): Promise<void>
+  activityTypeArchive(id: string): Promise<ActivityType>
+  activityTypeRestore(id: string): Promise<ActivityType>
+  /** Nur unbenutzte Typen; sonst Fehler mit Meldung des Core. */
+  activityTypeDelete(id: string): Promise<void>
+  /** Desktop-Benachrichtigung (Erinnerungen). */
+  notificationShow(title: string, body: string): Promise<void>
   /** Zeitleiste, neueste zuerst; `cursor` = `nextCursor` der vorigen Seite, `limit` Vorgabe 50. */
   timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, cursor?: string | null): Promise<TimelinePage>
   /** Gespeicherte Ansichten einer Liste (ohne Standardansicht). */

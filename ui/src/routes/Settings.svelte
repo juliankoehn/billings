@@ -104,7 +104,7 @@
 
 <div class="settings-layout">
   <SettingsNav current={tab} />
-  <div class="settings-content">
+  <div class="settings-content" data-transition-scope>
     {#if settings}
       {#if tab !== "datamodel" && tab !== "tags"}<h2 class="section-title">{section.label}</h2>{/if}
       {#if FORM_SECTIONS.includes(tab)}

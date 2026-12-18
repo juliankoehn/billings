@@ -1,17 +1,28 @@
-//! Tauri-Befehle für das Mini-CRM: Status, Tags, Änderungsprotokoll, Notizen, Zeitleiste und
-//! gespeicherte Ansichten. Übersetzen nur; Logik liegt in `billings-core`.
+//! Tauri-Befehle für das Mini-CRM: Status, Tags, Änderungsprotokoll, Aktivitäten,
+//! Inline-Bearbeitung, Zeitleiste, gespeicherte Ansichten und Desktop-Benachrichtigungen.
+//! Übersetzen nur; Logik liegt in `billings-core`.
 
 use billings_core::Core;
 use billings_core::error::CoreError;
+use billings_core::model::activity::{
+    Activity, ActivityCounts, ActivityFilter, ActivityInput, ActivityLink, ActivityType,
+    ActivityTypeInput,
+};
 use billings_core::model::crm::{Change, CrmColor, CrmModel, CrmStatus, Tag};
 use billings_core::model::custom::{CustomModel, ListFilter, SavedView, SavedViewInput};
-use billings_core::model::customer::Customer;
-use billings_core::model::note::{Note, NoteFilter, NoteInput};
+use billings_core::model::customer::{Customer, CustomerSummary};
 use billings_core::model::timeline::TimelinePage;
-use tauri::State;
+use chrono::{NaiveDate, NaiveDateTime};
+use tauri::{AppHandle, State};
+use tauri_plugin_notification::NotificationExt;
 use uuid::Uuid;
 
 type R<T> = Result<T, CoreError>;
+
+/// „Jetzt“ für Fälligkeiten: lokale Wanduhrzeit.
+fn local_now() -> NaiveDateTime {
+    chrono::Local::now().naive_local()
+}
 
 // --- Status ------------------------------------------------------------------------------
 
@@ -127,32 +138,145 @@ pub async fn customers_changes(core: State<'_, Core>, customer_id: Uuid) -> R<Ve
     core.customers().changes(customer_id)
 }
 
-// --- Notizen und Zeitleiste ---------------------------------------------------------------
+// --- Inline-Bearbeitung und Übersicht -------------------------------------------------------
 
 #[tauri::command]
-pub async fn notes_list(core: State<'_, Core>, filter: NoteFilter) -> R<Vec<Note>> {
-    core.notes().list(filter)
+pub async fn customers_update_field(
+    core: State<'_, Core>,
+    id: Uuid,
+    key: String,
+    value: serde_json::Value,
+) -> R<Customer> {
+    core.customers().update_field(id, &key, value)
 }
 
 #[tauri::command]
-pub async fn notes_get(core: State<'_, Core>, id: Uuid) -> R<Note> {
-    core.notes().get(id)
+pub async fn customers_summary(core: State<'_, Core>, id: Uuid) -> R<CustomerSummary> {
+    core.customers()
+        .summary(id, chrono::Local::now().date_naive())
+}
+
+// --- Aktivitäten -----------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn activities_list(core: State<'_, Core>, filter: ActivityFilter) -> R<Vec<Activity>> {
+    core.activities().list(filter, local_now())
 }
 
 #[tauri::command]
-pub async fn notes_create(core: State<'_, Core>, input: NoteInput) -> R<Note> {
-    core.notes().create(input)
+pub async fn activities_get(core: State<'_, Core>, id: Uuid) -> R<Activity> {
+    core.activities().get(id)
 }
 
 #[tauri::command]
-pub async fn notes_update(core: State<'_, Core>, id: Uuid, input: NoteInput) -> R<Note> {
-    core.notes().update(id, input)
+pub async fn activities_create(core: State<'_, Core>, input: ActivityInput) -> R<Activity> {
+    core.activities().create(input)
 }
 
 #[tauri::command]
-pub async fn notes_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
-    core.notes().delete(id)
+pub async fn activities_update(
+    core: State<'_, Core>,
+    id: Uuid,
+    input: ActivityInput,
+) -> R<Activity> {
+    core.activities().update(id, input)
 }
+
+#[tauri::command]
+pub async fn activities_set_done(core: State<'_, Core>, id: Uuid, done: bool) -> R<Activity> {
+    core.activities().set_done(id, done)
+}
+
+#[tauri::command]
+pub async fn activities_reschedule(
+    core: State<'_, Core>,
+    id: Uuid,
+    due_date: NaiveDate,
+    due_time: Option<String>,
+) -> R<Activity> {
+    core.activities().reschedule(id, due_date, due_time)
+}
+
+#[tauri::command]
+pub async fn activities_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.activities().delete(id)
+}
+
+#[tauri::command]
+pub async fn activities_counts(core: State<'_, Core>) -> R<ActivityCounts> {
+    core.activities().counts(local_now())
+}
+
+#[tauri::command]
+pub async fn activities_due_reminders(core: State<'_, Core>) -> R<Vec<Activity>> {
+    core.activities().due_reminders(local_now())
+}
+
+#[tauri::command]
+pub async fn activities_mark_reminded(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.activities().mark_reminded(id)
+}
+
+#[tauri::command]
+pub async fn activities_focus(core: State<'_, Core>, entity: ActivityLink) -> R<Vec<Activity>> {
+    core.activities().focus(entity, local_now())
+}
+
+#[tauri::command]
+pub async fn activity_types_list(core: State<'_, Core>) -> R<Vec<ActivityType>> {
+    core.activity_types().list()
+}
+
+#[tauri::command]
+pub async fn activity_type_create(
+    core: State<'_, Core>,
+    input: ActivityTypeInput,
+) -> R<ActivityType> {
+    core.activity_types().create(input)
+}
+
+#[tauri::command]
+pub async fn activity_type_update(
+    core: State<'_, Core>,
+    id: Uuid,
+    input: ActivityTypeInput,
+) -> R<ActivityType> {
+    core.activity_types().update(id, input)
+}
+
+#[tauri::command]
+pub async fn activity_types_reorder(core: State<'_, Core>, ids: Vec<Uuid>) -> R<()> {
+    core.activity_types().reorder(ids)
+}
+
+#[tauri::command]
+pub async fn activity_type_archive(core: State<'_, Core>, id: Uuid) -> R<ActivityType> {
+    core.activity_types().archive(id)
+}
+
+#[tauri::command]
+pub async fn activity_type_restore(core: State<'_, Core>, id: Uuid) -> R<ActivityType> {
+    core.activity_types().restore(id)
+}
+
+#[tauri::command]
+pub async fn activity_type_delete(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.activity_types().delete(id)
+}
+
+/// Zeigt eine Desktop-Benachrichtigung (Erinnerungen). Fehler des Systems werden als
+/// `io`-Fehler gemeldet.
+#[tauri::command]
+pub async fn notification_show(app: AppHandle, title: String, body: String) -> R<()> {
+    app.notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|e| CoreError::Io(e.to_string()))
+}
+
+// --- Zeitleiste -------------------------------------------------------------------------------
 
 #[tauri::command]
 pub async fn timeline_for_customer(

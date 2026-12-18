@@ -1045,6 +1045,32 @@ pub(crate) fn read_values(
     model: CustomModel,
     only: Option<Uuid>,
 ) -> Result<BTreeMap<Uuid, CustomValues>> {
+    match only {
+        Some(id) => read_values_scoped(conn, model, Some(&[id])),
+        None => read_values_scoped(conn, model, None),
+    }
+}
+
+/// Werte nur der Datensätze `ids` (z. B. Treffer einer gefilterten Liste).
+pub(crate) fn read_values_in(
+    conn: &Connection,
+    model: CustomModel,
+    ids: &[Uuid],
+) -> Result<BTreeMap<Uuid, CustomValues>> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    read_values_scoped(conn, model, Some(ids))
+}
+
+/// Höchstzahl gebundener IDs je Abfrage.
+pub(crate) const ID_CHUNK: usize = 500;
+
+fn read_values_scoped(
+    conn: &Connection,
+    model: CustomModel,
+    ids: Option<&[Uuid]>,
+) -> Result<BTreeMap<Uuid, CustomValues>> {
     let fields: Vec<CustomField> = load_fields(conn, model)?
         .into_iter()
         .filter(|f| f.status == FieldStatus::Active)
@@ -1058,11 +1084,7 @@ pub(crate) fn read_values(
         .map(|f| format!(", \"{}\"", f.column))
         .collect();
     let (table, id_col) = (model.ext_table(), model.id_column());
-    let mut sql = format!("SELECT \"{id_col}\"{names} FROM \"{table}\"");
-    if only.is_some() {
-        sql.push_str(&format!(" WHERE \"{id_col}\" = ?1"));
-    }
-    let mut stmt = conn.prepare(&sql)?;
+    let base = format!("SELECT \"{id_col}\"{names} FROM \"{table}\"");
     let map_row = |r: &rusqlite::Row| -> rusqlite::Result<(Uuid, CustomValues)> {
         let id = parse_uuid(&r.get::<_, String>(0)?)?;
         let mut vals = CustomValues::new();
@@ -1073,16 +1095,38 @@ pub(crate) fn read_values(
         }
         Ok((id, vals))
     };
-    let rows = match only {
-        Some(id) => stmt
-            .query_map([id.to_string()], map_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-        None => stmt
-            .query_map([], map_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?,
-    };
+    let mut rows = Vec::new();
+    match ids {
+        None => {
+            let mut stmt = conn.prepare(&base)?;
+            rows.extend(
+                stmt.query_map([], map_row)?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+            );
+        }
+        Some(ids) => {
+            for chunk in ids.chunks(ID_CHUNK) {
+                let sql = format!(
+                    "{base} WHERE \"{id_col}\" IN ({})",
+                    vec!["?"; chunk.len()].join(", ")
+                );
+                let mut stmt = conn.prepare(&sql)?;
+                rows.extend(
+                    stmt.query_map(
+                        rusqlite::params_from_iter(chunk.iter().map(Uuid::to_string)),
+                        map_row,
+                    )?
+                    .collect::<rusqlite::Result<Vec<_>>>()?,
+                );
+            }
+        }
+    }
     // Kontakte: nur Werte der Felder, die zur Art (Firma/Person) passen.
     let kinds = if model.is_customer() && fields.iter().any(|f| f.applies_to.is_some()) {
+        let only = match ids {
+            Some([id]) => Some(*id),
+            _ => None,
+        };
         Some(customer_kinds(conn, only)?)
     } else {
         None

@@ -278,3 +278,51 @@ fn without_notes_the_note_type_is_archived() {
     assert!(note.archived);
     assert!(types.iter().filter(|t| !t.archived).count() == 5);
 }
+
+#[test]
+fn only_deleted_notes_archive_the_note_type() {
+    let (dir, mut conn) = db_at_13();
+    note(&conn, DELETED, "weg", "", true);
+    billings_core::db::migrate(&mut conn).unwrap();
+    drop(conn);
+    let core = Core::open(dir.path()).unwrap();
+    let note = core
+        .activity_types()
+        .list()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.system_key.as_deref() == Some("note"))
+        .unwrap();
+    assert!(
+        note.archived,
+        "nur gelöschte Notizen: Typ bleibt archiviert"
+    );
+}
+
+#[test]
+fn open_activities_and_pending_reminders_are_indexed() {
+    let (_dir, conn) = with_notes();
+    let plan = |sql: &str| -> String {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        stmt.query_map([], |r| r.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .unwrap()
+            .join("; ")
+    };
+    // Wie `ActivityService::counts` (überfällig) bzw. `due_reminders`.
+    let open = plan(
+        "SELECT COUNT(*) FROM activities
+         WHERE deleted_at IS NULL AND done_at IS NULL AND due_date <= '2026-12-18'
+           AND (due_date || ' ' || COALESCE(due_time, '09:00') || ':00') < '2026-12-18 10:00:00'",
+    );
+    assert!(open.contains("activities_open"), "{open}");
+    let remind = plan(
+        "SELECT id FROM activities
+         WHERE deleted_at IS NULL AND done_at IS NULL AND remind_offset_minutes IS NOT NULL
+           AND reminded_at IS NULL
+           AND datetime(due_date || ' ' || COALESCE(due_time, '09:00'),
+                        '-' || remind_offset_minutes || ' minutes') <= '2026-12-18 10:00:00'",
+    );
+    assert!(remind.contains("activities_remind"), "{remind}");
+}

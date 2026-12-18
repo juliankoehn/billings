@@ -290,6 +290,25 @@ pub(super) fn normalized(mut input: CustomerInput) -> CustomerInput {
     input
 }
 
+/// Folgen, wenn Person `id` die Firma `old` verlässt.
+fn leave_company(conn: &Connection, id: Uuid, old: Uuid) -> Result<()> {
+    // Auf den noch live gerenderten Dokumenten der alten Firma ist sie kein Ansprechpartner
+    // mehr …
+    let t = ts(now());
+    conn.execute(
+        "UPDATE invoices SET attention_id = NULL, updated_at = ?3
+         WHERE customer_id = ?1 AND attention_id = ?2 AND status = 'draft'",
+        params![old.to_string(), id.to_string(), t],
+    )?;
+    conn.execute(
+        "UPDATE offers SET attention_id = NULL, updated_at = ?3
+         WHERE customer_id = ?1 AND attention_id = ?2 AND snapshot IS NULL",
+        params![old.to_string(), id.to_string(), t],
+    )?;
+    // … und keine Ansprechperson mehr in Projekten der alten Firma.
+    super::project::remove_contact(conn, id, Some(old))
+}
+
 /// `company_id` muss auf eine nicht gelöschte Firma zeigen (nicht auf sich selbst).
 fn check_company(conn: &Connection, input: &CustomerInput, own: Option<Uuid>) -> Result<()> {
     let Some(company) = input.company_id else {
@@ -567,21 +586,7 @@ impl CustomerService<'_> {
             if let Some(old) = current.company_id
                 && input.company_id != Some(old)
             {
-                // Wechselt die Person die Firma, ist sie auf den noch live gerenderten
-                // Dokumenten der alten Firma kein Ansprechpartner mehr.
-                let t = ts(now());
-                conn.execute(
-                    "UPDATE invoices SET attention_id = NULL, updated_at = ?3
-                     WHERE customer_id = ?1 AND attention_id = ?2 AND status = 'draft'",
-                    params![old.to_string(), id.to_string(), t],
-                )?;
-                conn.execute(
-                    "UPDATE offers SET attention_id = NULL, updated_at = ?3
-                     WHERE customer_id = ?1 AND attention_id = ?2 AND snapshot IS NULL",
-                    params![old.to_string(), id.to_string(), t],
-                )?;
-                // … und keine Ansprechperson mehr in Projekten der alten Firma.
-                super::project::remove_contact(&conn, id, Some(old))?;
+                leave_company(&conn, id, old)?;
             }
             conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
@@ -628,6 +633,64 @@ impl CustomerService<'_> {
                 &custom_of(&conn, id)?,
                 ChangeSource::Manual,
             )
+        })?;
+        load_customer(&conn, id)
+    }
+
+    /// Ordnet einen Kontakt einer Firma zu oder löst ihn (Inline-Bearbeitung). Unter einer
+    /// Sperre frisch geladen; geschrieben werden nur `company_id`, bei Bedarf eine neue
+    /// Kundennummer (abgelöst und noch ohne) und die Folgen für Dokumente und Projekte der
+    /// alten Firma. Alle übrigen Spalten bleiben, wie sie gespeichert sind.
+    pub(super) fn set_company(&self, id: Uuid, company_id: Option<Uuid>) -> Result<Customer> {
+        let conn = self.core.conn();
+        let current = load_customer(&conn, id)?;
+        if current.kind != CustomerKind::Person {
+            return Err(CoreError::invalid(
+                "companyId",
+                "Feld gibt es bei dieser Art nicht",
+            ));
+        }
+        if current.company_id == company_id {
+            return Ok(current);
+        }
+        let input = CustomerInput {
+            company_id,
+            ..CustomerInput::from(&current)
+        };
+        normalized(input.clone()).validate()?;
+        check_company(&conn, &input, Some(id))?;
+        if current.is_billable() && !input.is_billable() && is_open_recipient(&conn, id)? {
+            return Err(CoreError::invalid(
+                "companyId",
+                format!(
+                    "{} ist Empfänger offener Rechnungsentwürfe, Angebote oder laufender Projekte – \
+                     diese erst abschließen oder an die Firma stellen",
+                    current.display_name()
+                ),
+            ));
+        }
+        atomic(&conn, || {
+            let number = if input.is_billable() && current.customer_number.is_empty() {
+                Some(next_customer_number(&conn)?)
+            } else {
+                None
+            };
+            if let Some(old) = current.company_id {
+                leave_company(&conn, id, old)?;
+            }
+            conn.execute(
+                "UPDATE customers SET company_id = ?2,
+                   customer_number = COALESCE(?3, customer_number), updated_at = ?4
+                 WHERE id = ?1",
+                params![
+                    id.to_string(),
+                    company_id.map(|c| c.to_string()),
+                    number,
+                    ts(now())
+                ],
+            )?;
+            let after = load_customer(&conn, id)?;
+            record_changes(&conn, id, Some(&current), &after, ChangeSource::Manual)
         })?;
         load_customer(&conn, id)
     }

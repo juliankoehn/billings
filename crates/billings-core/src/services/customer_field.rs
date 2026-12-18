@@ -236,14 +236,15 @@ impl CustomerService<'_> {
         apply(&mut input, key, value)?;
         match key {
             // Status und Firma haben eigene Regeln (Wählbarkeit, Ansprechpartner,
-            // Kundennummer); beide schreiben nur ihre eigenen Spalten bzw. Folgen.
+            // Kundennummer); beide laden frisch unter Sperre und schreiben nur ihre eigenen
+            // Spalten bzw. Folgen.
             "status" => {
                 let status = input.status_id.ok_or_else(|| bad(key, "Status fehlt"))?;
                 return self
                     .set_status(id, status)
                     .map_err(|e| rekey(e, "statusId", key));
             }
-            "companyId" => return self.update(id, input),
+            "companyId" => return self.set_company(id, input.company_id),
             _ => {}
         }
         let conn = self.core.conn();
@@ -362,7 +363,8 @@ impl CustomerService<'_> {
                 continue;
             }
             if inv.invoice_date.year() == today.year() {
-                summary.revenue_year += inv.totals.net_total;
+                // Schlussrechnung nur mit dem Rest nach Abzug der Abschläge.
+                summary.revenue_year += inv.effective_net();
             }
             if inv.status == InvoiceStatus::Issued {
                 summary.open_amount += inv.amount_due;

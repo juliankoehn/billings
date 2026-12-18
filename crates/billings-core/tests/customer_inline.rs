@@ -399,3 +399,121 @@ fn summary_counts_company_and_contact_documents() {
     assert_eq!(own.revenue_year, dec!(50));
     assert_eq!(own.open_offers, 0);
 }
+
+#[test]
+fn update_field_company_writes_only_company_and_its_consequences() {
+    let t = core();
+    let customers = t.core.customers();
+    let acme = customers.create(customer_input("ACME GmbH")).unwrap();
+    let erika = customers
+        .create(CustomerInput {
+            kind: CustomerKind::Person,
+            first_name: "Erika".into(),
+            last_name: "Muster".into(),
+            company_id: Some(acme.id),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(erika.customer_number, "", "Kontakt einer Firma ohne Nummer");
+    // Gespeicherte Werte, die `update` beim Normalisieren umschreiben würde (z. B. von einem
+    // anderen Fenster oder einer älteren Version): sie bleiben unberührt.
+    let conn = rusqlite::Connection::open(t.core.db_path()).unwrap();
+    conn.execute(
+        "UPDATE customers SET email = ' erika@example.org ', city = ' Köln ' WHERE id = ?1",
+        [erika.id.to_string()],
+    )
+    .unwrap();
+    drop(conn);
+    let e = customers
+        .update_field(erika.id, "companyId", Value::Null)
+        .unwrap();
+    assert_eq!(e.company_id, None);
+    assert!(!e.customer_number.is_empty(), "abgelöst: eigene Nummer");
+    assert_eq!(e.email, " erika@example.org ", "fremde Spalte bleibt");
+    assert_eq!(e.city, " Köln ");
+    let changed: Vec<String> = customers
+        .changes(erika.id)
+        .unwrap()
+        .into_iter()
+        .map(|c| c.field)
+        .filter(|f| f != "created")
+        .collect();
+    assert!(changed.contains(&"companyId".to_string()), "{changed:?}");
+    assert!(
+        !changed.iter().any(|f| f == "email" || f == "city"),
+        "{changed:?}"
+    );
+    // Wieder an die Firma: Nummer bleibt, Firma gesetzt.
+    let e2 = customers
+        .update_field(erika.id, "companyId", json!(acme.id))
+        .unwrap();
+    assert_eq!(e2.company_id, Some(acme.id));
+    assert_eq!(e2.customer_number, e.customer_number);
+    assert_eq!(e2.email, " erika@example.org ");
+    // Unbekannte Firma: Meldung am Feld.
+    assert_eq!(
+        issues(
+            customers
+                .update_field(erika.id, "companyId", json!(Uuid::now_v7()))
+                .unwrap_err()
+        ),
+        ["companyId"]
+    );
+}
+
+#[test]
+fn summary_revenue_counts_installments_and_final_once_and_skips_cancelled() {
+    let t = issuable_core();
+    let o = common::offer_setup::accepted_offer(
+        &t,
+        vec![item("Konzept", dec!(10), dec!(1000), dec!(19))],
+        Vec::new(),
+    );
+    let abschlag = t
+        .core
+        .offers()
+        .create_installment(
+            o.id,
+            billings_core::model::offer::InstallmentInput {
+                label: "Abschlag".into(),
+                percent: Some(dec!(30)),
+                net: None,
+                service_time: billings_core::model::invoice::ServiceTime::Date {
+                    date: d(2026, 12, 5),
+                },
+            },
+            d(2026, 12, 5),
+        )
+        .unwrap();
+    t.core
+        .invoices()
+        .issue(abschlag.id, d(2026, 12, 5))
+        .unwrap();
+    t.core
+        .invoices()
+        .mark_paid(abschlag.id, d(2026, 12, 6))
+        .unwrap();
+    let fin = t
+        .core
+        .offers()
+        .create_final_invoice(o.id, d(2026, 12, 7))
+        .unwrap();
+    let fin = t.core.invoices().issue(fin.id, d(2026, 12, 7)).unwrap();
+    assert_eq!(fin.totals.net_total, dec!(10000));
+
+    let s = t
+        .core
+        .customers()
+        .summary(o.customer_id, d(2026, 12, 18))
+        .unwrap();
+    assert_eq!(s.revenue_year, dec!(10000), "3.000 Abschlag + 7.000 Rest");
+
+    // Stornierte Schlussrechnung ist kein Umsatz (Storno selbst auch nicht).
+    t.core.invoices().cancel(fin.id, d(2026, 12, 8)).unwrap();
+    let s = t
+        .core
+        .customers()
+        .summary(o.customer_id, d(2026, 12, 18))
+        .unwrap();
+    assert_eq!(s.revenue_year, dec!(3000));
+}

@@ -25,7 +25,11 @@ pub(crate) const DEFAULT_TYPES: [(&str, &str, &str, &str); 6] = [
 const SUBJECT_MAX: usize = 80;
 
 pub(crate) fn run(tx: &Transaction) -> Result<()> {
-    let notes: i64 = tx.query_row("SELECT COUNT(*) FROM notes", [], |r| r.get(0))?;
+    let notes: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM notes WHERE deleted_at IS NULL",
+        [],
+        |r| r.get(0),
+    )?;
     let t = ts(now());
     let mut note_type = String::new();
     for (i, (key, name, icon, color)) in DEFAULT_TYPES.iter().enumerate() {

@@ -217,6 +217,17 @@ pub struct ActivityCounts {
     pub today: u32,
 }
 
+/// Ergebnis der Erinnerungsrunde.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DueReminders {
+    /// Anzuzeigen: Erinnerungszeitpunkt in den letzten 24 Stunden, nach Fälligkeit sortiert.
+    pub reminders: Vec<Activity>,
+    /// Ältere, still als erinnert markierte Erinnerungen (für eine Sammelmeldung).
+    pub skipped_stale: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

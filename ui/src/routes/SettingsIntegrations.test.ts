@@ -35,12 +35,12 @@ async function open(seed: FakeSeed = {}, hash = "#/settings/integrations") {
 
 const mac = () => screen.queryByRole("radio", { name: "Kontakte-App dieses Macs" })
 
-test("route_opens_integrations_tab", async () => {
+test("route_opens_integrations_section", async () => {
   await open()
-  expect(screen.getByRole("tab", { name: "Integrationen" })).toHaveAttribute("aria-selected", "true")
-  const tabs = screen.getAllByRole("tab").map((t) => t.textContent)
-  expect(tabs.indexOf("Integrationen")).toBe(tabs.indexOf("Datenmodell") + 1)
-  expect(tabs.indexOf("Info")).toBe(tabs.indexOf("Integrationen") + 1)
+  const system = within(screen.getByRole("navigation", { name: "Einstellungen" })).getByRole("list", { name: "System" })
+  expect(within(system).getByRole("link", { name: "Integrationen" })).toHaveAttribute("aria-current", "page")
+  const links = within(system).getAllByRole("link").map((a) => a.textContent?.trim())
+  expect(links.indexOf("Info")).toBe(links.indexOf("Integrationen") + 1)
 })
 
 test("shows_mac_option_only_when_available", async () => {

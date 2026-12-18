@@ -19,7 +19,8 @@ export type Route =
   | { name: "offer"; id: string }
   | { name: "projects" }
   | { name: "project"; id: string }
-  | { name: "settings"; tab?: string }
+  /** `tab` ist der Bereich, `sub` der Pfad darunter (z. B. Modell und Feld im Datenmodell). */
+  | { name: "settings"; tab?: string; sub?: string[] }
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean)
@@ -45,7 +46,8 @@ export function parseHash(hash: string): Route {
     case "projects":
       return parts[1] ? { name: "project", id: parts[1] } : { name: "projects" }
     case "settings":
-      return parts[1] ? { name: "settings", tab: parts[1] } : { name: "settings" }
+      if (!parts[1]) return { name: "settings" }
+      return parts.length > 2 ? { name: "settings", tab: parts[1], sub: parts.slice(2) } : { name: "settings", tab: parts[1] }
     default:
       return { name: "invoices" }
   }

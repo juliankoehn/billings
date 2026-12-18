@@ -3,11 +3,14 @@ import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
 
+const section = async (name: string) =>
+  within(await screen.findByRole("navigation", { name: "Einstellungen" })).getByRole("link", { name })
+
 async function openDesign(api = createFakeApi()) {
   window.location.hash = "#/settings"
   render(App, { props: { api } })
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("tab", { name: "Design" }))
+  await user.click(await section("Design"))
   await screen.findByRole("radiogroup", { name: "Vorlage" })
   return { api, user }
 }
@@ -62,7 +65,7 @@ test("the main save button does not overwrite the design", async () => {
   const { api, user } = await openDesign()
   await user.click(screen.getByRole("radio", { name: /Minimal/ }))
   await vi.waitFor(async () => expect((await api.settingsGet()).design.layout).toBe("minimal"), { timeout: 2000 })
-  await user.click(screen.getByRole("tab", { name: "Firma" }))
+  await user.click(await section("Unternehmen"))
   await user.click(screen.getByRole("button", { name: "Speichern" }))
   await vi.waitFor(() => expect(api.calls.settingsSave.length).toBeGreaterThan(1))
   expect((await api.settingsGet()).design.layout).toBe("minimal")
@@ -80,7 +83,7 @@ test("template tiles are named by layout", async () => {
 test("a change right before leaving the tab is still saved", async () => {
   const { api, user } = await openDesign()
   await user.click(screen.getByRole("button", { name: "Farbe #0f766e" }))
-  await user.click(screen.getByRole("tab", { name: "Rechnung" }))
+  await user.click(await section("Rechnungen"))
   await vi.waitFor(async () => expect((await api.settingsGet()).design.accent).toBe("#0f766e"), { timeout: 2000 })
 })
 

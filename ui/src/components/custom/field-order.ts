@@ -62,3 +62,11 @@ const { Root: FieldOrder, Item: FieldOrderItem, Handle: FieldOrderHandle } = cre
 })
 
 export { FieldOrder, FieldOrderHandle, FieldOrderItem }
+
+const { Root: FieldOrderRows, Item: FieldOrderRow, Handle: FieldOrderRowHandle } = createParts(fieldOrder, {
+  root: "tbody",
+  item: "tr",
+  handle: "span",
+})
+
+export { FieldOrderRows, FieldOrderRow, FieldOrderRowHandle }

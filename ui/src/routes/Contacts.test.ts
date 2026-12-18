@@ -59,7 +59,9 @@ test("empty list without address book links to the integrations settings", async
   expect(link).toHaveAttribute("href", "#/settings/integrations")
   const user = userEvent.setup()
   await user.click(link)
-  expect(await screen.findByRole("tab", { name: "Integrationen", selected: true })).toBeInTheDocument()
+  const nav = await screen.findByRole("navigation", { name: "Einstellungen" })
+  expect(within(nav).getByRole("link", { name: "Integrationen" })).toHaveAttribute("aria-current", "page")
+  expect(await screen.findByText("Kontakte übernehmen aus")).toBeInTheDocument()
 })
 
 test("empty list with an address book offers to import instead", async () => {

@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
 
+const section = async (name: string) =>
+  within(await screen.findByRole("navigation", { name: "Einstellungen" })).getByRole("link", { name })
+
 const bank = (id: string, label: string, defaultOn: boolean) => ({
   id, kind: "bank" as const, label, accountHolder: "Julian", iban: "DE02120300000000202051", bic: "", bankName: "Testbank",
   paypalMe: "", showQr: true, defaultOn,
@@ -14,7 +17,7 @@ test("adds a bank account in settings and saves it immediately", async () => {
   window.location.hash = "#/settings"
   render(App, { props: { api } })
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("tab", { name: "Zahlung" }))
+  await user.click(await section("Zahlung"))
   await user.click(screen.getByRole("button", { name: "Bankkonto hinzufügen" }))
   const dialog = await screen.findByRole("dialog", { name: "Bankkonto hinzufügen" })
   await user.type(within(dialog).getByRole("textbox", { name: "Bezeichnung" }), "Hauptkonto")
@@ -32,7 +35,7 @@ async function openBankDialog() {
   window.location.hash = "#/settings"
   render(App, { props: { api } })
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("tab", { name: "Zahlung" }))
+  await user.click(await section("Zahlung"))
   await user.click(screen.getByRole("button", { name: "Bankkonto hinzufügen" }))
   const dialog = await screen.findByRole("dialog", { name: "Bankkonto hinzufügen" })
   return { api, user, dialog, iban: within(dialog).getByRole<HTMLInputElement>("textbox", { name: "IBAN" }) }
@@ -101,7 +104,7 @@ test("e-invoice: settings switch and XRechnung per customer", async () => {
   window.location.hash = "#/settings"
   const view = render(App, { props: { api } })
   const user = userEvent.setup()
-  await user.click(await screen.findByRole("tab", { name: "Rechnung" }))
+  await user.click(await section("Rechnungen"))
   const sw = screen.getByRole("switch", { name: "E-Rechnung (ZUGFeRD) in jede Rechnung einbetten" })
   expect(sw).toBeChecked()
   await user.click(sw)

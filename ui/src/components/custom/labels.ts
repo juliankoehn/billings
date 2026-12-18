@@ -7,11 +7,11 @@ import type { Revision } from "../../lib/api/generated/Revision"
 export const MODELS: { value: CustomModel; label: string }[] = [
   { value: "company", label: "Firma" },
   { value: "person", label: "Kontakt" },
+  { value: "note", label: "Notiz" },
   { value: "project", label: "Projekt" },
   { value: "offer", label: "Angebot" },
   { value: "invoice", label: "Rechnung" },
   { value: "article", label: "Artikel" },
-  { value: "note", label: "Notiz" },
 ]
 
 /** Ziele eines Verknüpfungsfelds; Firmen und Kontakte als gemeinsame Sicht. */

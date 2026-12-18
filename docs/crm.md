@@ -1,6 +1,6 @@
-# CRM: Status, Tags, Zeitleiste, Aktivitäten, Ansichten
+# CRM: Status, Tags, Verlauf, Aktivitäten, Ansichten
 
-Firmen und Kontakte (siehe [contacts.md](contacts.md)) bilden ein kleines CRM: Jeder Datensatz hat einen Status, beliebige Tags, ein Änderungsprotokoll und eine Zeitleiste. Aktivitäten (Anruf, Termin, Aufgabe, E-Mail, Frist …) mit Fälligkeit und Erledigt-Haken hängen an Firmen, Kontakten und Projekten. Listen lassen sich nach Status, Tags und eigenen Feldern filtern und als benannte Ansichten speichern. Projekte haben mehrere Ansprechpersonen.
+Firmen und Kontakte (siehe [contacts.md](contacts.md)) bilden ein kleines CRM: Jeder Datensatz hat einen Status, beliebige Tags, ein Änderungsprotokoll und einen Verlauf. Aktivitäten (Anruf, Termin, Aufgabe, E-Mail, Frist …) mit Fälligkeit und Erledigt-Haken hängen an Firmen, Kontakten und Projekten. Listen lassen sich nach Status, Tags und eigenen Feldern filtern und als benannte Ansichten speichern. Projekte haben mehrere Ansprechpersonen.
 
 Alle Regeln stehen im Core (`crates/billings-core`, Dienste `crm`, `activity`, `customer_field`, `timeline`, `custom_fields`); die Oberfläche zeigt nur an.
 
@@ -19,7 +19,7 @@ Je Modell lässt sich ein Status „Nach erster Rechnung“ wählen (Vorgabe: **
 
 ## Tags
 
-Tags sind freie, farbige Schlagworte, gemeinsam für Firmen und Kontakte, mehrere je Datensatz. Auf der Detailseite fügst du sie mit **+ Tag** hinzu (Suche, „„X“ anlegen“ legt einen neuen an) und entfernst sie am Chip. Unter **Einstellungen › Datenmodell › Tags** lassen sie sich umbenennen, umfärben und archivieren; archivierte Tags bleiben an Datensätzen stehen, lassen sich aber nicht neu zuweisen. Namen sind eindeutig (ohne Groß-/Kleinschreibung).
+Tags sind freie, farbige Schlagworte, gemeinsam für Firmen und Kontakte, mehrere je Datensatz. Auf der Detailseite fügst du sie mit **+ Tag** hinzu (Suche, „„X“ anlegen“ legt einen neuen an) und entfernst sie am Chip. Unter **Einstellungen › CRM › Tags** lassen sie sich umbenennen, umfärben und archivieren; archivierte Tags bleiben an Datensätzen stehen, lassen sich aber nicht neu zuweisen. Namen sind eindeutig (ohne Groß-/Kleinschreibung).
 
 ## Änderungsprotokoll
 
@@ -32,18 +32,33 @@ Jede Änderung an einer Firma oder einem Kontakt schreibt je geändertem Feld ei
 | System (`system`) | Statusautomatik beim Stellen einer Rechnung; Lösen von Kontakten beim Löschen ihrer Firma |
 | Migration (`migration`) | Startstatus aus Migration 012 |
 
-Feldnamen sind Systemnamen (`companyName`, `street`, `status`, `tags`, `companyId`, …) oder `custom:<Feld-ID>` für eigene Felder; die Zeitleiste zeigt sie mit deutscher Beschriftung.
+Feldnamen sind Systemnamen (`companyName`, `street`, `status`, `tags`, `companyId`, …) oder `custom:<Feld-ID>` für eigene Felder; der Verlauf zeigt sie mit deutscher Beschriftung.
 
-## Zeitleiste
+## Detailseiten von Firma und Kontakt
 
-Die Detailseiten von Firma und Kontakt zeigen rechts die Zeitleiste, neueste Einträge zuerst. Sie wird beim Anzeigen zusammengesetzt (`TimelineService::for_customer`), gespeichert wird nur das Protokoll:
+Aufbau nach dem Vorbild Pipedrive, ohne Reiter:
+
+- **Kopf:** Zurück-Pfad, Name, Status-Pill und Tags (**+ Tag**). Rechts „Neues Angebot“, „Neue Rechnung“ (bei Firmen und Kontakten ohne Firma, dazu „Letzte duplizieren“) und das Menü **⋯** mit „Bearbeiten“ (der bisherige Dialog mit allen Feldern), „Im Adressbuch öffnen“ (nur verknüpft und wenn die Quelle das kann) und „Löschen“ (mit Rückfrage; bei Firmen steht dort, wie viele Kontakte gelöst werden).
+- **Links** (≈ 22rem, bleibt beim Scrollen stehen) aufklappbare Karten; welche zu sind, merkt sich die App für alle Detailseiten (`localStorage`, Schlüssel `billings.detailCards`):
+  - **Details:** Stammdaten und eigene Felder zum direkten Bearbeiten. Klick auf den Wert öffnet die Eingabe; Enter oder Verlassen des Felds speichert genau dieses Feld (`customersUpdateField`), Esc verwirft. Fehler stehen am Feld, die Eingabe bleibt offen. Die Adresse ist eine Gruppe (Straße, PLZ, Ort, Land). Umsatzsteuer, E-Rechnung und Auswahlfelder speichern beim Wählen. Vom Adressbuch geführte Felder zeigen ein Schloss mit dem Hinweis „Aus dem Adressbuch“ und sind nicht bearbeitbar. Eigene Felder vom Typ Datum, Ja/Nein, Mehrfachauswahl und Verknüpfung bearbeitest du über „⋯ › Bearbeiten“. Unten Verknüpfen bzw. Lösen der Adressbuch-Verknüpfung.
+  - **Kontakte** (bei Firmen, **+** legt einen an, „Aus Adressbuch übernehmen“) bzw. **Firma** (bei Kontakten, mit Auswahl zum Umhängen).
+  - **Projekte** des Empfängers (**+** legt eins an).
+  - **Übersicht:** Umsatz dieses Jahr (netto), offener Betrag, letzte Rechnung, offene Angebote (`customersSummary`).
+- **Rechts:** „Aktivität planen“ (Typ, Betreff, Datum; „Mehr“ öffnet den vollen Dialog mit den Eingaben), **Fokus** (offene Aktivitäten, überfällige rot, abhaken mit dem Kästchen) und **Verlauf**.
+- Unter 900px Breite stehen die Karten über Planen, Fokus und Verlauf.
+
+Die Projektseite hat ebenfalls „Aktivität planen“ und „Fokus“ (Aktivitäten, die mit dem Projekt verknüpft sind).
+
+## Verlauf
+
+Die Detailseiten von Firma und Kontakt zeigen rechts den Verlauf, neueste Einträge zuerst. Sie wird beim Anzeigen zusammengesetzt (`TimelineService::for_customer`), gespeichert wird nur das Protokoll:
 
 - **Erledigte Aktivitäten** (Zeitpunkt des Abhakens). Offene und gelöschte erscheinen nicht; offene zeigt der Fokus.
 - **Rechnungen:** gestellt, bezahlt, storniert (am Original, mit Link auf die Stornorechnung). Entwürfe erscheinen nicht.
 - **Angebote:** erstellt, angenommen, abgelehnt (ohne Entwürfe).
 - **Änderungen** aus dem Protokoll.
 
-Eine Firma zeigt zusätzlich Aktivitäten und Änderungen ihrer Kontakte (mit dem Namen des Kontakts) und Dokumente, deren Empfänger sie ist. Ein Kontakt zeigt Dokumente, bei denen er Empfänger oder Ansprechpartner ist. Darüber filterst du nach Alle, Aktivitäten, Rechnungen, Angebote, Änderungen. „Mehr laden“ holt ältere Einträge (seitenweise über den Zeitpunkt des letzten Eintrags).
+Eine Firma zeigt zusätzlich Aktivitäten und Änderungen ihrer Kontakte (mit dem Namen des Kontakts) und Dokumente, deren Empfänger sie ist. Ein Kontakt zeigt Dokumente, bei denen er Empfänger oder Ansprechpartner ist. Darüber filterst du mit den Chips Alle, Aktivitäten, Rechnungen, Angebote, Änderungen. Ein Klick auf eine Aktivität öffnet sie im Dialog. „Mehr laden“ holt ältere Einträge (seitenweise über den Zeitpunkt des letzten Eintrags).
 
 ## Aktivitäten
 
@@ -53,7 +68,16 @@ Aktivitäten ersetzen die früheren Notizen (Menü **CRM › Aktivitäten**). Je
 - **Zeitfilter** (`ActivityService::list`, „jetzt“ übergibt der Aufrufer): Überfällig (offen, Fälligkeitszeitpunkt vor jetzt), Heute (offen, heute fällig), Diese Woche (offen, heute bis +6 Tage), Geplant (alle offenen), Erledigt. Dazu Typen, Verknüpfung (eine Firma umfasst ihre Kontakte) und Suche in Betreff und Beschreibung. Offene stehen aufsteigend nach Fälligkeit, erledigte absteigend nach Erledigt-Zeitpunkt.
 - **Erinnerung:** keine, zur Fälligkeit oder Minuten vorher. Die App fragt jede Minute die fälligen Erinnerungen ab, zeigt je Aktivität eine Desktop-Benachrichtigung und vermerkt sie als erinnert. Ändern sich Fälligkeit oder Vorlauf, wird erneut erinnert.
 - **Fokus** einer Firma, eines Kontakts oder Projekts: die offenen Aktivitäten, überfällige zuerst.
-- Löschen ist weich: Die Aktivität verschwindet aus Listen und Zeitleisten.
+- Löschen ist weich: Die Aktivität verschwindet aus Listen und Verlauf.
+
+### Oberfläche
+
+- **Liste** `#/activities` (alte Links `#/notes…` führen hierher): Zeitraum Überfällig | Heute | Diese Woche | Geplant | Erledigt. Sie öffnet mit „Heute“; ist heute nichts fällig, aber etwas überfällig, mit „Überfällig“. Dazu Typ-Filter, Suche, eigene Spalten und Filter und gespeicherte Ansichten wie bei Firmen und Kontakten. Je Zeile: Erledigt-Kästchen, Typ-Symbol, Betreff (öffnet den Dialog), Fälligkeit (überfällig rot), verknüpfte Firmen, Kontakte und Projekte. „+ Aktivität“ öffnet den Dialog.
+- **Dialog:** Typ als Symbolleiste (archivierte Typen nur, wenn die Aktivität ihn schon hat), Betreff, Datum, Uhrzeit, Dauer, Erinnerung (Keine, Zur Fälligkeit, 15 Min., 1 Std., 1 Tag vorher), Beschreibung, Verknüpfungen (aus der aufrufenden Seite vorbelegt, Suche über Firmen, Kontakte und Projekte), eigene Felder, Erledigt, Löschen mit Rückfrage.
+- **Folgeaktivität:** Wird eine Aktivität mit Firma oder Kontakt abgehakt (Liste, Fokus oder Dialog), fragt ein Hinweis „Folgeaktivität planen?“; der Knopf öffnet den Dialog mit denselben Verknüpfungen.
+- **Zähler:** Am Menü „CRM“ und am Eintrag „Aktivitäten“ steht die Zahl der überfälligen Aktivitäten (ab 1). Er wird nach jeder Änderung und jede Minute neu gelesen.
+- **Erinnerungen:** Dieselbe Minutenrunde holt die fälligen Erinnerungen (`activitiesDueReminders`), zeigt je Aktivität eine Benachrichtigung „Aktivität fällig“ mit „Typ: Betreff – Uhrzeit“ (ohne Uhrzeit das Datum) und vermerkt sie danach als erinnert. Schlägt die Benachrichtigung fehl, bleibt die Aktivität offen für die nächste Runde. Im Browser-Vorschaumodus (Testdaten) wird nichts angezeigt.
+- **Einstellungen › CRM › Aktivitätstypen:** Name, Symbol aus einer festen Auswahl (Lucide), Farbe, Reihenfolge, archivieren und wiederherstellen; eigene, unbenutzte Typen lassen sich löschen.
 
 ## Inline-Bearbeitung und Übersicht
 
@@ -91,7 +115,7 @@ Auf der Projektseite steht der Abschnitt **Ansprechpersonen**:
 ### Migration 012 (`012_crm.sql` + `db/migrate_012.rs`)
 
 - Neue Tabellen `crm_statuses`, `tags`, `customer_tags`, `customer_changes`; Spalte `customers.status_id`; Einstellungen `status_after_first_invoice` je Modell (Vorgabe „Kunde“).
-- **Startstatus:** Firmen und Privatkontakte mit mindestens einer gestellten Rechnung als Empfänger bekommen „Kunde“, alle anderen „Lead“; Kontakte einer Firma immer „Lead“. Je Datensatz entsteht eine Protokollzeile mit Quelle „Migration“ (sichtbar in der Zeitleiste).
+- **Startstatus:** Firmen und Privatkontakte mit mindestens einer gestellten Rechnung als Empfänger bekommen „Kunde“, alle anderen „Lead“; Kontakte einer Firma immer „Lead“. Je Datensatz entsteht eine Protokollzeile mit Quelle „Migration“ (sichtbar im Verlauf).
 - **Trennung der Datenmodelle:** Firma und Kontakt sind getrennte Modelle für eigene Felder. Felder, die bisher für „Firmen und Kontakte“ galten, werden Firmenfelder; für Kontakte entsteht ein neues Feld mit gleicher Beschriftung, gleichem Schlüssel, Typ, Optionen, Pflicht und Reihenfolge, aber eigener Spalte. Die Werte der Kontakte ziehen in die neue Spalte um. Details in [custom-fields.md](custom-fields.md#migration-012-getrennte-modelle).
 
 ### Migration 013 (`013_crm_notes.sql`)
@@ -109,5 +133,6 @@ Neue Tabellen `notes`, `note_links`, `notes_x` (seit Migration 014 entfernt), `p
 
 - Keine Deals/Pipeline, Kalenderansicht oder -abgleich, wiederkehrende Aktivitäten, E-Mail-Anbindung oder Besitzer. Erinnerungen nur, solange die App läuft.
 - Das Protokoll gibt es nur für Firmen und Kontakte.
-- Abgelehnte Angebote haben keinen eigenen Zeitstempel; die Zeitleiste nimmt den Zeitpunkt der letzten Änderung des Angebots. „Bezahlt“ steht am Zahlungsdatum (Tagesbeginn).
-- Die Filter der Zeitleiste (Aktivitäten, Rechnungen, Angebote, Änderungen) wirken auf die bereits geladenen Einträge.
+- Abgelehnte Angebote haben keinen eigenen Zeitstempel; der Verlauf nimmt den Zeitpunkt der letzten Änderung des Angebots. „Bezahlt“ steht am Zahlungsdatum (Tagesbeginn).
+- Die Filter des Verlaufs (Aktivitäten, Rechnungen, Angebote, Änderungen) wirken auf die bereits geladenen Einträge.
+- Rechnungs- und Angebotsentwürfe erscheinen nicht auf der Detailseite (der Verlauf zeigt nur gestellte bzw. abgeschlossene Dokumente); sie stehen in den Listen Rechnungen und Angebote.

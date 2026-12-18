@@ -12,6 +12,7 @@ export interface LineDraft {
   unitPrice: string
   taxRate: string
   timeEntryIds: string[]
+  quantityLocked?: boolean
   offerLineId: string | null
 }
 

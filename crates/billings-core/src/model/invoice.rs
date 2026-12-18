@@ -97,6 +97,10 @@ pub struct LineInput {
     /// Zeiteinträge, aus denen die Position stammt; ihre Menge folgt dann den Einträgen.
     #[serde(default)]
     pub time_entry_ids: Vec<Uuid>,
+    /// Menge beim Abrechnen übersteuert: Zeiteinträge bleiben gebunden, die Menge wird nicht neu gerechnet.
+    #[serde(default)]
+    #[ts(type = "boolean", optional)]
+    pub quantity_locked: bool,
     /// Angebotsposition, aus der die Rechnungsposition stammt.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -179,6 +183,8 @@ pub struct Line {
     pub net: Decimal,
     #[serde(default)]
     pub time_entry_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub quantity_locked: bool,
     /// Nur Angebote kennen Überschriften, Textblöcke und optionale Positionen.
     #[serde(default)]
     pub kind: crate::model::offer::OfferLineKind,

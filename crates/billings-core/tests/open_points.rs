@@ -40,6 +40,7 @@ fn billed(t: &TestCore, p: Uuid, minutes: u32) -> billings_core::model::invoice:
             note: String::new(),
             article_id: None,
             billable: true,
+            quantity: None,
         })
         .unwrap()
         .id;
@@ -55,6 +56,7 @@ fn billed(t: &TestCore, p: Uuid, minutes: u32) -> billings_core::model::invoice:
                 unit_price: Some(dec!(90)),
                 tax_rate: None,
                 time_report: true,
+                overrides: Vec::new(),
             },
             d(2026, 12, 2),
         )

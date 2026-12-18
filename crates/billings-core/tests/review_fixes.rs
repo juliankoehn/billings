@@ -61,6 +61,7 @@ fn entry(t: &TestCore, project_id: Uuid, article_id: Option<Uuid>) -> Uuid {
             note: "Arbeit".into(),
             article_id,
             billable: true,
+            quantity: None,
         })
         .unwrap()
         .id
@@ -81,6 +82,7 @@ fn bill(
             unit_price: None,
             tax_rate: None,
             time_report: false,
+            overrides: Vec::new(),
         },
         d(2026, 12, 2),
     )

@@ -1025,6 +1025,7 @@ fn invoice_line(l: &OfferLine, quantity: Decimal) -> LineInput {
         tax_rate: l.tax_rate,
         time_entry_ids: Vec::new(),
         offer_line_id: Some(l.id),
+        quantity_locked: false,
     }
 }
 

@@ -225,6 +225,7 @@ fn bill(t: &TestCore, project: Uuid) -> billings_core::model::invoice::Invoice {
             note: "Arbeit".into(),
             article_id: None,
             billable: true,
+            quantity: None,
         })
         .unwrap()
         .id;
@@ -240,6 +241,7 @@ fn bill(t: &TestCore, project: Uuid) -> billings_core::model::invoice::Invoice {
                 unit_price: None,
                 tax_rate: None,
                 time_report: false,
+                overrides: Vec::new(),
             },
             d(2026, 12, 2),
         )

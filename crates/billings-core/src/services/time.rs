@@ -16,7 +16,7 @@ pub struct TimeService<'a> {
 }
 
 const COLUMNS: &str = "t.id, t.project_id, t.date, t.minutes, t.note, t.user, t.running_since, t.invoice_id, \
-    i.number, t.article_id, a.title, t.billable, t.created_at, t.updated_at";
+    i.number, t.article_id, a.title, t.billable, t.created_at, t.updated_at, t.quantity";
 
 const FROM: &str = "FROM time_entries t LEFT JOIN invoices i ON i.id = t.invoice_id \
     LEFT JOIN articles a ON a.id = t.article_id";
@@ -50,7 +50,22 @@ fn from_row(r: &Row) -> rusqlite::Result<TimeEntry> {
         billable: r.get(11)?,
         created_at: parse_ts(&r.get::<_, String>(12)?)?,
         updated_at: parse_ts(&r.get::<_, String>(13)?)?,
+        quantity: r
+            .get::<_, Option<String>>(14)?
+            .map(|q| Decimal::from_str(&q))
+            .transpose()
+            .map_err(conv)?,
     })
+}
+
+/// Einheit eines Produkts; `None`, wenn es nicht existiert.
+pub(crate) fn article_unit(conn: &Connection, article: Uuid) -> Option<String> {
+    conn.query_row(
+        "SELECT unit_code FROM articles WHERE id = ?1",
+        [article.to_string()],
+        |r| r.get(0),
+    )
+    .ok()
 }
 
 pub(crate) fn load_entry(conn: &Connection, id: Uuid) -> Result<TimeEntry> {
@@ -81,17 +96,48 @@ fn resolve_service(p: &Project, article_id: Option<Uuid>) -> Result<Option<Uuid>
     }
 }
 
-fn validate(conn: &Connection, input: &TimeEntryInput) -> Result<(Project, Option<Uuid>)> {
+/// Geprüfte Buchung: Projekt, Leistung, Minuten und Menge (Menge nur bei Leistungen ohne Stundeneinheit).
+struct Checked {
+    project: Project,
+    article: Option<Uuid>,
+    minutes: u32,
+    quantity: Option<Decimal>,
+}
+
+fn validate(conn: &Connection, input: &TimeEntryInput) -> Result<Checked> {
     let p = load_project(conn, input.project_id)?;
     require_active(&p)?;
+    let article = resolve_service(&p, input.article_id)?;
+    let by_quantity = article
+        .and_then(|a| article_unit(conn, a))
+        .is_some_and(|u| u != "HUR");
+    if by_quantity {
+        let q = input.quantity.unwrap_or_default();
+        if q <= Decimal::ZERO || q > Decimal::from(100_000) || q.normalize().scale() > 4 {
+            return Err(CoreError::invalid(
+                "quantity",
+                "Menge größer 0, höchstens 4 Nachkommastellen",
+            ));
+        }
+        return Ok(Checked {
+            project: p,
+            article,
+            minutes: 0,
+            quantity: Some(q.normalize()),
+        });
+    }
     if !(1..=1440).contains(&input.minutes) {
         return Err(CoreError::invalid(
             "minutes",
             "Dauer zwischen 1 Minute und 24 Stunden",
         ));
     }
-    let article = resolve_service(&p, input.article_id)?;
-    Ok((p, article))
+    Ok(Checked {
+        project: p,
+        article,
+        minutes: input.minutes,
+        quantity: None,
+    })
 }
 
 fn require_editable(e: &TimeEntry) -> Result<()> {
@@ -150,7 +196,7 @@ fn describe(e: &TimeEntry) -> String {
     }
 }
 
-fn group_lines(entries: &[TimeEntry], grouping: BillGrouping) -> Vec<(Vec<&TimeEntry>, String)> {
+fn group_lines_of(entries: &[TimeEntry], grouping: BillGrouping) -> Vec<(Vec<&TimeEntry>, String)> {
     match grouping {
         BillGrouping::PerEntry => entries.iter().map(|e| (vec![e], describe(e))).collect(),
         BillGrouping::Single => vec![(
@@ -233,13 +279,25 @@ impl TimeService<'_> {
                     .unwrap_or_default(),
             };
             // Je Leistung (in Reihenfolge des Projekts) eine Gruppe; ohne Leistungen eine Gruppe.
-            let mut services: Vec<(Option<Uuid>, Vec<TimeEntry>)> = Vec::new();
+            // Zeit und Mengen derselben Leistung (z. B. nach Änderung der Einheit) bleiben getrennt.
+            let hour_default = p
+                .rates
+                .iter()
+                .find(|r| r.unit_code == "HUR")
+                .or(p.rates.first())
+                .map(|r| r.article_id);
+            type Group = ((Option<Uuid>, bool), Vec<TimeEntry>);
+            let mut services: Vec<Group> = Vec::new();
             for e in entries {
-                let key = if p.rates.is_empty() {
+                let by_quantity = e.quantity.is_some();
+                let service = if p.rates.is_empty() {
                     None
-                } else {
+                } else if by_quantity {
                     e.article_id.or(p.rates.first().map(|r| r.article_id))
+                } else {
+                    e.article_id.or(hour_default)
                 };
+                let key = (service, by_quantity);
                 match services.iter_mut().find(|(k, _)| *k == key) {
                     Some((_, list)) => list.push(e),
                     None => services.push((key, vec![e])),
@@ -251,10 +309,10 @@ impl TimeService<'_> {
                     .position(|r| Some(r.article_id) == *k)
                     .unwrap_or(usize::MAX)
             };
-            services.sort_by_key(|(k, _)| position(k));
+            services.sort_by_key(|((k, _), _)| position(k));
 
             let mut lines = Vec::new();
-            for (service, list) in &services {
+            for ((service, by_quantity), list) in &services {
                 let rate = service.and_then(|s| p.rates.iter().find(|r| r.article_id == s));
                 let (title, price, tax) = match rate {
                     Some(r) => (r.title.clone(), r.effective_rate, r.tax_rate),
@@ -270,20 +328,53 @@ impl TimeService<'_> {
                         fallback_tax,
                     ),
                 };
-                for (group, description) in group_lines(list, input.grouping) {
-                    let minutes: Vec<u32> = group.iter().map(|e| e.minutes).collect();
-                    lines.push(LineInput {
+                let unit = match (rate, by_quantity) {
+                    (Some(r), true) => r.unit_code.clone(),
+                    _ => "HUR".to_string(),
+                };
+                let over = input.overrides.iter().find(|o| o.article_id == *service);
+                let mut group_lines = Vec::new();
+                for (group, description) in group_lines_of(list, input.grouping) {
+                    let quantity = if *by_quantity {
+                        group.iter().filter_map(|e| e.quantity).sum()
+                    } else {
+                        let minutes: Vec<u32> = group.iter().map(|e| e.minutes).collect();
+                        billed_hours(&minutes, p.billing_increment_minutes)
+                    };
+                    group_lines.push(LineInput {
                         article_id: *service,
                         title: title.clone(),
                         description,
-                        quantity: billed_hours(&minutes, p.billing_increment_minutes),
-                        unit_code: "HUR".into(),
+                        quantity,
+                        unit_code: unit.clone(),
                         unit_price: price,
                         tax_rate: tax,
                         time_entry_ids: group.iter().map(|e| e.id).collect(),
                         offer_line_id: None,
+                        quantity_locked: false,
                     });
                 }
+                if let Some(o) = over {
+                    if o.quantity.is_some() && group_lines.len() != 1 {
+                        return Err(bill_error(
+                            "overrides",
+                            "Eine feste Menge geht nur bei einer Position je Leistung – „Zusammenfassen“ wählen",
+                        ));
+                    }
+                    for l in &mut group_lines {
+                        if let Some(u) = o.unit_code.as_ref().filter(|u| !u.trim().is_empty()) {
+                            l.unit_code = u.clone();
+                        }
+                        if let Some(price) = o.unit_price {
+                            l.unit_price = price;
+                        }
+                        if let Some(q) = o.quantity {
+                            l.quantity = q;
+                            l.quantity_locked = true;
+                        }
+                    }
+                }
+                lines.extend(group_lines);
             }
             (p, lines)
         };
@@ -318,6 +409,7 @@ impl TimeService<'_> {
                 tax_rate: l.tax_rate,
                 time_entry_ids: l.time_entry_ids.clone(),
                 offer_line_id: l.offer_line_id,
+                quantity_locked: l.quantity_locked,
             })
             .collect();
         lines.extend(new_lines);
@@ -370,20 +462,22 @@ impl TimeService<'_> {
 
     pub fn create(&self, input: TimeEntryInput) -> Result<TimeEntry> {
         let conn = self.core.conn();
-        let (p, article) = validate(&conn, &input)?;
+        let c = validate(&conn, &input)?;
+        let (p, article) = (c.project, c.article);
         let id = Uuid::now_v7();
         conn.execute(
-            "INSERT INTO time_entries (id, project_id, date, minutes, note, article_id, billable, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+            "INSERT INTO time_entries (id, project_id, date, minutes, note, article_id, billable, created_at, updated_at, quantity)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)",
             params![
                 id.to_string(),
                 p.id.to_string(),
                 input.date.to_string(),
-                input.minutes,
+                c.minutes,
                 input.note.trim(),
                 article.map(|a| a.to_string()),
                 input.billable && p.billable,
-                ts(now())
+                ts(now()),
+                c.quantity.map(|q| q.to_string())
             ],
         )?;
         load_entry(&conn, id)
@@ -393,19 +487,21 @@ impl TimeService<'_> {
         let conn = self.core.conn();
         let current = load_entry(&conn, id)?;
         require_editable(&current)?;
-        let (p, article) = validate(&conn, &input)?;
+        let c = validate(&conn, &input)?;
+        let (p, article) = (c.project, c.article);
         conn.execute(
             "UPDATE time_entries SET project_id = ?2, date = ?3, minutes = ?4, note = ?5, article_id = ?6,
-             billable = ?7, updated_at = ?8 WHERE id = ?1",
+             billable = ?7, updated_at = ?8, quantity = ?9 WHERE id = ?1",
             params![
                 id.to_string(),
                 p.id.to_string(),
                 input.date.to_string(),
-                input.minutes,
+                c.minutes,
                 input.note.trim(),
                 article.map(|a| a.to_string()),
                 input.billable && p.billable,
-                ts(now())
+                ts(now()),
+                c.quantity.map(|q| q.to_string())
             ],
         )?;
         load_entry(&conn, id)
@@ -434,7 +530,10 @@ impl TimeService<'_> {
                 p.id.to_string(),
                 at.with_timezone(&chrono::Local).date_naive().to_string(),
                 ts(at),
-                p.rates.first().map(|r| r.article_id.to_string()),
+                p.rates
+                    .iter()
+                    .find(|r| r.unit_code == "HUR")
+                    .map(|r| r.article_id.to_string()),
                 p.billable,
                 ts(now())
             ],

@@ -334,6 +334,7 @@ fn write_zugferd_sample() {
                     note: note.into(),
                     article_id: None,
                     billable: true,
+                    quantity: None,
                 })
                 .unwrap()
                 .id
@@ -352,6 +353,7 @@ fn write_zugferd_sample() {
                 unit_price: Some(dec!(90)),
                 tax_rate: None,
                 time_report: true,
+                overrides: Vec::new(),
             },
             d(2026, 12, 1),
         )

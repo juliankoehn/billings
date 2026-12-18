@@ -159,6 +159,7 @@ impl OfferService<'_> {
                 tax_rate: rate,
                 time_entry_ids: Vec::new(),
                 offer_line_id: None,
+                quantity_locked: false,
             })
             .collect();
         let intro = format!(
@@ -214,6 +215,7 @@ impl OfferService<'_> {
                 tax_rate: l.tax_rate,
                 time_entry_ids: Vec::new(),
                 offer_line_id: Some(l.id),
+                quantity_locked: false,
             })
             .collect();
         self.draft_from_offer(

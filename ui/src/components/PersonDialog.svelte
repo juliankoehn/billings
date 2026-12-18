@@ -9,10 +9,10 @@
     AlertDialogTrigger,
   } from "@ui-sdk/svelte/alert-dialog"
   import { Button } from "@ui-sdk/svelte/button"
-  import { Field, FieldError, FieldLabel } from "@ui-sdk/svelte/field"
+  import { Field, FieldLabel } from "@ui-sdk/svelte/field"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
-  import { onMount } from "svelte"
+  import { onMount, tick } from "svelte"
   import { toApiError, useApi, type CustomValues } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
   import type { CustomerInput } from "../lib/api/generated/CustomerInput"
@@ -22,7 +22,10 @@
   import { createErrors } from "../lib/errors.svelte"
   import { emptyCustomer } from "../lib/people"
   import { toast } from "../lib/toast"
+  import { createDirty } from "../lib/dirty.svelte"
   import BillingFields from "./BillingFields.svelte"
+  import CompanyDialog from "./CompanyDialog.svelte"
+  import CompanyPicker from "./CompanyPicker.svelte"
   import CustomFieldsSection from "./custom/CustomFieldsSection.svelte"
   import { customErrors } from "./custom/values"
   import TextField from "./TextField.svelte"
@@ -32,16 +35,17 @@
     id: string | null
     /** Vorbelegte Firma für neue Kontakte. */
     companyId?: string | null
+    /** Vorbelegter Name für neue Kontakte („Vorname Nachname“). */
+    initialName?: string
     onsaved: (person: Customer) => void
     ondeleted?: () => void
     /** Außerhalb eines Formulars rendern, z. B. aus einem Editor heraus. */
     container?: Element | null
   }
 
-  let { open = $bindable(), id, companyId = null, onsaved, ondeleted, container }: Props = $props()
+  let { open = $bindable(), id, companyId = null, initialName = "", onsaved, ondeleted, container }: Props = $props()
   const api = useApi()
   const errors = createErrors()
-  const NONE = "none"
 
   let input = $state<CustomerInput>(emptyCustomer("person"))
   let loaded = $state(false)
@@ -53,7 +57,23 @@
   let customValues = $state<CustomValues>({})
   onMount(async () => (methods = (await api.settingsGet()).paymentMethods))
 
-  const companyItems = $derived([{ value: NONE, label: "Ohne Firma" }, ...companies.map((c) => ({ value: c.id, label: c.companyName }))])
+  // Mit ungespeicherten Änderungen schließt ein Klick neben den Dialog ihn nicht.
+  const inputDirty = createDirty(() => input)
+  const customDirty = createDirty(() => customValues)
+  const dirty = $derived(inputDirty.dirty || customDirty.dirty)
+  const baseline = (d: { reset(): void }) => void tick().then(() => d.reset())
+
+  let companyOpen = $state(false)
+  let companyName = $state("")
+  function createCompany(name: string) {
+    companyName = name
+    companyOpen = true
+  }
+  function companyCreated(company?: Customer) {
+    if (!company) return
+    companies = [...companies, company]
+    input.companyId = company.id
+  }
 
   $effect(() => {
     if (!open) return
@@ -63,12 +83,19 @@
     linked = false
     customFields = null
     customValues = {}
+    inputDirty.clear()
+    customDirty.clear()
     void api.customersListFiltered({ kind: "company", billableOnly: false }).then((list) => (companies = list))
     if (!current) {
-      input = emptyCustomer("person", companyId)
+      const name = initialName.trim()
+      const cut = name.lastIndexOf(" ")
+      input = { ...emptyCustomer("person", companyId), firstName: cut > 0 ? name.slice(0, cut) : name, lastName: cut > 0 ? name.slice(cut + 1) : "" }
       loaded = true
+      baseline(inputDirty)
       void api.customFields("person").then((f) => {
-        if (open && id === current) customFields = f
+        if (!open || id !== current) return
+        customFields = f
+        baseline(customDirty)
       })
       return
     }
@@ -76,11 +103,13 @@
       if (!open || id !== current) return
       customValues = v
       customFields = f
+      baseline(customDirty)
     })
     api.contactsLinkOf(current).then((l) => (linked = l !== null))
     api.customersGet(current).then(({ id: _, createdAt, updatedAt, ...rest }) => {
       input = rest
       loaded = true
+      baseline(inputDirty)
     })
   })
 
@@ -115,7 +144,7 @@
   }
 </script>
 
-<Dialog bind:open {container}>
+<Dialog bind:open {container} closeOnOutsidePress={!dirty}>
   <DialogBackdrop />
   <DialogContent class="form-dialog wide-dialog">
     <DialogTitle>{id ? "Kontakt bearbeiten" : "Neuer Kontakt"}</DialogTitle>
@@ -125,18 +154,7 @@
     {#if linked}<p class="wide muted">Name, E-Mail und Telefon kommen aus dem Adressbuch. Änderungen bitte dort vornehmen („Im Adressbuch bearbeiten“).</p>{/if}
     <TextField label="Vorname" disabled={linked} bind:value={input.firstName} error={errors.for("firstName")} />
     <TextField label="Nachname" disabled={linked} bind:value={input.lastName} error={errors.for("lastName")} />
-    <Field>
-      <FieldLabel>Firma</FieldLabel>
-      <Select bind:value={() => input.companyId ?? NONE, (v) => (input.companyId = v === NONE ? null : v)} items={companyItems}>
-        <SelectTrigger><SelectValue /></SelectTrigger>
-        <SelectContent>
-          {#each companyItems as c (c.value)}
-            <SelectItem value={c.value}>{c.label}</SelectItem>
-          {/each}
-        </SelectContent>
-      </Select>
-      {#if errors.for("companyId")}<FieldError match>{errors.for("companyId")}</FieldError>{/if}
-    </Field>
+    <CompanyPicker bind:companyId={() => input.companyId ?? null, (v) => (input.companyId = v)} {companies} oncreate={createCompany} error={errors.for("companyId")} />
     <TextField label="Position" bind:value={input.position} placeholder="z. B. Buchhaltung" />
     <TextField label="E-Mail" disabled={linked} bind:value={input.email} inputmode="email" />
     <TextField label="Telefon" disabled={linked} bind:value={input.phone} inputmode="tel" />
@@ -181,6 +199,7 @@
       {/if}
     </div>
   </form>
+  <CompanyDialog bind:open={companyOpen} id={null} initialName={companyName} onsaved={companyCreated} />
 {/if}
   </DialogContent>
 </Dialog>

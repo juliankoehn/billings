@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { PlusIcon } from "@lucide/svelte"
   import { Button } from "@ui-sdk/svelte/button"
   import { onMount } from "svelte"
   import FocusList from "../components/activity/FocusList.svelte"
   import PlanActivity from "../components/activity/PlanActivity.svelte"
   import CrmHeader from "../components/crm/CrmHeader.svelte"
   import Timeline from "../components/crm/Timeline.svelte"
+  import ContactAdder from "../components/ContactAdder.svelte"
   import CompanyDialog from "../components/CompanyDialog.svelte"
   import ContactPickerDialog from "../components/ContactPickerDialog.svelte"
   import DetailActions from "../components/detail/DetailActions.svelte"
@@ -36,6 +36,7 @@
   let editOpen = $state(false)
   let personOpen = $state(false)
   let pickerOpen = $state(false)
+  let personName = $state("")
   let link = $state<LinkInfo | null>(null)
   let source = $state<ContactSourceInfo | null>(null)
   let version = $state(0)
@@ -80,9 +81,6 @@
     <aside class="detail-side" aria-label="Firmendaten">
       <DetailsCard record={company} {link} {source} {version} onchanged={changed} onlinkchanged={reload} />
       <DetailCard card="contacts" title="Kontakte">
-        {#snippet action()}
-          <Button class="quiet-button icon-button" aria-label="Kontakt hinzufügen" onclick={() => (personOpen = true)}><PlusIcon size={16} aria-hidden="true" /></Button>
-        {/snippet}
         {#if contacts.length}
           <ul class="card-list" aria-label={`Kontakte von ${company.companyName}`}>
             {#each contacts as p (p.id)}
@@ -96,6 +94,9 @@
         {:else}
           <p class="card-empty">Noch keine Kontakte bei dieser Firma.</p>
         {/if}
+        <div class="card-add">
+          <ContactAdder companyId={id} {version} oncreate={(name) => { personName = name; personOpen = true }} onadded={reload} />
+        </div>
         {#if source}<Button class="quiet-button card-more" onclick={() => (pickerOpen = true)}>Aus Adressbuch übernehmen</Button>{/if}
       </DetailCard>
       <ProjectsCard customerId={id} canCreate />
@@ -109,7 +110,7 @@
     </div>
   </div>
 
-  <PersonDialog bind:open={personOpen} id={null} companyId={id} onsaved={reload} />
+  <PersonDialog bind:open={personOpen} id={null} companyId={id} initialName={personName} onsaved={reload} />
   {#if source}<ContactPickerDialog bind:open={pickerOpen} {source} companyId={id} ondone={reload} />{/if}
   <CompanyDialog bind:open={editOpen} {id} onsaved={reload} ondeleted={() => router.navigate("#/companies")} />
 {/if}

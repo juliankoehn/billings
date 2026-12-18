@@ -581,3 +581,9 @@ button.link:focus-visible {
 [data-slot].card-more {
   margin-top: 0.5rem;
 }
+.card-add {
+  margin-top: 0.5rem;
+}
+.card-add [data-slot="combobox-input"] {
+  width: 100%;
+}

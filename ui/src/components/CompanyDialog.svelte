@@ -12,7 +12,9 @@
   import { Field, FieldLabel } from "@ui-sdk/svelte/field"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ui-sdk/svelte/dialog"
-  import { onMount } from "svelte"
+  import { onMount, tick } from "svelte"
+  import type { Customer } from "../lib/api/generated/Customer"
+  import { createDirty } from "../lib/dirty.svelte"
   import type { PaymentMethod } from "../lib/api/generated/PaymentMethod"
   import BillingFields from "./BillingFields.svelte"
   import TextField from "./TextField.svelte"
@@ -29,11 +31,13 @@
   interface Props {
     open: boolean
     id: string | null
-    onsaved: () => void
+    /** Vorbelegter Firmenname für eine neue Firma. */
+    initialName?: string
+    onsaved: (company?: Customer) => void
     ondeleted?: () => void
   }
 
-  let { open = $bindable(), id, onsaved, ondeleted }: Props = $props()
+  let { open = $bindable(), id, initialName = "", onsaved, ondeleted }: Props = $props()
   const api = useApi()
   const errors = createErrors()
 
@@ -46,6 +50,11 @@
   let contactCount = $state(0)
   let customFields = $state<CustomField[] | null>(null)
   let customValues = $state<CustomValues>({})
+  // Mit ungespeicherten Änderungen schließt ein Klick neben den Dialog ihn nicht.
+  const inputDirty = createDirty(() => input)
+  const customDirty = createDirty(() => customValues)
+  const dirty = $derived(inputDirty.dirty || customDirty.dirty)
+  const baseline = (d: { reset(): void }) => void tick().then(() => d.reset())
 
   $effect(() => {
     if (!open) return
@@ -56,11 +65,16 @@
     contactCount = 0
     customFields = null
     customValues = {}
+    inputDirty.clear()
+    customDirty.clear()
     if (!current) {
-      input = emptyCustomer("company")
+      input = { ...emptyCustomer("company"), companyName: initialName }
       loaded = true
+      baseline(inputDirty)
       void api.customFields("company").then((f) => {
-        if (open && id === current) customFields = f
+        if (!open || id !== current) return
+        customFields = f
+        baseline(customDirty)
       })
       return
     }
@@ -68,12 +82,14 @@
       if (!open || id !== current) return
       customValues = v
       customFields = f
+      baseline(customDirty)
     })
     api.contactsLinkOf(current).then((l) => (linked = l !== null))
     api.customersContactsOf(current).then((list) => (contactCount = list.length))
     api.customersGet(current).then(({ id: _, createdAt, updatedAt, ...rest }) => {
       input = rest
       loaded = true
+      baseline(inputDirty)
     })
   })
 
@@ -84,11 +100,10 @@
     try {
       // Ohne geladenen Abschnitt bleibt `custom` weg; der Core lässt die Werte dann unverändert.
       const data = { ...$state.snapshot(input), kind: "company" as const, companyId: null, custom: customFields ? $state.snapshot(customValues) : undefined }
-      if (id) await api.customersUpdate(id, data)
-      else await api.customersCreate(data)
+      const saved = id ? await api.customersUpdate(id, data) : await api.customersCreate(data)
       toast(id ? "Firma gespeichert" : "Firma angelegt")
       open = false
-      onsaved()
+      onsaved(saved)
     } catch (e) {
       errors.take(e)
     } finally {
@@ -111,7 +126,7 @@
   }
 </script>
 
-<Dialog bind:open>
+<Dialog bind:open closeOnOutsidePress={!dirty}>
   <DialogBackdrop />
   <DialogContent class="form-dialog wide-dialog">
     <DialogTitle>{id ? "Firma bearbeiten" : "Neue Firma"}</DialogTitle>

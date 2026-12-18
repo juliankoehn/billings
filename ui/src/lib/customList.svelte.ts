@@ -69,12 +69,9 @@ export class CustomList {
     await Promise.all([
       ...[...targets].map(async (m) => (this.lookups[m] = await linkTargets(this.api, m))),
       ...(crm
-        ? [
-            this.api.crmStatuses(crm).then((s) => (this.statuses = s)),
-            this.api.tagsList().then((t) => (this.tags = t)),
-            this.api.savedViews(this.list).then((v) => (this.views = v)),
-          ]
+        ? [this.api.crmStatuses(crm).then((s) => (this.statuses = s)), this.api.tagsList().then((t) => (this.tags = t))]
         : []),
+      ...(crm || this.list === "activities" ? [this.api.savedViews(this.list).then((v) => (this.views = v))] : []),
     ])
   }
 

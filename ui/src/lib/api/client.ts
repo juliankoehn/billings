@@ -66,6 +66,7 @@ import type { CrmStatus } from "./generated/CrmStatus"
 import type { ListFilter } from "./generated/ListFilter"
 import type { Activity } from "./generated/Activity"
 import type { ActivityCounts } from "./generated/ActivityCounts"
+import type { DueReminders } from "./generated/DueReminders"
 import type { ActivityFilter } from "./generated/ActivityFilter"
 import type { ActivityInput } from "./generated/ActivityInput"
 import type { ActivityLink } from "./generated/ActivityLink"
@@ -248,7 +249,8 @@ export interface BillingsApi {
   /** Überfällige und heute fällige offene Aktivitäten (für das Badge). */
   activitiesCounts(): Promise<ActivityCounts>
   /** Offene Aktivitäten, deren Erinnerung jetzt fällig ist und noch nicht gezeigt wurde. */
-  activitiesDueReminders(): Promise<Activity[]>
+  /** Fällige Erinnerungen der letzten 24 h; ältere markiert der Core still und zählt sie. */
+  activitiesDueReminders(): Promise<DueReminders>
   activitiesMarkReminded(id: string): Promise<void>
   /** Offene Aktivitäten einer Firma (inkl. Kontakte), eines Kontakts oder Projekts, überfällige zuerst. */
   activitiesFocus(entity: ActivityLink): Promise<Activity[]>

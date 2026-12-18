@@ -247,14 +247,26 @@ describe("fake activities and timeline", () => {
     expect(await ids("done")).toEqual([done.id])
     expect(await api.activitiesCounts()).toEqual({ overdue: 2, today: 2 })
     expect((await api.activitiesFocus({ entity: "customer", entityId: acme.id })).map((a) => a.id)).toEqual([later.id])
-    expect((await api.activitiesDueReminders()).map((a) => a.id)).toEqual([early.id])
+    expect((await api.activitiesDueReminders()).reminders.map((a) => a.id)).toEqual([early.id])
     await api.activitiesMarkReminded(early.id)
-    expect(await api.activitiesDueReminders()).toEqual([])
+    expect(await api.activitiesDueReminders()).toEqual({ reminders: [], skippedStale: 0 })
     const moved = await api.activitiesReschedule(early.id, "2026-12-02", null)
     expect(moved).toMatchObject({ dueDate: "2026-12-02", dueTime: null, remindedAt: null })
     const checked = await api.activitiesSetDone(late.id, true)
     expect(checked.doneAt).toEqual(expect.any(String))
     expect((await api.activitiesSetDone(late.id, false)).doneAt).toBeNull()
+  })
+
+  it("marks reminders older than 24 hours silently and counts them", async () => {
+    const api = createFakeApi({ today: "2026-12-18", now: "2026-12-18T10:00" })
+    const old = await activity(api, "Vor Tagen", { dueDate: "2026-12-15", dueTime: "10:00", remindOffsetMinutes: 0 })
+    await activity(api, "Knapp zu alt", { dueDate: "2026-12-17", dueTime: "09:59", remindOffsetMinutes: 0 })
+    const edge = await activity(api, "Genau 24 h", { dueDate: "2026-12-17", dueTime: "10:00", remindOffsetMinutes: 0 })
+    const first = await api.activitiesDueReminders()
+    expect(first.reminders.map((a) => a.id)).toEqual([edge.id])
+    expect(first.skippedStale).toBe(2)
+    expect((await api.activitiesGet(old.id)).remindedAt).not.toBeNull()
+    expect(await api.activitiesDueReminders()).toMatchObject({ skippedStale: 0, reminders: [{ id: edge.id }] })
   })
 
   it("updates one customer field and reports issues under its key", async () => {

@@ -43,7 +43,7 @@ Aufbau nach dem Vorbild Pipedrive, ohne Reiter:
   - **Details:** Stammdaten und eigene Felder zum direkten Bearbeiten. Klick auf den Wert öffnet die Eingabe; Enter oder Verlassen des Felds speichert genau dieses Feld (`customersUpdateField`), Esc verwirft. Fehler stehen am Feld, die Eingabe bleibt offen. Die Adresse ist eine Gruppe (Straße, PLZ, Ort, Land). Umsatzsteuer, E-Rechnung und Auswahlfelder speichern beim Wählen. Vom Adressbuch geführte Felder zeigen ein Schloss mit dem Hinweis „Aus dem Adressbuch“ und sind nicht bearbeitbar. Eigene Felder vom Typ Datum, Ja/Nein, Mehrfachauswahl und Verknüpfung bearbeitest du über „⋯ › Bearbeiten“. Unten Verknüpfen bzw. Lösen der Adressbuch-Verknüpfung.
   - **Kontakte** (bei Firmen, **+** legt einen an, „Aus Adressbuch übernehmen“) bzw. **Firma** (bei Kontakten, mit Auswahl zum Umhängen).
   - **Projekte** des Empfängers (**+** legt eins an).
-  - **Übersicht:** Umsatz dieses Jahr (netto), offener Betrag, letzte Rechnung, offene Angebote (`customersSummary`).
+  - **Übersicht:** Umsatz dieses Jahr (netto; Schlussrechnungen nur mit dem Rest nach Abzug der Abschläge, stornierte Rechnungen zählen nicht), offener Betrag, letzte Rechnung, offene Angebote (`customersSummary`).
 - **Rechts:** „Aktivität planen“ (Typ, Betreff, Datum; „Mehr“ öffnet den vollen Dialog mit den Eingaben), **Fokus** (offene Aktivitäten, überfällige rot, abhaken mit dem Kästchen) und **Verlauf**.
 - Unter 900px Breite stehen die Karten über Planen, Fokus und Verlauf.
 
@@ -66,7 +66,7 @@ Aktivitäten ersetzen die früheren Notizen (Menü **CRM › Aktivitäten**). Je
 
 - **Typen:** Vorgaben Anruf, Termin, Aufgabe, E-Mail, Frist, Notiz; eigene Typen mit Name, Symbol und Farbe. Archivierte Typen sind nicht neu wählbar, bestehende Aktivitäten behalten sie; mindestens ein Typ bleibt wählbar. Löschen nur, wenn keine Aktivität (auch keine gelöschte) den Typ nutzt.
 - **Zeitfilter** (`ActivityService::list`, „jetzt“ übergibt der Aufrufer): Überfällig (offen, Fälligkeitszeitpunkt vor jetzt), Heute (offen, heute fällig), Diese Woche (offen, heute bis +6 Tage), Geplant (alle offenen), Erledigt. Dazu Typen, Verknüpfung (eine Firma umfasst ihre Kontakte) und Suche in Betreff und Beschreibung. Offene stehen aufsteigend nach Fälligkeit, erledigte absteigend nach Erledigt-Zeitpunkt.
-- **Erinnerung:** keine, zur Fälligkeit oder Minuten vorher. Die App fragt jede Minute die fälligen Erinnerungen ab, zeigt je Aktivität eine Desktop-Benachrichtigung und vermerkt sie als erinnert. Ändern sich Fälligkeit oder Vorlauf, wird erneut erinnert.
+- **Erinnerung:** keine, zur Fälligkeit oder Minuten vorher. Die App fragt jede Minute die fälligen Erinnerungen ab, zeigt je Aktivität eine Desktop-Benachrichtigung und vermerkt sie als erinnert. Angezeigt werden nur Erinnerungen, deren Zeitpunkt höchstens 24 Stunden zurückliegt; ältere (etwa nach Tagen mit geschlossener App) vermerkt der Core still als erinnert und meldet nur ihre Anzahl. Ändern sich Fälligkeit oder Vorlauf, wird erneut erinnert.
 - **Fokus** einer Firma, eines Kontakts oder Projekts: die offenen Aktivitäten, überfällige zuerst.
 - Löschen ist weich: Die Aktivität verschwindet aus Listen und Verlauf.
 
@@ -76,7 +76,8 @@ Aktivitäten ersetzen die früheren Notizen (Menü **CRM › Aktivitäten**). Je
 - **Dialog:** Typ als Symbolleiste (archivierte Typen nur, wenn die Aktivität ihn schon hat), Betreff, Datum, Uhrzeit, Dauer, Erinnerung (Keine, Zur Fälligkeit, 15 Min., 1 Std., 1 Tag vorher), Beschreibung, Verknüpfungen (aus der aufrufenden Seite vorbelegt, Suche über Firmen, Kontakte und Projekte), eigene Felder, Erledigt, Löschen mit Rückfrage.
 - **Folgeaktivität:** Wird eine Aktivität mit Firma oder Kontakt abgehakt (Liste, Fokus oder Dialog), fragt ein Hinweis „Folgeaktivität planen?“; der Knopf öffnet den Dialog mit denselben Verknüpfungen.
 - **Zähler:** Am Menü „CRM“ und am Eintrag „Aktivitäten“ steht die Zahl der überfälligen Aktivitäten (ab 1). Er wird nach jeder Änderung und jede Minute neu gelesen.
-- **Erinnerungen:** Dieselbe Minutenrunde holt die fälligen Erinnerungen (`activitiesDueReminders`), zeigt je Aktivität eine Benachrichtigung „Aktivität fällig“ mit „Typ: Betreff – Uhrzeit“ (ohne Uhrzeit das Datum) und vermerkt sie danach als erinnert. Schlägt die Benachrichtigung fehl, bleibt die Aktivität offen für die nächste Runde. Im Browser-Vorschaumodus (Testdaten) wird nichts angezeigt.
+- **Erinnerungen:** Dieselbe Minutenrunde holt die fälligen Erinnerungen (`activitiesDueReminders`), zeigt je Aktivität eine Benachrichtigung „Aktivität fällig“ mit „Typ: Betreff – Uhrzeit“ (ohne Uhrzeit das Datum) und vermerkt sie danach als erinnert. Veraltete (älter als 24 Stunden) fasst eine Benachrichtigung „N verpasste Erinnerungen“ zusammen. Jede Aktivität wird einzeln behandelt: Schlägt die Benachrichtigung fehl, wird trotzdem als erinnert vermerkt (einmal je Sitzung eine Warnung in der Konsole), damit sie nicht jede Minute wiederkommt; schlägt das Vermerken fehl, merkt sich die Sitzung die Anzeige und zeigt sie nicht erneut. Im Browser-Vorschaumodus (Testdaten) wird nichts angezeigt.
+- **Aktualisierung:** Liste und Fokus laden im selben Minutentakt wie der Zähler neu; nur die jüngste Anfrage (Zeitraum, Typen, Suche) setzt die Liste.
 - **Einstellungen › CRM › Aktivitätstypen:** Name, Symbol aus einer festen Auswahl (Lucide), Farbe, Reihenfolge, archivieren und wiederherstellen; eigene, unbenutzte Typen lassen sich löschen.
 
 ## Inline-Bearbeitung und Übersicht

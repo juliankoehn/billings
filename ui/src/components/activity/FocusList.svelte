@@ -20,13 +20,20 @@
   let overdue = $state<Set<string>>(new Set())
   let loaded = $state(false)
 
+  let request = 0
+
   $effect(() => {
     void center.version
+    void center.minute
     const e = $state.snapshot(entity)
+    const mine = ++request
     void Promise.all([api.activitiesFocus(e), api.activitiesList({ bucket: "overdue", entity: e })]).then(([list, late]) => {
+      if (mine !== request) return
       items = list
       overdue = new Set(late.map((a) => a.id))
       loaded = true
+    }).catch(() => {
+      // Bisheriger Stand bleibt; der nächste Minutentakt lädt erneut.
     })
   })
 

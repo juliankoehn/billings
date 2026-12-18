@@ -81,7 +81,7 @@
       {/if}
       {#if error}<p class="field-error" role="alert">{error}</p>{/if}
     {:else}
-      <button type="button" class="value editable" aria-label={`${label} bearbeiten`} onclick={edit}>{shown || "—"}</button>
+      <button type="button" class="value editable" aria-label={`${label}: ${shown || "leer"}, bearbeiten`} onclick={edit}>{shown || "—"}</button>
     {/if}
   </dd>
 </div>

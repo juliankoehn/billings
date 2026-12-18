@@ -42,7 +42,10 @@
   $effect(() => {
     void custom.load()
     void center.loadTypes()
-    void api.activitiesCounts().then((c) => (bucket ??= c.today === 0 && c.overdue > 0 ? "overdue" : "today"))
+    void api
+      .activitiesCounts()
+      .then((c) => (bucket ??= c.today === 0 && c.overdue > 0 ? "overdue" : "today"))
+      .catch(() => (bucket ??= "today"))
   })
 
   $effect(() => {
@@ -51,15 +54,23 @@
     untrack(() => void custom.refresh())
   })
 
+  // Jede Anfrage bekommt eine Nummer; nur die jüngste darf die Liste setzen (Zeitraum, Typen,
+  // Suche, Änderungen und der Minutentakt lösen neue aus).
+  let request = 0
+
   $effect(() => {
     void center.version
+    void center.minute
     const filter = { bucket, typeIds: [...typeIds], query: query.trim() || null }
     if (!bucket) return
+    const mine = ++request
     void Promise.all([api.activitiesList(filter), api.activitiesList({ bucket: "overdue" })]).then(([list, overdue]) => {
-      if (filter.bucket !== bucket || filter.query !== (query.trim() || null)) return
+      if (mine !== request) return
       rows = list
       overdueIds = new Set(overdue.map((a) => a.id))
       loaded = true
+    }).catch(() => {
+      // Bisheriger Stand bleibt; der nächste Minutentakt lädt erneut.
     })
   })
 

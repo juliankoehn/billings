@@ -101,7 +101,7 @@ test("checking off removes the row, offers a follow-up and updates the badge", a
   await plan(api, { subject: "Rückruf Müller", links: [{ entity: "customer", entityId: acme.id }], dueDate: shift(-1) })
   start("#/activities", api)
   const user = userEvent.setup()
-  const crm = await screen.findByRole("button", { name: "CRM" })
+  const crm = await screen.findByRole("button", { name: /^CRM/ })
   await vi.waitFor(() => expect(crm.querySelector("[data-overdue-badge]")).toHaveTextContent("1"))
   const list = await table()
   await vi.waitFor(() => expect(within(list).getByRole("link", { name: "ACME GmbH" })).toHaveAttribute("href", `#/companies/${acme.id}`))
@@ -122,7 +122,7 @@ test("badge counts overdue activities on CRM and the Aktivitäten entry", async 
   await plan(api, { subject: "C", dueDate: shift(1) })
   start("#/invoices", api)
   const user = userEvent.setup()
-  const crm = await screen.findByRole("button", { name: "CRM" })
+  const crm = await screen.findByRole("button", { name: /^CRM/ })
   await vi.waitFor(() => expect(crm.querySelector("[data-overdue-badge]")).toHaveTextContent("2"))
   await user.click(crm)
   expect(await screen.findByRole("link", { name: "Aktivitäten, 2 überfällig" })).toHaveAttribute("href", "#/activities")
@@ -202,4 +202,62 @@ test("dialog shows errors at the field and deletes after confirming", async () =
   await user.click(await screen.findByRole("button", { name: "Endgültig löschen" }))
   await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Aktivität bearbeiten" })).not.toBeInTheDocument())
   await expect(api.activitiesGet(a.id)).rejects.toThrow()
+})
+
+test("list falls back to Heute when the counts fail", async () => {
+  const api = fake()
+  await plan(api, { subject: "Rückruf Müller", dueTime: "15:00" })
+  api.activitiesCounts = async () => {
+    throw new Error("weg")
+  }
+  start("#/activities", api)
+  expect(await screen.findByRole("radio", { name: "Heute" })).toBeChecked()
+  await vi.waitFor(async () => expect(await subjects()).toEqual(["Rückruf Müller"]))
+})
+
+test("list reloads every minute with the badge", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  try {
+    const api = fake()
+    start("#/activities", api)
+    await vi.waitFor(async () => expect(await subjects()).toEqual([]))
+    // Von außen angelegt (ohne `center.changed`), z. B. in einem anderen Fenster.
+    await plan(api, { subject: "Neu von außen", dueTime: "15:00" })
+    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.waitFor(async () => expect(await subjects()).toEqual(["Neu von außen"]))
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test("an older response for another type filter does not overwrite the newer one", async () => {
+  const api = fake()
+  await plan(api, { subject: "Anruf heute", dueTime: "15:00" })
+  await plan(api, { subject: "Mail heute", dueTime: "16:00", typeId: await typeId(api, "email") })
+  start("#/activities", api)
+  const user = userEvent.setup()
+  await vi.waitFor(async () => expect(await subjects()).toEqual(["Anruf heute", "Mail heute"]))
+  const list = api.activitiesList.bind(api)
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  api.activitiesList = async (filter) => {
+    const result = await list(filter)
+    if (filter.typeIds?.length) await gate
+    return result
+  }
+  await user.click(screen.getByRole("button", { name: /^Typ filtern/ }))
+  await user.click(await screen.findByRole("menuitemcheckbox", { name: "Anruf" }))
+  await user.click(await screen.findByRole("menuitemcheckbox", { name: "Anruf" }))
+  await user.keyboard("{Escape}")
+  await vi.waitFor(async () => expect(await subjects()).toEqual(["Anruf heute", "Mail heute"]))
+  release()
+  await new Promise((r) => setTimeout(r, 20))
+  expect(await subjects()).toEqual(["Anruf heute", "Mail heute"])
+})
+
+test("CRM badge has a text alternative", async () => {
+  const api = fake()
+  await plan(api, { subject: "A", dueDate: shift(-1) })
+  start("#/invoices", api)
+  expect(await screen.findByRole("button", { name: "CRM, 1 überfällig" })).toBeInTheDocument()
 })

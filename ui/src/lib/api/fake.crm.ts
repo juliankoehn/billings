@@ -17,6 +17,7 @@ import type { ActivityInput } from "./generated/ActivityInput"
 import type { ActivityLink } from "./generated/ActivityLink"
 import type { ActivityType } from "./generated/ActivityType"
 import type { ActivityTypeInput } from "./generated/ActivityTypeInput"
+import type { DueReminders } from "./generated/DueReminders"
 import type { Offer } from "./generated/Offer"
 import type { Project } from "./generated/Project"
 import type { ProjectContactInput } from "./generated/ProjectContactInput"
@@ -603,14 +604,17 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
       const open = queryActivities({}).filter((a) => a.doneAt === null)
       return { overdue: open.filter((a) => inBucket(a, "overdue", at)).length, today: open.filter((a) => inBucket(a, "today", at)).length }
     },
-    async activitiesDueReminders(): Promise<Activity[]> {
+    async activitiesDueReminders(): Promise<DueReminders> {
       const at = Date.parse(`${now()}:00Z`)
-      return sortActivities(
-        queryActivities({}).filter(
-          (a) => a.doneAt === null && a.remindedAt === null && a.remindOffsetMinutes !== null &&
-            Date.parse(`${dueAt(a)}:00Z`) - a.remindOffsetMinutes * 60_000 <= at,
-        ),
+      const staleBefore = at - 24 * 3_600_000
+      const pending = [...activities.values()].filter(
+        (a) => !a.deleted && a.doneAt === null && a.remindedAt === null && a.remindOffsetMinutes !== null,
       )
+      const remindAt = (a: Activity) => Date.parse(`${dueAt(a)}:00Z`) - (a.remindOffsetMinutes ?? 0) * 60_000
+      const stale = pending.filter((a) => remindAt(a) < staleBefore)
+      for (const a of stale) a.remindedAt = tick()
+      const due = pending.filter((a) => remindAt(a) >= staleBefore && remindAt(a) <= at)
+      return { reminders: sortActivities(due.map(viewActivity)), skippedStale: stale.length }
     },
     async activitiesMarkReminded(activityId: string): Promise<void> {
       activity(activityId).remindedAt = tick()

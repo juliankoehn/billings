@@ -174,7 +174,7 @@
           </SelectContent>
         </Select>
       </Field>
-      <BillingFields bind:input {methods} error={errors.for} existing={id !== null} paymentLegend="Zahlungswege für diesen Kontakt" />
+      <BillingFields bind:input {methods} error={errors.for} existing={id !== null} paymentLegend="Zahlungswege für diesen Kontakt" person />
     {/if}
     <TextField label="Notiz" bind:value={input.note} multiline class="wide" />
     {#if customFields}

@@ -52,6 +52,8 @@
   const organization = $derived(picked?.organization.trim() ?? "")
   // Rechnungsfelder gehören zum Empfänger: zur Karte selbst oder zur neu angelegten Firma.
   const showExtras = $derived(!personCard || companyKind !== "existing")
+  /** Die Angaben gehören zu einer Privatperson (Kontakt ohne Firma). */
+  const personExtras = $derived(personCard && companyKind === "none")
 
   $effect(() => {
     if (!open) return
@@ -221,10 +223,11 @@
       {#if !customerId && showExtras}
         <fieldset>
           <legend>Umsatzsteuer</legend>
-          {#each Object.entries(taxModeLabels) as [value, label] (value)}
+          {#each Object.entries(taxModeLabels).filter(([value]) => !personExtras || value !== "euReverseCharge") as [value, label] (value)}
             <label><input type="radio" name="taxMode" checked={extras.taxMode === value} onchange={() => (extras.taxMode = value as TaxMode)} />{label}</label>
           {/each}
         </fieldset>
+        {#if !personExtras}
         <label class="extra">USt-IdNr.<Input aria-label="USt-IdNr." bind:value={extras.vatId} /></label>
         <label class="extra">Leitweg-ID<Input aria-label="Leitweg-ID" bind:value={extras.leitwegId} /></label>
         <fieldset>
@@ -232,6 +235,7 @@
           <label><input type="radio" name="eInvoice" checked={extras.eInvoiceFormat === "zugferd"} onchange={() => (extras.eInvoiceFormat = "zugferd")} />ZUGFeRD im PDF (Standard)</label>
           <label><input type="radio" name="eInvoice" checked={extras.eInvoiceFormat === "xrechnung"} onchange={() => (extras.eInvoiceFormat = "xrechnung")} />XRechnung (Behörden, Leitweg-ID nötig)</label>
         </fieldset>
+        {/if}
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}
       <div class="dialog-actions">

@@ -16,21 +16,27 @@
     error: (field: string) => string | undefined
     existing: boolean
     paymentLegend: string
+    /** Privatperson: ohne USt-IdNr., Leitweg-ID, E-Rechnungsformat und Reverse Charge. */
+    person?: boolean
   }
 
-  let { input = $bindable(), methods, error, existing, paymentLegend }: Props = $props()
+  let { input = $bindable(), methods, error, existing, paymentLegend, person = false }: Props = $props()
+  // Ein schon gesetztes Reverse Charge bleibt sichtbar, damit es sich abwählen lässt.
+  const taxModes = $derived(
+    Object.entries(taxModeLabels).filter(([value]) => !person || value !== "euReverseCharge" || input.taxMode === value),
+  )
 </script>
 
 <Field class="wide">
   <FieldLabel>Umsatzsteuer</FieldLabel>
   <RadioGroup value={input.taxMode} onValueChange={(v) => { if (v) input.taxMode = v as TaxMode }} class="radio-row">
-    {#each Object.entries(taxModeLabels) as [value, label] (value)}
+    {#each taxModes as [value, label] (value)}
       <label><Radio {value}><RadioIndicator /></Radio>{label}</label>
     {/each}
   </RadioGroup>
   <FieldDescription>Bestimmt Steuersatz und Hinweistext auf der Rechnung.</FieldDescription>
 </Field>
-<TextField label="USt-IdNr." bind:value={input.vatId} error={error("vatId")} />
+{#if !person}<TextField label="USt-IdNr." bind:value={input.vatId} error={error("vatId")} />{/if}
 <TextField label="Kundennummer" bind:value={input.customerNumber} placeholder="automatisch" description={existing ? undefined : "Leer lassen für die nächste freie Nummer."} />
 <Field>
   <FieldLabel>Zahlungsziel in Tagen</FieldLabel>
@@ -39,6 +45,7 @@
   </NumberInput>
   <FieldDescription>Leer lassen für den Standard aus den Einstellungen.</FieldDescription>
 </Field>
+{#if !person}
 <TextField label="Leitweg-ID" bind:value={input.leitwegId} description="Für Rechnungen an Behörden (XRechnung)." />
 <Field class="wide">
   <FieldLabel>E-Rechnung</FieldLabel>
@@ -48,6 +55,7 @@
   </RadioGroup>
   <FieldDescription>XRechnung legt zusätzlich eine XML-Datei für Behördenportale ab.</FieldDescription>
 </Field>
+{/if}
 <Field class="wide">
   <FieldLabel>Zahlungswege</FieldLabel>
   <RadioGroup

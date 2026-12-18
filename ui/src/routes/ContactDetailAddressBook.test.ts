@@ -35,7 +35,7 @@ test("linked contact shows the badge and locked fields", async () => {
   await user.click(await screen.findByRole("menuitem", { name: "Bearbeiten" }))
   const dialog = await screen.findByRole("dialog", { name: "Kontakt bearbeiten" })
   expect(await within(dialog).findByRole("textbox", { name: "Ort" })).toBeDisabled()
-  expect(within(dialog).getByRole("textbox", { name: "USt-IdNr." })).toBeEnabled()
+  expect(within(dialog).getByRole("textbox", { name: "Kundennummer" })).toBeEnabled()
 })
 
 test("edit in address book opens the contact", async () => {

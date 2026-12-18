@@ -44,7 +44,12 @@
 
   const locked = $derived(link !== null)
   const billable = $derived(isBillable(record))
-  const taxItems = Object.entries(taxModeLabels).map(([value, label]) => ({ value, label }))
+  // Privatpersonen: Reverse Charge nur, solange es noch gesetzt ist.
+  const taxItems = $derived(
+    Object.entries(taxModeLabels)
+      .filter(([value]) => record.kind === "company" || value !== "euReverseCharge" || record.taxMode === value)
+      .map(([value, label]) => ({ value, label })),
+  )
   const formatItems = [
     { value: "zugferd", label: "ZUGFeRD im PDF" },
     { value: "xrechnung", label: "XRechnung" },
@@ -99,7 +104,7 @@
       <AddressField value={record} {locked} onsave={(v) => save("address", v)} />
       <InlineField label="Kundennummer" value={record.customerNumber} onsave={(v) => save("customerNumber", v)} />
       <SelectField label="Umsatzsteuer" value={record.taxMode} items={taxItems} onsave={(v) => save("taxMode", v)} />
-      <InlineField label="USt-IdNr." value={record.vatId} onsave={(v) => save("vatId", v)} />
+      {#if record.kind === "company"}<InlineField label="USt-IdNr." value={record.vatId} onsave={(v) => save("vatId", v)} />{/if}
       <InlineField
         label="Zahlungsziel"
         value={record.paymentDays === null ? "" : String(record.paymentDays)}
@@ -107,8 +112,10 @@
         inputmode="numeric"
         onsave={(v) => save("paymentDays", v.trim() === "" ? null : v.trim())}
       />
-      <SelectField label="E-Rechnung" value={record.eInvoiceFormat} items={formatItems} onsave={(v) => save("eInvoiceFormat", v)} />
-      <InlineField label="Leitweg-ID" value={record.leitwegId} onsave={(v) => save("leitwegId", v)} />
+      {#if record.kind === "company"}
+        <SelectField label="E-Rechnung" value={record.eInvoiceFormat} items={formatItems} onsave={(v) => save("eInvoiceFormat", v)} />
+        <InlineField label="Leitweg-ID" value={record.leitwegId} onsave={(v) => save("leitwegId", v)} />
+      {/if}
     {/if}
     <InlineField label="Notiz" value={record.note} multiline onsave={(v) => save("note", v)} />
     {#each fields as f (f.id)}

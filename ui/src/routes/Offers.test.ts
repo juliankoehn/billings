@@ -43,14 +43,16 @@ test("switches between invoices and offers", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Vorgänge" })).toBeInTheDocument()
 })
 
-test("customer page lists offers", async () => {
+test("customer page shows offers in the Verlauf", async () => {
   const { api, acme } = await seedOffers()
-  await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")], { title: "Website" })
+  const offer = await offerWith(api, acme.id, [offerItem("Konzept", "1", "800")], { title: "Website" })
+  await api.offersFinalize(offer.id)
   start(`#/companies/${acme.id}`, api)
-  await userEvent.click(await screen.findByRole("tab", { name: "Angebote" }))
-  const region = await screen.findByRole("region", { name: "Angebote" })
-  expect(await within(region).findByText("Website")).toBeInTheDocument()
-  expect(within(region).getByRole("button", { name: "Neues Angebot" })).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole("radio", { name: "Angebote" }))
+  const history = await screen.findByRole("list", { name: "Verlauf" })
+  await vi.waitFor(() => expect(within(history).getByText(/Website/)).toBeInTheDocument())
+  const head = (await screen.findByRole("heading", { level: 1, name: "ACME GmbH" })).closest("header")!
+  expect(within(head).getByRole("button", { name: "Neues Angebot" })).toBeInTheDocument()
 })
 
 test("new offer for a person of a company sets recipient and attention", async () => {

@@ -22,7 +22,7 @@ export async function createSampleApi() {
   const dev = await api.articlesCreate({ title: "Beratung / Softwareentwicklung", description: "", unitCode: "HUR", unitPrice: "180", taxRate: "19" })
   const board = await api.articlesCreate({ title: "Beirat", description: "Monatliche Beiratstätigkeit", unitCode: "LS", unitPrice: "1500", taxRate: "19" })
   const [acme, nord, wlad] = await api.customersList()
-  await api.customersCreate({ ...emptyCustomer("person", acme.id), firstName: "Jana", lastName: "Berg", position: "Buchhaltung", email: "jana.berg@acme.example" })
+  const jana = await api.customersCreate({ ...emptyCustomer("person", acme.id), firstName: "Jana", lastName: "Berg", position: "Buchhaltung", email: "jana.berg@acme.example" })
   await api.customersCreate({ ...emptyCustomer("person", acme.id), firstName: "Tom", lastName: "Kraus", position: "Einkauf", phone: "030 555 12 34" })
   const line = (a: typeof dev, quantity: string) => ({ articleId: a.id, title: a.title, description: a.description, quantity, unitCode: a.unitCode, unitPrice: a.unitPrice, taxRate: a.taxRate, timeEntryIds: [] as string[] })
   const project = (customerId: string, name: string, extra: Partial<Parameters<typeof api.projectsCreate>[0]>) =>
@@ -104,5 +104,15 @@ export async function createSampleApi() {
   await api.invoicesIssue(deposit.id)
   await api.invoicesMarkPaid(deposit.id, "2026-12-02")
   await api.offersCreateFinalInvoice(appOffer.id)
+
+  const types = Object.fromEntries((await api.activityTypesList()).map((t) => [t.systemKey, t.id]))
+  const activity = (key: string, subject: string, dueDate: string, extra: Partial<Parameters<typeof api.activitiesCreate>[0]> = {}) =>
+    api.activitiesCreate({ typeId: types[key], subject, description: "", dueDate, done: false, links: [], ...extra })
+  const at = (id: string) => [{ entity: "customer" as const, entityId: id }]
+  await activity("call", "Rückruf wegen Rechnung", "2026-11-28", { dueTime: "10:00", links: at(jana.id) })
+  await activity("meeting", "Abnahme Relaunch", "2026-12-01", { dueTime: "14:00", durationMinutes: 60, remindOffsetMinutes: 15, links: [...at(acme.id), { entity: "project", entityId: relaunch.id }] })
+  await activity("task", "Angebot Wartung 2028 vorbereiten", "2026-12-04", { links: at(acme.id) })
+  await activity("email", "Zugangsdaten geschickt", "2026-11-25", { done: true, description: "Testzugang für das Kundenportal.", links: at(acme.id) })
+  await activity("deadline", "Kündigungsfrist App-Wartung", "2026-12-15", { links: at(nord.id) })
   return api
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import FocusList from "../components/activity/FocusList.svelte"
+  import PlanActivity from "../components/activity/PlanActivity.svelte"
   import { Button } from "@ui-sdk/svelte/button"
   import { onMount } from "svelte"
   import InvoiceTable from "../components/InvoiceTable.svelte"
@@ -138,6 +140,11 @@
     ]}
   />
 
+  <div class="activities">
+    <PlanActivity links={[{ entity: "project", entityId: project.id }]} />
+    <FocusList entity={{ entity: "project", entityId: project.id }} />
+  </div>
+
   {#if project.notes}<p class="note"><span class="label-caps">Notiz</span> {project.notes}</p>{/if}
 
   <ProjectContacts {project} onchanged={(p) => (project = p)} />
@@ -154,6 +161,18 @@
 {/if}
 
 <style>
+  .activities {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.5rem;
+    align-items: start;
+    margin: 0 0 2.5rem;
+  }
+  @media (max-width: 900px) {
+    .activities {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .crumbs {
     font-size: 0.85rem;
     color: var(--quiet);

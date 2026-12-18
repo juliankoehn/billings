@@ -19,10 +19,12 @@
     id: string
     link: LinkInfo | null
     source: ContactSourceInfo | null
+    /** „Im Adressbuch bearbeiten“ zeigen (auf Detailseiten steht es im Menü ⋯). */
+    openable?: boolean
     onchanged: () => void
   }
 
-  const { id, link, source, onchanged }: Props = $props()
+  const { id, link, source, openable = true, onchanged }: Props = $props()
   const api = useApi()
   let pickerOpen = $state(false)
 
@@ -44,7 +46,7 @@
 </script>
 
 {#if link}
-  {#if source?.canOpen}<Button onclick={openInAddressBook}>Im Adressbuch bearbeiten</Button>{/if}
+  {#if openable && source?.canOpen}<Button onclick={openInAddressBook}>Im Adressbuch bearbeiten</Button>{/if}
   <AlertDialog container={document.body} onOpenChange={(open, details) => { if (!open) unlink(details.returnValue) }}>
     <AlertDialogTrigger class="quiet-button">Verknüpfung lösen</AlertDialogTrigger>
     <AlertDialogBackdrop />

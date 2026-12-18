@@ -11,6 +11,7 @@
     TimelineTitle,
   } from "@ui-sdk/svelte/timeline"
   import { onMount, untrack } from "svelte"
+  import { useActivities } from "../../lib/activities.svelte"
   import { toApiError, useApi } from "../../lib/api/client"
   import type { CustomField } from "../../lib/api/generated/CustomField"
   import type { TimelineEntry } from "../../lib/api/generated/TimelineEntry"
@@ -29,6 +30,7 @@
   const PAGE = 20
   const { customerId, includeContacts, people = new Map(), version = 0 }: Props = $props()
   const api = useApi()
+  const center = useActivities()
   let entries = $state<TimelineEntry[]>([])
   let fields = $state<CustomField[]>([])
   let filter = $state<TimelineFilter>("all")
@@ -81,6 +83,7 @@
 
   $effect(() => {
     void version
+    void center.version
     void customerId
     untrack(() => void load())
   })
@@ -102,23 +105,31 @@
   const invoiceLabel = (n: string | null) => (n ? `Rechnung ${n}` : "Rechnung")
   const offerLabel = (n: string | null) => (n ? `Angebot ${n}` : "Angebot")
   const OFFER_VERB = { offerCreated: "erstellt", offerAccepted: "angenommen", offerRejected: "abgelehnt" } as const
+  async function openActivity(id: string) {
+    try {
+      center.openEdit(await api.activitiesGet(id))
+    } catch (e) {
+      error = toApiError(e).message
+    }
+  }
   const other = (e: TimelineEntry) => (e.customerId !== customerId ? people.get(e.customerId) : undefined)
 </script>
 
 <section class="timeline" aria-labelledby="timeline-title">
-  <h2 id="timeline-title" class="title">Zeitleiste</h2>
+  <h2 id="timeline-title" class="title">Verlauf</h2>
 
-  <SegmentedControl aria-label="Zeitleiste filtern" bind:value={filter as string | null}>
+  <SegmentedControl aria-label="Verlauf filtern" bind:value={filter as string | null} class="chips">
     <SegmentedControlIndicator />
-    <SegmentedControlItem value="all">Alles</SegmentedControlItem>
+    <SegmentedControlItem value="all">Alle</SegmentedControlItem>
     <SegmentedControlItem value="activities">Aktivitäten</SegmentedControlItem>
-    <SegmentedControlItem value="documents">Dokumente</SegmentedControlItem>
+    <SegmentedControlItem value="invoices">Rechnungen</SegmentedControlItem>
+    <SegmentedControlItem value="offers">Angebote</SegmentedControlItem>
     <SegmentedControlItem value="changes">Änderungen</SegmentedControlItem>
   </SegmentedControl>
 
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 
-  <Timeline aria-label="Zeitleiste" class="entries">
+  <Timeline aria-label="Verlauf" class="entries">
     {#each shown as e (keyOf(e))}
       {@const person = other(e)}
       <TimelineItem>
@@ -126,7 +137,7 @@
         <TimelineConnector />
         <TimelineTitle>
           {#if e.kind === "activity"}
-            <a href="#/activities">{e.subject}</a>
+            <button type="button" class="activity-link" onclick={() => openActivity(e.activityId)}>{e.subject}</button>
           {:else if e.kind === "invoiceIssued"}
             <a href={`#/invoices/${e.invoiceId}`}>{invoiceLabel(e.number)}</a> gestellt
           {:else if e.kind === "invoicePaid"}
@@ -240,6 +251,16 @@
   .timeline :global([data-slot="timeline-description"]) {
     grid-column: 2;
     margin-top: 0.2rem;
+  }
+  .activity-link {
+    all: unset;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .activity-link:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
   .who {
     font-weight: 400;

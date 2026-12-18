@@ -17,7 +17,7 @@ export const LIST_MODEL = {
   projects: "project",
   offers: "offer",
   invoices: "invoice",
-  notes: "note",
+  activities: "activity",
 } as const satisfies Record<string, CustomModel>
 
 export type ListName = keyof typeof LIST_MODEL

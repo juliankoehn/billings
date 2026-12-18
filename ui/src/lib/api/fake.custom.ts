@@ -19,7 +19,7 @@ import SYSTEM_FIELDS from "./generated/systemFields.json"
 
 const MAX_FIELDS_PER_MODEL = 100
 const NIL = "00000000-0000-0000-0000-000000000000"
-const LISTS = ["customers", "contacts", "articles", "projects", "offers", "invoices", "notes"]
+const LISTS = ["customers", "contacts", "articles", "projects", "offers", "invoices", "activities"]
 /** Firma und Kontakt liegen beide in `customers`; `customer` ist die gemeinsame Sicht. */
 const PEOPLE: CustomModel[] = ["customer", "company", "person"]
 const storage = (model: CustomModel): CustomModel => (PEOPLE.includes(model) ? "customer" : model)

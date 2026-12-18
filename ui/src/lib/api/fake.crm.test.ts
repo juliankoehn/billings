@@ -12,6 +12,12 @@ const company = (name: string, over: Partial<CustomerInput> = {}): CustomerInput
 const person = (first: string, last: string, companyId: string | null, over: Partial<CustomerInput> = {}) =>
   company("", { kind: "person", firstName: first, lastName: last, companyId, ...over })
 
+/** Aktivität mit Typ „Anruf“ (Vorgabe) zum Datum `dueDate`. */
+async function activity(api: ReturnType<typeof createFakeApi>, subject: string, over: Record<string, unknown> = {}) {
+  const call = (await api.activityTypesList()).find((t) => t.systemKey === "call")!
+  return api.activitiesCreate({ typeId: call.id, subject, description: "", dueDate: "2026-12-01", done: false, links: [], ...over })
+}
+
 const project = (customerId: string, over: Partial<ProjectInput> = {}): ProjectInput => ({
   customerId, name: "Relaunch", number: "", status: "active", notes: "", budgetAmount: null, budgetHours: null,
   billingIncrementMinutes: 15, billable: true, startDate: null, endDate: null, color: "", includeTimeReport: false,
@@ -155,7 +161,7 @@ describe("fake crm tags and change log", () => {
     const api = createFakeApi()
     const acme = await api.customersCreate(company("ACME"))
     for (const t of ["a", "b", "c", "d", "e"])
-      await api.notesCreate({ title: t, body: "", notedAt: "2020-01-01T12:00:00Z", links: [{ entity: "customer", entityId: acme.id }] })
+      await activity(api, t, { done: true, doneAt: "2020-01-01T12:00:00Z", links: [{ entity: "customer", entityId: acme.id }] })
     const all = (await api.timelineForCustomer(acme.id, false)).entries
     const paged = []
     let cursor: string | null | undefined
@@ -186,35 +192,90 @@ describe("fake crm tags and change log", () => {
   })
 })
 
-describe("fake notes and timeline", () => {
-  it("creates, updates, lists and soft-deletes notes with links", async () => {
+describe("fake activities and timeline", () => {
+  it("has the default types; Notiz is archived without migrated notes", async () => {
     const api = createFakeApi()
-    const acme = await api.customersCreate(company("ACME"))
-    await expect(api.notesCreate({ title: " ", body: "", links: [] })).rejects.toMatchObject({ issues: [{ field: "title", message: "Titel oder Text fehlt" }] })
-    await expect(api.notesCreate({ title: "X", body: "", links: [{ entity: "project", entityId: acme.id }] })).rejects.toMatchObject({
-      issues: [{ field: "links", message: "Projekt nicht gefunden" }],
-    })
-    const n = await api.notesCreate({ title: "Anruf", body: "<script>x</script>", notedAt: "2026-11-30T10:00:00Z", links: [{ entity: "customer", entityId: acme.id }, { entity: "customer", entityId: acme.id }] })
-    expect(n.links).toEqual([{ entity: "customer", entityId: acme.id }])
-    expect(n.body).toBe("<script>x</script>")
-    const loose = await api.notesCreate({ title: "Lose", body: "", links: [] })
-    expect((await api.notesList({})).map((x) => x.id)).toEqual([loose.id, n.id])
-    expect((await api.notesList({ entity: { entity: "customer", entityId: acme.id } })).map((x) => x.id)).toEqual([n.id])
-    expect((await api.notesList({ query: "ANRUF" })).map((x) => x.id)).toEqual([n.id])
-    const changed = await api.notesUpdate(n.id, { title: "Anruf Chef", body: "ok", links: [] })
-    expect(changed).toMatchObject({ title: "Anruf Chef", notedAt: "2026-11-30T10:00:00Z", links: [] })
-    await api.notesDelete(n.id)
-    expect((await api.notesList({})).map((x) => x.id)).toEqual([loose.id])
-    await expect(api.notesGet(n.id)).rejects.toMatchObject({ code: "notFound" })
+    const types = await api.activityTypesList()
+    expect(types.map((t) => [t.name, t.icon, t.color, t.archived])).toEqual([
+      ["Anruf", "phone", "blue", false],
+      ["Termin", "calendar", "purple", false],
+      ["Aufgabe", "check-square", "green", false],
+      ["E-Mail", "mail", "teal", false],
+      ["Frist", "flag", "red", false],
+      ["Notiz", "sticky-note", "yellow", true],
+    ])
+    await expect(api.activityTypeCreate({ name: "anruf", icon: "x", color: "blue" })).rejects.toMatchObject({ issues: [{ field: "name" }] })
+    const own = await api.activityTypeCreate({ name: "Besuch", icon: "car", color: "gray" })
+    await api.activityTypesReorder([own.id, ...types.map((t) => t.id)])
+    expect((await api.activityTypesList())[0].id).toBe(own.id)
+    await activity(api, "x", { typeId: own.id })
+    await expect(api.activityTypeDelete(own.id)).rejects.toMatchObject({ code: "validation" })
+    expect(await api.activityTypeArchive(own.id)).toMatchObject({ archived: true })
   })
 
-  it("composes notes, invoices, offers and changes, newest first", async () => {
+  it("validates, defaults the subject and soft-deletes", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    await expect(api.activitiesCreate({ subject: "", description: "", done: false, links: [] })).rejects.toMatchObject({
+      issues: [{ field: "typeId" }, { field: "dueDate" }],
+    })
+    await expect(activity(api, "X", { dueTime: "9:00" })).rejects.toMatchObject({ issues: [{ field: "dueTime" }] })
+    await expect(activity(api, "X", { links: [{ entity: "project", entityId: acme.id }] })).rejects.toMatchObject({
+      issues: [{ field: "links", message: "Projekt nicht gefunden" }],
+    })
+    const a = await activity(api, "  ", { links: [{ entity: "customer", entityId: acme.id }, { entity: "customer", entityId: acme.id }] })
+    expect(a).toMatchObject({ subject: "Anruf", dueTime: null, doneAt: null, links: [{ entity: "customer", entityId: acme.id }] })
+    await api.activitiesDelete(a.id)
+    await expect(api.activitiesGet(a.id)).rejects.toMatchObject({ code: "notFound" })
+  })
+
+  it("filters buckets against now, sorts, counts and reminds", async () => {
+    const api = createFakeApi({ today: "2026-12-01", now: "2026-12-01T10:00" })
+    const acme = await api.customersCreate(company("ACME"))
+    const anna = await api.customersCreate(person("Anna", "Muster", acme.id))
+    const late = await activity(api, "Gestern", { dueDate: "2026-11-30" })
+    const early = await activity(api, "Heute früh", { dueTime: "08:00", remindOffsetMinutes: 15 })
+    const later = await activity(api, "Heute später", { dueTime: "16:00", remindOffsetMinutes: 0, links: [{ entity: "customer", entityId: anna.id }] })
+    const week = await activity(api, "Freitag", { dueDate: "2026-12-04" })
+    const far = await activity(api, "Januar", { dueDate: "2027-01-10" })
+    const done = await activity(api, "Erledigt", { done: true, doneAt: "2026-11-20T10:00:00Z" })
+    const ids = async (bucket: "overdue" | "today" | "week" | "planned" | "done") => (await api.activitiesList({ bucket })).map((a) => a.id)
+    expect(await ids("overdue")).toEqual([late.id, early.id])
+    expect(await ids("today")).toEqual([early.id, later.id])
+    expect(await ids("week")).toEqual([early.id, later.id, week.id])
+    expect(await ids("planned")).toEqual([late.id, early.id, later.id, week.id, far.id])
+    expect(await ids("done")).toEqual([done.id])
+    expect(await api.activitiesCounts()).toEqual({ overdue: 2, today: 2 })
+    expect((await api.activitiesFocus({ entity: "customer", entityId: acme.id })).map((a) => a.id)).toEqual([later.id])
+    expect((await api.activitiesDueReminders()).map((a) => a.id)).toEqual([early.id])
+    await api.activitiesMarkReminded(early.id)
+    expect(await api.activitiesDueReminders()).toEqual([])
+    const moved = await api.activitiesReschedule(early.id, "2026-12-02", null)
+    expect(moved).toMatchObject({ dueDate: "2026-12-02", dueTime: null, remindedAt: null })
+    const checked = await api.activitiesSetDone(late.id, true)
+    expect(checked.doneAt).toEqual(expect.any(String))
+    expect((await api.activitiesSetDone(late.id, false)).doneAt).toBeNull()
+  })
+
+  it("updates one customer field and reports issues under its key", async () => {
+    const api = createFakeApi()
+    const acme = await api.customersCreate(company("ACME"))
+    expect(await api.customersUpdateField(acme.id, "email", "info@acme.de")).toMatchObject({ email: "info@acme.de", city: "Berlin" })
+    expect(await api.customersUpdateField(acme.id, "address", { city: "Köln" })).toMatchObject({ street: "Hauptstraße 1", city: "Köln" })
+    await expect(api.customersUpdateField(acme.id, "companyName", "")).rejects.toMatchObject({ issues: [{ field: "companyName" }] })
+    expect((await api.customersChanges(acme.id))[0]).toMatchObject({ field: "city", newValue: "Köln", source: "manual" })
+    const summary = await api.customersSummary(acme.id)
+    expect(summary).toEqual({ revenueYear: "0.00", openAmount: "0.00", lastInvoice: null, openOffers: 0, openOffersAmount: "0.00" })
+  })
+
+  it("composes done activities, invoices, offers and changes, newest first", async () => {
     const api = createFakeApi()
     const acme = await api.customersCreate(company("ACME"))
     const anna = await api.customersCreate(person("Anna", "Muster", acme.id))
-    const note = await api.notesCreate({ title: "Erstgespräch", body: "", links: [{ entity: "customer", entityId: anna.id }] })
-    const gone = await api.notesCreate({ title: "Weg", body: "", links: [{ entity: "customer", entityId: acme.id }] })
-    await api.notesDelete(gone.id)
+    const talk = await activity(api, "Erstgespräch", { done: true, links: [{ entity: "customer", entityId: anna.id }] })
+    await activity(api, "Offen", { links: [{ entity: "customer", entityId: acme.id }] })
+    const gone = await activity(api, "Weg", { done: true, links: [{ entity: "customer", entityId: acme.id }] })
+    await api.activitiesDelete(gone.id)
     const inv = await issued(api, acme.id)
     await api.invoicesMarkPaid(inv.id, "2026-12-01")
     const second = await issued(api, acme.id)
@@ -228,7 +289,7 @@ describe("fake notes and timeline", () => {
 
     const own = (await api.timelineForCustomer(acme.id, false)).entries
     const kinds = own.map((e) => e.kind)
-    expect(kinds).not.toContain("note")
+    expect(kinds).not.toContain("activity")
     expect(kinds).toEqual(expect.arrayContaining(["invoiceIssued", "invoicePaid", "invoiceCancelled", "offerCreated", "offerAccepted", "change"]))
     expect(kinds.filter((k) => k === "invoiceIssued")).toHaveLength(2)
     const cancelled = own.find((e) => e.kind === "invoiceCancelled")!
@@ -237,8 +298,8 @@ describe("fake notes and timeline", () => {
     expect([...ats].sort().reverse()).toEqual(ats)
 
     const all = (await api.timelineForCustomer(acme.id, true)).entries
-    const n = all.find((e) => e.kind === "note")!
-    expect(n).toMatchObject({ noteId: note.id, customerId: anna.id, title: "Erstgespräch" })
+    const n = all.find((e) => e.kind === "activity")!
+    expect(n).toMatchObject({ activityId: talk.id, customerId: anna.id, subject: "Erstgespräch" })
     expect(all.some((e) => e.kind === "change" && e.customerId === anna.id)).toBe(true)
 
     const page = await api.timelineForCustomer(acme.id, true, 2)

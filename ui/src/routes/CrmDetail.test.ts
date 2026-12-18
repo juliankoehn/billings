@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, within } from "@testing-library/svelte"
+import { render, screen, within } from "@testing-library/svelte"
 import userEvent from "@testing-library/user-event"
 import App from "../App.svelte"
 import { createFakeApi } from "../lib/api/fake"
+import type { ActivityInput } from "../lib/api/generated/ActivityInput"
 import type { CustomerInput } from "../lib/api/generated/CustomerInput"
 
 type Api = ReturnType<typeof createFakeApi>
@@ -21,6 +22,12 @@ async function issued(api: Api, customerId: string) {
     ...draft, customerId, lines: [{ articleId: null, title: "Beratung", description: "", quantity: "1", unitCode: "HUR", unitPrice: "100.00", taxRate: "19", timeEntryIds: [], offerLineId: null }],
   } as never)
   return api.invoicesIssue(draft.id)
+}
+
+/** Erledigte Aktivität vom Typ „Anruf“; nur erledigte erscheinen in der Zeitleiste. */
+async function done(api: ReturnType<typeof createFakeApi>, input: Partial<ActivityInput>) {
+  const call = (await api.activityTypesList()).find((t) => t.systemKey === "call")!
+  return api.activitiesCreate({ typeId: call.id, subject: "", description: "", dueDate: "2026-12-01", done: true, links: [], ...input })
 }
 
 function start(hash: string, api: Api) {
@@ -111,28 +118,12 @@ test("tags: pick an existing tag, create a new one, remove one", async () => {
   await vi.waitFor(async () => expect((await entries())[0]).toHaveTextContent("Tags"))
 })
 
-test("a new note is linked to the record and appears on top of the timeline", async () => {
+test("activity text is shown as plain text paragraphs, never as HTML", async () => {
   const api = createFakeApi()
   const acme = await api.customersCreate(company("ACME GmbH"))
-  start(`#/companies/${acme.id}`, api)
-  const user = userEvent.setup()
-  await timeline()
-  await user.type(screen.getByRole("textbox", { name: "Titel (optional)" }), "Telefonat")
-  await user.type(screen.getByRole("textbox", { name: "Notiz" }), "Rückruf vereinbart")
-  await user.click(screen.getByRole("button", { name: "Notiz speichern" }))
-  await vi.waitFor(async () => expect((await entries())[0]).toHaveTextContent("Telefonat"))
-  expect((await entries())[0]).toHaveTextContent("Rückruf vereinbart")
-  const [note] = await api.notesList({})
-  expect(note.links).toEqual([{ entity: "customer", entityId: acme.id }])
-  expect(screen.getByRole("textbox", { name: "Notiz" })).toHaveValue("")
-})
-
-test("note text is shown as plain text paragraphs, never as HTML", async () => {
-  const api = createFakeApi()
-  const acme = await api.customersCreate(company("ACME GmbH"))
-  await api.notesCreate({
-    title: "<b>Titel</b>",
-    body: "Erster Absatz <script>window.__x = 1</script>\n\n[Link](javascript:alert(1)) <img src=x onerror=\"window.__y=1\">",
+  await done(api, {
+    subject: "<b>Titel</b>",
+    description: "Erster Absatz <script>window.__x = 1</script>\n\n[Link](javascript:alert(1)) <img src=x onerror=\"window.__y=1\">",
     links: [{ entity: "customer", entityId: acme.id }],
   })
   start(`#/companies/${acme.id}`, api)
@@ -148,11 +139,11 @@ test("timeline filter chips and document entries link to the invoice", async () 
   const api = createFakeApi()
   const acme = await api.customersCreate(company("ACME GmbH"))
   const invoice = await issued(api, acme.id)
-  await api.notesCreate({ title: "Besuch", body: "", links: [{ entity: "customer", entityId: acme.id }] })
+  await done(api, { subject: "Besuch", links: [{ entity: "customer", entityId: acme.id }] })
   start(`#/companies/${acme.id}`, api)
   const user = userEvent.setup()
   await vi.waitFor(async () => expect((await entries()).length).toBeGreaterThanOrEqual(3))
-  await user.click(screen.getByRole("radio", { name: "Notizen" }))
+  await user.click(screen.getByRole("radio", { name: "Aktivitäten" }))
   await vi.waitFor(async () => expect((await entries()).map((e) => e.textContent)).toEqual([expect.stringContaining("Besuch")]))
   await user.click(screen.getByRole("radio", { name: "Dokumente" }))
   await vi.waitFor(async () => {
@@ -170,33 +161,11 @@ test("timeline filter chips and document entries link to the invoice", async () 
   await vi.waitFor(async () => expect((await entries()).length).toBeGreaterThanOrEqual(3))
 })
 
-test("“Mehr laden” after a backdated note continues from the last server page", async () => {
-  const api = createFakeApi()
-  const acme = await api.customersCreate(company("ACME GmbH"))
-  for (let i = 1; i <= 24; i++)
-    await api.notesCreate({
-      title: `Notiz ${i}`, body: "", notedAt: `2026-01-${String(i).padStart(2, "0")}T12:00:00Z`,
-      links: [{ entity: "customer", entityId: acme.id }],
-    })
-  start(`#/companies/${acme.id}`, api)
-  const user = userEvent.setup()
-  await vi.waitFor(async () => expect(await entries()).toHaveLength(20))
-  await user.type(screen.getByRole("textbox", { name: "Titel (optional)" }), "Alt")
-  await fireEvent.input(screen.getByLabelText("Datum"), { target: { value: "2020-01-01T10:00" } })
-  await user.click(screen.getByRole("button", { name: "Notiz speichern" }))
-  await vi.waitFor(async () => expect(await entries()).toHaveLength(21))
-  expect((await entries()).at(-1)).toHaveTextContent("Alt")
-  await user.click(screen.getByRole("button", { name: "Mehr laden" }))
-  await vi.waitFor(async () => expect(await entries()).toHaveLength(26))
-  const titles = (await entries()).map((e) => e.querySelector("a")?.textContent ?? "")
-  expect(titles.slice(-6)).toEqual(["Notiz 5", "Notiz 4", "Notiz 3", "Notiz 2", "Notiz 1", "Alt"])
-})
-
 test("“Mehr laden” loads older entries with the cursor", async () => {
   const api = createFakeApi()
   const acme = await api.customersCreate(company("ACME GmbH"))
   for (let i = 1; i <= 24; i++)
-    await api.notesCreate({ title: `Notiz ${i}`, body: "", links: [{ entity: "customer", entityId: acme.id }] })
+    await done(api, { subject: `Aktivität ${i}`, links: [{ entity: "customer", entityId: acme.id }] })
   const spy = vi.spyOn(api, "timelineForCustomer")
   start(`#/companies/${acme.id}`, api)
   const user = userEvent.setup()
@@ -214,7 +183,7 @@ test("company timeline includes contacts with their name and labels custom field
   const acme = await api.customersCreate(company("ACME GmbH"))
   await api.customersUpdate(acme.id, { ...company("ACME GmbH", { customerNumber: acme.customerNumber }), custom: { [field.id]: { type: "text", value: "Handel" } } })
   const max = await api.customersCreate(person("Max", "Muster", acme.id))
-  await api.notesCreate({ title: "Gespräch mit Max", body: "", links: [{ entity: "customer", entityId: max.id }] })
+  await done(api, { subject: "Gespräch mit Max", links: [{ entity: "customer", entityId: max.id }] })
   start(`#/companies/${acme.id}`, api)
   await vi.waitFor(async () => expect((await entries())[0]).toHaveTextContent("Gespräch mit Max"))
   const [first] = await entries()

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest"
-import { createRouter, transitionScope } from "./router.svelte"
+import { createRouter, parseHash, transitionScope } from "./router.svelte"
 
 afterEach(() => {
   delete (document as unknown as { startViewTransition?: unknown }).startViewTransition
@@ -31,4 +31,11 @@ test("navigating between settings pages marks the transition as nested", async (
   expect(seen.at(-1)).toBeUndefined()
   finish()
   await Promise.resolve()
+})
+
+test("old note routes lead to the activities", () => {
+  expect(parseHash("#/activities")).toEqual({ name: "activities" })
+  expect(parseHash("#/notes")).toEqual({ name: "activities" })
+  expect(parseHash("#/notes/new")).toEqual({ name: "activities" })
+  expect(parseHash("#/notes/abc")).toEqual({ name: "activities" })
 })

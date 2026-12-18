@@ -48,7 +48,7 @@ const rowOf = (t: HTMLElement, name: string) => within(t).getByRole("link", { na
 test("list models: companies and contacts lists use the split models", () => {
   expect(LIST_MODEL.customers).toBe("company")
   expect(LIST_MODEL.contacts).toBe("person")
-  expect(LIST_MODEL.notes).toBe("note")
+  expect(LIST_MODEL.activities).toBe("activity")
 })
 
 test("companies list shows status with color and tags as chips", async () => {
@@ -224,17 +224,6 @@ test("contacts list shows person statuses and filters by them", async () => {
   await user.click(await screen.findByRole("menuitemcheckbox", { name: "Lead" }))
   await vi.waitFor(() => expect(names(t)).toEqual(["Max Muster"]))
   expect(screen.getByRole("button", { name: "Ansicht: Standard" })).toBeInTheDocument()
-})
-
-test("notes list offers custom columns of the note model", async () => {
-  const api = createFakeApi()
-  const channel = await api.customFieldCreate("note", field("Kanal"))
-  await api.notesCreate({ title: "Anruf", body: "", notedAt: null, links: [], custom: { [channel.id]: { type: "text", value: "Telefon" } } })
-  await api.listViewSave("notes", { columns: [channel.id], sort: null })
-  start("#/notes", api)
-  const t = await table("Notizen")
-  expect(await within(t).findByRole("columnheader", { name: "Kanal" })).toBeInTheDocument()
-  await vi.waitFor(() => expect(within(rowOf(t, "Anruf")).getByRole("cell", { name: "Telefon" })).toBeInTheDocument())
 })
 
 test("company dialog edits company fields of the company model", async () => {

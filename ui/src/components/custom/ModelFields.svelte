@@ -180,7 +180,7 @@
               </td>
               <td>{TYPE_LABEL[f.fieldType]}</td>
               <td>{yes(f.required)}</td>
-              <td>{model === "article" || model === "note" ? "–" : yes(f.showOnDocuments)}</td>
+              <td>{model === "article" || model === "activity" ? "–" : yes(f.showOnDocuments)}</td>
               <td>Eigen</td>
               <td>
                 <span class="row-actions">

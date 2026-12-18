@@ -1,4 +1,4 @@
-import { ApiError, type BillingsApi } from "./client"
+import { ApiError, type BillingsApi, type CustomValues } from "./client"
 import { createCrmStore } from "./fake.crm"
 import { createCustomStore } from "./fake.custom"
 import type { AddressBookInfo } from "./generated/AddressBookInfo"
@@ -136,6 +136,8 @@ export interface FakeSeed {
   contactsActive?: string | null
   nextNumber?: number
   today?: string
+  /** Lokale Uhrzeit „jetzt“ (`YYYY-MM-DDTHH:MM`) für Aktivitäten; Standard `today` 09:00. */
+  now?: string
   version?: string
 }
 
@@ -278,19 +280,20 @@ export function createFakeApi(
         project: () => [...projects.keys()],
         offer: () => [...offers.keys()],
         invoice: () => [...invoices.keys()],
-        note: () => crm.noteIds(),
+        activity: () => crm.activityIds(),
       }
       return ids[model]()
     },
     onKeyChange: (model, from, to) => {
-      const prefix = { customer: "kunde", company: "kunde", person: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung", note: "notiz" }[model]
+      const prefix = { customer: "kunde", company: "kunde", person: "kunde", article: "artikel", project: "projekt", offer: "angebot", invoice: "rechnung", activity: "aktivitaet" }[model]
       for (const k of ["introText", "closingText", "offerIntroText", "offerClosingText", "confirmationIntroText"] as const)
         settings[k] = settings[k].replaceAll(`{${prefix}.${from}}`, `{${prefix}.${to}}`)
     },
     savedViewUsage: (fieldId) => crm.savedViewUsage(fieldId),
   })
 
-  const crm = createCrmStore({ id, today, customers, deleted, invoices, offers, projects, custom: customStore, settings: () => settings })
+  const now = seed.now ?? `${today}T09:00`
+  const crm = createCrmStore({ id, today, customers, deleted, invoices, offers, projects, custom: customStore, settings: () => settings, now: () => now })
 
   const validateCustomer = (input: CustomerInput, own: string | null = null) => {
     const issues = []
@@ -745,6 +748,73 @@ export function createFakeApi(
       crm.recordCustomChanges(customerId, valuesBefore, customStore.snapshot("customer", customerId), "manual")
       if (current.kind === "person" && current.companyId && current.companyId !== c.companyId) crm.dropProjectContact(customerId, current.companyId)
       return structuredClone(c)
+    },
+    // Wie `CustomerService::update_field`: genau ein Feld, Fehler am Schlüssel.
+    async customersUpdateField(customerId, key, value) {
+      track("customersUpdateField", [customerId, key, value])
+      const current = customers.get(customerId)
+      if (!current || deleted.has(customerId)) throw notFound()
+      if (key === "status") {
+        try {
+          return await crm.api.customersSetStatus(customerId, String(value ?? ""))
+        } catch (e) {
+          const err = e as ApiError
+          throw new ApiError({ ...err, message: err.message, issues: err.issues.map((i) => ({ ...i, field: "status" })) })
+        }
+      }
+      const { id: _i, createdAt: _c, updatedAt: _u, tagIds: _t, ...rest } = current
+      const input = { ...rest, contactName: "", custom: undefined } as unknown as CustomerInput
+      const text = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v))
+      let owned: string[] = [key]
+      if (key === "address") {
+        const a = (value ?? {}) as Partial<Record<"street" | "postalCode" | "city" | "country", string>>
+        for (const k of ["street", "postalCode", "city", "country"] as const) if (a[k] !== undefined) input[k] = a[k]!
+        owned = ["street", "postalCode", "city", "country"]
+      } else if (key.startsWith("custom.")) {
+        const fieldId = key.slice("custom.".length)
+        const values = { ...customStore.snapshot("customer", customerId) }
+        if (value === null || value === undefined) delete values[fieldId]
+        else values[fieldId] = value as CustomValues[string]
+        input.custom = values
+        owned = [fieldId, `custom.${fieldId}`]
+      } else if (key === "paymentDays") {
+        input.paymentDays = value === null || value === "" ? null : Number(value)
+        if (Number.isNaN(input.paymentDays)) throw validation(key, "Zahlungsziel muss eine Zahl sein")
+      } else if (key === "paymentMethodIds") input.paymentMethodIds = (value as string[] | null) ?? null
+      else if (key === "companyId") input.companyId = (value as string | null) ?? null
+      else if (key in input && !["kind", "custom", "statusId", "contactName"].includes(key)) (input as Record<string, unknown>)[key] = text(value)
+      else throw validation(key, "Feld kann hier nicht geändert werden")
+      try {
+        return await api.customersUpdate(customerId, input)
+      } catch (e) {
+        const err = e as ApiError
+        if (err.code !== "validation") throw err
+        const mine = err.issues.filter((i) => owned.includes(i.field) || i.field.startsWith(`custom.${owned[0]}`))
+        const issues = (mine.length ? mine : err.issues).map((i) => ({ ...i, field: key }))
+        throw new ApiError({ code: "validation", message: err.message, issues })
+      }
+    },
+    async customersSummary(customerId) {
+      const c = customers.get(customerId)
+      if (!c) throw notFound()
+      const year = today.slice(0, 4)
+      const recipients = [customerId, ...(c.kind === "company" ? contactsOf(customerId).map((p) => p.id) : [])]
+      const issued = [...invoices.values()].filter(
+        (i) => recipients.includes(i.customerId) && i.status !== "draft" && i.status !== "cancelled" && i.kind !== "cancellation" && !i.cancelledById,
+      )
+      const sum = (xs: number[]) => fix(xs.reduce((a, b) => a + b, 0))
+      const last = [...issued].sort((a, b) => b.invoiceDate.localeCompare(a.invoiceDate) || (b.issuedAt ?? "").localeCompare(a.issuedAt ?? ""))[0]
+      const open = [...offers.values()].filter((o) => recipients.includes(o.customerId) && o.status === "open")
+      return {
+        revenueYear: sum(issued.filter((i) => i.invoiceDate.startsWith(year)).map((i) => Number(i.totals.netTotal))),
+        openAmount: sum(issued.filter((i) => !i.paidOn).map((i) => Number(i.amountDue))),
+        lastInvoice: last ? { id: last.id, number: last.number, invoiceDate: last.invoiceDate, gross: last.totals.grossTotal } : null,
+        openOffers: open.length,
+        openOffersAmount: sum(open.map((o) => Number(o.totals.grossTotal))),
+      }
+    },
+    async notificationShow(title, body) {
+      track("notificationShow", [title, body])
     },
     async customersDelete(customerId) {
       track("customersDelete", [customerId])

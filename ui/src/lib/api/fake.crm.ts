@@ -9,9 +9,14 @@ import type { Customer } from "./generated/Customer"
 import type { CustomModel } from "./generated/CustomModel"
 import type { Invoice } from "./generated/Invoice"
 import type { ListFilter } from "./generated/ListFilter"
-import type { Note } from "./generated/Note"
-import type { NoteInput } from "./generated/NoteInput"
-import type { NoteLink } from "./generated/NoteLink"
+import type { Activity } from "./generated/Activity"
+import type { ActivityBucket } from "./generated/ActivityBucket"
+import type { ActivityCounts } from "./generated/ActivityCounts"
+import type { ActivityFilter } from "./generated/ActivityFilter"
+import type { ActivityInput } from "./generated/ActivityInput"
+import type { ActivityLink } from "./generated/ActivityLink"
+import type { ActivityType } from "./generated/ActivityType"
+import type { ActivityTypeInput } from "./generated/ActivityTypeInput"
 import type { Offer } from "./generated/Offer"
 import type { Project } from "./generated/Project"
 import type { ProjectContactInput } from "./generated/ProjectContactInput"
@@ -22,12 +27,22 @@ import type { Tag } from "./generated/Tag"
 import type { TimelineEntry } from "./generated/TimelineEntry"
 import type { TimelinePage } from "./generated/TimelinePage"
 
-// In-memory Nachbildung von Status, Tags, Protokoll, Notizen, Zeitleiste und gespeicherten
+// In-memory Nachbildung von Status, Tags, Protokoll, Aktivitäten, Zeitleiste und gespeicherten
 // Ansichten des Core, nur für UI-Tests. Fehlertexte wie im Core.
+
+/** Vorgabetypen wie Migration 014: Schlüssel, Name, Symbol, Farbe. */
+export const DEFAULT_ACTIVITY_TYPES: [string, string, string, CrmColor][] = [
+  ["call", "Anruf", "phone", "blue"],
+  ["meeting", "Termin", "calendar", "purple"],
+  ["task", "Aufgabe", "check-square", "green"],
+  ["email", "E-Mail", "mail", "teal"],
+  ["deadline", "Frist", "flag", "red"],
+  ["note", "Notiz", "sticky-note", "yellow"],
+]
 
 export const DEFAULT_STATUSES: [string, CrmColor][] = [["Lead", "gray"], ["Interessent", "blue"], ["Kunde", "green"], ["Inaktiv", "red"]]
 const LIST_MODEL: Record<string, CustomModel> = {
-  customers: "company", contacts: "person", articles: "article", projects: "project", offers: "offer", invoices: "invoice", notes: "note",
+  customers: "company", contacts: "person", articles: "article", projects: "project", offers: "offer", invoices: "invoice", activities: "activity",
 }
 
 const invalid = (field: string, message: string) => new ApiError({ code: "validation", message, issues: [{ field, message }] })
@@ -47,13 +62,16 @@ export interface CrmDeps {
   projects: Map<string, Project>
   custom: CustomStore
   settings: () => Settings
+  /** Lokale Wanduhrzeit „jetzt“ (`YYYY-MM-DDTHH:MM`) für Fälligkeiten. */
+  now: () => string
 }
 
-export function createCrmStore({ id, today, customers, deleted, invoices, offers, projects, custom, settings }: CrmDeps) {
+export function createCrmStore({ id, today, customers, deleted, invoices, offers, projects, custom, settings, now }: CrmDeps) {
   const statuses = new Map<string, CrmStatus & { order: number }>()
   const tags = new Map<string, Tag>()
   const changes: Change[] = []
-  const notes = new Map<string, Note & { deleted: boolean }>()
+  const activityTypes = new Map<string, ActivityType & { order: number }>()
+  const activities = new Map<string, Activity & { deleted: boolean }>()
   const views = new Map<string, SavedView>()
   /** Zeitpunkte von Ereignissen an Dokumenten, z. B. `issued:<id>`. */
   const stamps = new Map<string, string>()
@@ -199,32 +217,122 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     }
   }
 
-  // --- Notizen ------------------------------------------------------------------------
-  const targetLive = (l: NoteLink) => (l.entity === "customer" ? live(l.entityId) : projects.has(l.entityId))
-  const note = (noteId: string) => {
-    const n = notes.get(noteId)
-    if (!n || n.deleted) throw notFound()
-    return n
+  // --- Aktivitäten ---------------------------------------------------------------------
+  const typesSorted = () => [...activityTypes.values()].sort((a, b) => a.position - b.position || a.order - b.order)
+  const stripType = ({ order: _, ...t }: ActivityType & { order: number }): ActivityType => structuredClone(t)
+  DEFAULT_ACTIVITY_TYPES.forEach(([key, name, icon, color], i) => {
+    // Ohne übernommene Notizen ist „Notiz“ archiviert (wie Migration 014 auf leerer Datenbank).
+    const t = { id: id(), name, icon, color, position: i + 1, archived: key === "note", systemKey: key, order: ++order }
+    activityTypes.set(t.id, t)
+  })
+  const activityType = (typeId: string) => {
+    const t = activityTypes.get(typeId)
+    if (!t) throw notFound()
+    return t
   }
-  const view = (n: Note & { deleted: boolean }): Note => {
-    const { deleted: _, ...rest } = n
-    return structuredClone({ ...rest, custom: custom.snapshot("note", n.id) })
-  }
-  const validateNote = (input: NoteInput, current: NoteLink[]) => {
+  const cleanType = (input: ActivityTypeInput, except: string | null): ActivityTypeInput => {
+    const name = input.name.trim()
+    const icon = input.icon.trim()
     const issues: { field: string; message: string }[] = []
-    if (!input.title.trim() && !input.body.trim()) issues.push({ field: "title", message: "Titel oder Text fehlt" })
-    const same = (a: NoteLink, b: NoteLink) => a.entity === b.entity && a.entityId === b.entityId
-    const links: NoteLink[] = []
-    for (const l of input.links) {
+    if (!name) issues.push({ field: "name", message: "Name fehlt" })
+    else if (typesSorted().some((t) => t.id !== except && fold(t.name) === fold(name))) issues.push({ field: "name", message: "Diesen Typ gibt es schon" })
+    if (!icon) issues.push({ field: "icon", message: "Symbol fehlt" })
+    if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
+    return { name, icon, color: input.color }
+  }
+  const lastActive = (t: ActivityType) => !typesSorted().some((x) => x.id !== t.id && !x.archived)
+
+  const targetLive = (l: ActivityLink) => (l.entity === "customer" ? live(l.entityId) : projects.has(l.entityId))
+  const activity = (activityId: string) => {
+    const a = activities.get(activityId)
+    if (!a || a.deleted) throw notFound()
+    return a
+  }
+  const viewActivity = (a: Activity & { deleted: boolean }): Activity => {
+    const { deleted: _, ...rest } = a
+    return structuredClone({ ...rest, custom: custom.snapshot("activity", a.id) })
+  }
+  const dueAt = (a: Pick<Activity, "dueDate" | "dueTime">) => `${a.dueDate}T${a.dueTime ?? "09:00"}`
+  const plusDays = (date: string, days: number) => {
+    const d = new Date(`${date}T00:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + days)
+    return d.toISOString().slice(0, 10)
+  }
+  const inBucket = (a: Activity, bucket: ActivityBucket, at: string) => {
+    const day = at.slice(0, 10)
+    const open = a.doneAt === null
+    switch (bucket) {
+      case "overdue":
+        return open && dueAt(a) < at
+      case "today":
+        return open && a.dueDate === day
+      case "week":
+        return open && a.dueDate >= day && a.dueDate <= plusDays(day, 6)
+      case "planned":
+        return open
+      case "done":
+        return !open
+    }
+  }
+  const sortActivities = (list: Activity[]) =>
+    list.sort((a, b) => {
+      if (a.doneAt === null && b.doneAt === null) return dueAt(a).localeCompare(dueAt(b)) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+      if (a.doneAt === null) return -1
+      if (b.doneAt === null) return 1
+      return b.doneAt.localeCompare(a.doneAt) || b.id.localeCompare(a.id)
+    })
+  const cleanTime = (t: string | null | undefined) => {
+    const v = t?.trim()
+    if (!v) return null
+    const m = /^(\d{2}):(\d{2})$/.exec(v)
+    if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw invalid("dueTime", "Uhrzeit im Format HH:MM angeben")
+    return v
+  }
+  /** Wie `validate` im Core: Pflichtfelder, Typ wählbar, Uhrzeit, Verknüpfungen. */
+  const validateActivity = (input: ActivityInput, current: Activity | null) => {
+    const issues: { field: string; message: string }[] = []
+    if (!input.typeId) issues.push({ field: "typeId", message: "Typ fehlt" })
+    if (!input.dueDate) issues.push({ field: "dueDate", message: "Fälligkeit fehlt" })
+    let typeName = ""
+    if (input.typeId) {
+      const t = activityTypes.get(input.typeId)
+      if (!t) issues.push({ field: "typeId", message: "Typ nicht gefunden" })
+      else if (t.archived && current?.typeId !== t.id) issues.push({ field: "typeId", message: "Typ ist archiviert" })
+      else typeName = t.name
+    }
+    let dueTime: string | null = null
+    try {
+      dueTime = cleanTime(input.dueTime)
+    } catch (e) {
+      issues.push(...(e as ApiError).issues)
+    }
+    const same = (a: ActivityLink, b: ActivityLink) => a.entity === b.entity && a.entityId === b.entityId
+    const links: ActivityLink[] = []
+    for (const l of input.links ?? []) {
       if (links.some((x) => same(x, l))) continue
-      if (!current.some((x) => same(x, l)) && !targetLive(l)) {
+      if (!current?.links.some((x) => same(x, l)) && !targetLive(l)) {
         issues.push({ field: "links", message: l.entity === "customer" ? "Firma oder Kontakt nicht gefunden" : "Projekt nicht gefunden" })
         continue
       }
       links.push({ entity: l.entity, entityId: l.entityId })
     }
     if (issues.length) throw new ApiError({ code: "validation", message: "Eingaben unvollständig oder ungültig", issues })
-    return links
+    return { typeId: input.typeId!, subject: input.subject?.trim() || typeName, dueDate: input.dueDate!, dueTime, links }
+  }
+  /** Kunden-IDs einer Verknüpfung: Datensatz und – bei Firmen – ihre Kontakte. */
+  const membersOf = (customerId: string) => [
+    customerId,
+    ...[...customers.values()].filter((c) => c.companyId === customerId && !deleted.has(c.id)).map((c) => c.id),
+  ]
+  const queryActivities = (filter: ActivityFilter) => {
+    const q = filter.query?.trim() ? fold(filter.query.trim()) : null
+    const ids = filter.entity ? (filter.entity.entity === "customer" ? membersOf(filter.entity.entityId) : [filter.entity.entityId]) : null
+    return [...activities.values()]
+      .filter((a) => !a.deleted)
+      .filter((a) => !filter.typeIds?.length || filter.typeIds.includes(a.typeId))
+      .filter((a) => !ids || a.links.some((l) => l.entity === filter.entity!.entity && ids.includes(l.entityId)))
+      .filter((a) => !q || fold(a.subject).includes(q) || fold(a.description).includes(q))
+      .map(viewActivity)
   }
 
   // --- Filter und Ansichten -----------------------------------------------------------
@@ -273,11 +381,14 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     if (includeContacts && subject.kind === "company")
       members.push(...[...customers.values()].filter((c) => c.companyId === customerId && !deleted.has(c.id)).map((c) => c.id).sort())
     const out: TimelineEntry[] = []
-    for (const n of notes.values()) {
-      if (n.deleted) continue
-      const linked = members.filter((m) => n.links.some((l) => l.entity === "customer" && l.entityId === m))
+    for (const a of activities.values()) {
+      if (a.deleted || a.doneAt === null) continue
+      const linked = members.filter((m) => a.links.some((l) => l.entity === "customer" && l.entityId === m))
       if (!linked.length) continue
-      out.push({ kind: "note", at: iso(n.notedAt), customerId: linked[0], noteId: n.id, title: n.title, body: n.body })
+      out.push({
+        kind: "activity", at: a.doneAt, customerId: linked[0], activityId: a.id, typeId: a.typeId, subject: a.subject,
+        description: a.description, dueDate: a.dueDate, dueTime: a.dueTime,
+      })
     }
     for (const c of changes)
       if (members.includes(c.customerId))
@@ -311,7 +422,7 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
       if (o.status === "rejected") out.push({ kind: "offerRejected", at: stampOf(`offerRejected:${o.id}`, o.offerDate), ...base })
     }
     const sourceId = (e: TimelineEntry) =>
-      e.kind === "note" ? e.noteId : e.kind === "change" ? e.changeId : "invoiceId" in e ? e.invoiceId : e.offerId
+      e.kind === "activity" ? e.activityId : e.kind === "change" ? e.changeId : "invoiceId" in e ? e.invoiceId : e.offerId
     // Wie im Core: Zeit absteigend, dann Art, dann Quell-ID; der Cursor ist der Schlüssel des
     // letzten Eintrags der vorigen Seite (exklusiv).
     type Key = [number, string, string]
@@ -441,35 +552,110 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     async customersChanges(customerId: string): Promise<Change[]> {
       return changes.filter((c) => c.customerId === customerId).reverse().map((c) => structuredClone(c))
     },
-    async notesList(filter: { entity?: NoteLink | null; query?: string | null }): Promise<Note[]> {
-      const q = filter.query?.trim() ? fold(filter.query.trim()) : null
-      return [...notes.values()]
-        .filter((n) => !n.deleted)
-        .filter((n) => !filter.entity || n.links.some((l) => l.entity === filter.entity!.entity && l.entityId === filter.entity!.entityId))
-        .filter((n) => !q || fold(n.title).includes(q) || fold(n.body).includes(q))
-        .sort((a, b) => Date.parse(b.notedAt) - Date.parse(a.notedAt) || b.id.localeCompare(a.id))
-        .map(view)
+    async activitiesList(filter: ActivityFilter): Promise<Activity[]> {
+      const at = now()
+      return sortActivities(queryActivities(filter).filter((a) => !filter.bucket || inBucket(a, filter.bucket, at)))
     },
-    async notesGet(noteId: string): Promise<Note> {
-      return view(note(noteId))
+    async activitiesGet(activityId: string): Promise<Activity> {
+      return viewActivity(activity(activityId))
     },
-    async notesCreate(input: NoteInput): Promise<Note> {
-      const links = validateNote(input, [])
+    async activitiesCreate(input: ActivityInput): Promise<Activity> {
+      const v = validateActivity(input, null)
       const t = tick()
-      const n = { id: id(), title: input.title.trim(), body: input.body, notedAt: input.notedAt ?? t, links, custom: {}, createdAt: t, updatedAt: t, deleted: false }
-      custom.write("note", n.id, input.custom, true)
-      notes.set(n.id, n)
-      return view(n)
+      const a = {
+        id: id(), ...v, description: input.description ?? "", durationMinutes: input.durationMinutes ?? null,
+        doneAt: input.done ? (input.doneAt ?? t) : null, remindOffsetMinutes: input.remindOffsetMinutes ?? null, remindedAt: null,
+        custom: {}, createdAt: t, updatedAt: t, deleted: false,
+      }
+      custom.write("activity", a.id, input.custom, true)
+      activities.set(a.id, a)
+      return viewActivity(a)
     },
-    async notesUpdate(noteId: string, input: NoteInput): Promise<Note> {
-      const n = note(noteId)
-      const links = validateNote(input, n.links)
-      custom.write("note", n.id, input.custom, true)
-      Object.assign(n, { title: input.title.trim(), body: input.body, notedAt: input.notedAt ?? n.notedAt, links, updatedAt: tick() })
-      return view(n)
+    async activitiesUpdate(activityId: string, input: ActivityInput): Promise<Activity> {
+      const a = activity(activityId)
+      const v = validateActivity(input, a)
+      const remindOffsetMinutes = input.remindOffsetMinutes ?? null
+      const keep = v.dueDate === a.dueDate && v.dueTime === a.dueTime && remindOffsetMinutes === a.remindOffsetMinutes
+      custom.write("activity", a.id, input.custom, true)
+      const t = tick()
+      Object.assign(a, {
+        ...v, description: input.description ?? "", durationMinutes: input.durationMinutes ?? null,
+        doneAt: input.done ? (input.doneAt ?? a.doneAt ?? t) : null, remindOffsetMinutes, remindedAt: keep ? a.remindedAt : null, updatedAt: t,
+      })
+      return viewActivity(a)
     },
-    async notesDelete(noteId: string): Promise<void> {
-      note(noteId).deleted = true
+    async activitiesSetDone(activityId: string, done: boolean): Promise<Activity> {
+      const a = activity(activityId)
+      if ((a.doneAt !== null) !== done) Object.assign(a, { doneAt: done ? tick() : null, updatedAt: tick() })
+      return viewActivity(a)
+    },
+    async activitiesReschedule(activityId: string, dueDate: string, dueTime: string | null): Promise<Activity> {
+      const a = activity(activityId)
+      const time = cleanTime(dueTime)
+      if (a.dueDate !== dueDate || a.dueTime !== time) Object.assign(a, { dueDate, dueTime: time, remindedAt: null, updatedAt: tick() })
+      return viewActivity(a)
+    },
+    async activitiesDelete(activityId: string): Promise<void> {
+      activity(activityId).deleted = true
+    },
+    async activitiesCounts(): Promise<ActivityCounts> {
+      const at = now()
+      const open = queryActivities({}).filter((a) => a.doneAt === null)
+      return { overdue: open.filter((a) => inBucket(a, "overdue", at)).length, today: open.filter((a) => inBucket(a, "today", at)).length }
+    },
+    async activitiesDueReminders(): Promise<Activity[]> {
+      const at = Date.parse(`${now()}:00Z`)
+      return sortActivities(
+        queryActivities({}).filter(
+          (a) => a.doneAt === null && a.remindedAt === null && a.remindOffsetMinutes !== null &&
+            Date.parse(`${dueAt(a)}:00Z`) - a.remindOffsetMinutes * 60_000 <= at,
+        ),
+      )
+    },
+    async activitiesMarkReminded(activityId: string): Promise<void> {
+      activity(activityId).remindedAt = tick()
+    },
+    async activitiesFocus(entity: ActivityLink): Promise<Activity[]> {
+      return api.activitiesList({ bucket: "planned", entity })
+    },
+    async activityTypesList(): Promise<ActivityType[]> {
+      return typesSorted().map(stripType)
+    },
+    async activityTypeCreate(input: ActivityTypeInput): Promise<ActivityType> {
+      const clean = cleanType(input, null)
+      const position = Math.max(0, ...typesSorted().map((t) => t.position)) + 1
+      const t = { id: id(), ...clean, position, archived: false, systemKey: null, order: ++order }
+      activityTypes.set(t.id, t)
+      return stripType(t)
+    },
+    async activityTypeUpdate(typeId: string, input: ActivityTypeInput): Promise<ActivityType> {
+      const t = activityType(typeId)
+      Object.assign(t, cleanType(input, typeId))
+      return stripType(t)
+    },
+    async activityTypesReorder(ids: string[]): Promise<void> {
+      const current = typesSorted().map((t) => t.id)
+      if (ids.length !== current.length || new Set(ids).size !== ids.length || !current.every((x) => ids.includes(x)))
+        throw invalid("ids", "Die Reihenfolge muss alle Typen genau einmal enthalten")
+      ids.forEach((x, i) => (activityType(x).position = i + 1))
+    },
+    async activityTypeArchive(typeId: string): Promise<ActivityType> {
+      const t = activityType(typeId)
+      if (t.archived) return stripType(t)
+      if (lastActive(t)) throw invalid("id", "Mindestens ein Typ muss wählbar bleiben")
+      t.archived = true
+      return stripType(t)
+    },
+    async activityTypeRestore(typeId: string): Promise<ActivityType> {
+      const t = activityType(typeId)
+      t.archived = false
+      return stripType(t)
+    },
+    async activityTypeDelete(typeId: string): Promise<void> {
+      const t = activityType(typeId)
+      if ([...activities.values()].some((a) => a.typeId === typeId)) throw invalid("id", "Typ wird verwendet – archivieren statt löschen")
+      if (!t.archived && lastActive(t)) throw invalid("id", "Mindestens ein Typ muss wählbar bleiben")
+      activityTypes.delete(typeId)
     },
     async timelineForCustomer(customerId: string, includeContacts: boolean, limit?: number, cursor?: string | null): Promise<TimelinePage> {
       return structuredClone(timeline(customerId, includeContacts, limit, cursor))
@@ -522,11 +708,11 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     /** Ereigniszeit an einem Dokument merken (`issued:<id>`, `offerCreated:<id>` …). */
     stamp: (key: string) => void stamps.set(key, tick()),
     after,
-    /** Notiz-Verknüpfungen auf ein gelöschtes Projekt entfernen. */
+    /** Aktivitäts-Verknüpfungen auf ein gelöschtes Projekt entfernen. */
     dropProjectLinks: (projectId: string) => {
-      for (const n of notes.values()) n.links = n.links.filter((l) => !(l.entity === "project" && l.entityId === projectId))
+      for (const a of activities.values()) a.links = a.links.filter((l) => !(l.entity === "project" && l.entityId === projectId))
     },
-    noteIds: () => [...notes.values()].filter((n) => !n.deleted).map((n) => n.id),
+    activityIds: () => [...activities.values()].filter((a) => !a.deleted).map((a) => a.id),
     savedViewUsage: (fieldId: string) =>
       [...views.values()].filter((v) => v.columns.includes(fieldId) || v.filters.some((f) => f.kind === "field" && f.value.fieldId === fieldId)).length,
   }

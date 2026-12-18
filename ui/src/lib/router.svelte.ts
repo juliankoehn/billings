@@ -11,9 +11,7 @@ export type Route =
   | { name: "contactNew" }
   /** Alte Route `#/customers/<id>`: leitet je nach Art weiter. */
   | { name: "customer"; id: string }
-  | { name: "notes" }
-  | { name: "note"; id: string }
-  | { name: "noteNew" }
+  | { name: "activities" }
   | { name: "products" }
   | { name: "offers" }
   | { name: "offer"; id: string }
@@ -36,9 +34,10 @@ export function parseHash(hash: string): Route {
     case "customers":
       if (parts[1] === "new") return { name: "companyNew" }
       return parts[1] ? { name: "customer", id: parts[1] } : { name: "companies" }
+    case "activities":
+    // Notizen sind seit Migration 014 Aktivitäten; alte Links führen zur Liste.
     case "notes":
-      if (parts[1] === "new") return { name: "noteNew" }
-      return parts[1] ? { name: "note", id: parts[1] } : { name: "notes" }
+      return { name: "activities" }
     case "products":
       return { name: "products" }
     case "offers":

@@ -209,7 +209,7 @@
           required,
           options: opts,
           linkModel: fieldType === "link" ? linkModel : null,
-          showOnDocuments: model === "article" || model === "note" ? false : showOnDocuments,
+          showOnDocuments: model === "article" || model === "activity" ? false : showOnDocuments,
         })
         toast(`Feld „${created.label}“ angelegt`)
         done(created.id)
@@ -361,7 +361,7 @@
       <Field class="wide">
         <label class="switch-row"><Switch bind:checked={required}><SwitchThumb /></Switch>Pflichtfeld</label>
       </Field>
-      {#if model !== "article" && model !== "note"}
+      {#if model !== "article" && model !== "activity"}
         <Field class="wide">
           <label class="switch-row"><Switch bind:checked={showOnDocuments}><SwitchThumb /></Switch>Auf Dokumenten zeigen</label>
         </Field>

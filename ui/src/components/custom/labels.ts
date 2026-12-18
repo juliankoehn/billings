@@ -7,7 +7,7 @@ import type { Revision } from "../../lib/api/generated/Revision"
 export const MODELS: { value: CustomModel; label: string }[] = [
   { value: "company", label: "Firma" },
   { value: "person", label: "Kontakt" },
-  { value: "note", label: "Notiz" },
+  { value: "activity", label: "Aktivität" },
   { value: "project", label: "Projekt" },
   { value: "offer", label: "Angebot" },
   { value: "invoice", label: "Rechnung" },

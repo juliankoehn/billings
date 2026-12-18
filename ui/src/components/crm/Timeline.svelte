@@ -13,11 +13,9 @@
   import { onMount, untrack } from "svelte"
   import { toApiError, useApi } from "../../lib/api/client"
   import type { CustomField } from "../../lib/api/generated/CustomField"
-  import type { Note } from "../../lib/api/generated/Note"
   import type { TimelineEntry } from "../../lib/api/generated/TimelineEntry"
   import { changeFieldLabel, formatDateTime, matchesFilter, paragraphs, SOURCE_LABELS, type TimelineFilter } from "../../lib/crm"
   import { formatDate, formatMoney } from "../../lib/format"
-  import NoteComposer from "./NoteComposer.svelte"
 
   interface Props {
     customerId: string
@@ -40,7 +38,7 @@
 
   const shown = $derived(entries.filter((e) => matchesFilter(e, filter)))
 
-  /** Cursor der zuletzt vom Server gelieferten Seite (nie aus lokal eingefügten Notizen). */
+  /** Cursor der zuletzt vom Server gelieferten Seite. */
   let cursor = $state<string | null>(null)
 
   async function load() {
@@ -63,7 +61,6 @@
     busy = true
     try {
       const page = await api.timelineForCustomer(customerId, includeContacts, PAGE, cursor)
-      // Lokal eingefügte Notizen können auf der neuen Seite erneut kommen.
       const known = new Set(entries.map(keyOf))
       entries = [...entries, ...page.entries.filter((e) => !known.has(keyOf(e)))].sort(newestFirst)
       cursor = page.nextCursor
@@ -76,11 +73,6 @@
   }
 
   const newestFirst = (a: TimelineEntry, b: TimelineEntry) => Date.parse(b.at) - Date.parse(a.at)
-
-  function added(note: Note) {
-    const entry: TimelineEntry = { kind: "note", at: note.notedAt, customerId, noteId: note.id, title: note.title, body: note.body }
-    entries = [entry, ...entries].sort(newestFirst)
-  }
 
   onMount(async () => {
     const [company, person] = await Promise.all([api.customFields("company"), api.customFields("person")])
@@ -95,8 +87,8 @@
 
   const keyOf = (e: TimelineEntry) => {
     switch (e.kind) {
-      case "note":
-        return `note-${e.noteId}`
+      case "activity":
+        return `activity-${e.activityId}`
       case "change":
         return `change-${e.changeId}`
       case "invoiceIssued":
@@ -115,12 +107,11 @@
 
 <section class="timeline" aria-labelledby="timeline-title">
   <h2 id="timeline-title" class="title">Zeitleiste</h2>
-  <NoteComposer links={[{ entity: "customer", entityId: customerId }]} onsaved={added} />
 
   <SegmentedControl aria-label="Zeitleiste filtern" bind:value={filter as string | null}>
     <SegmentedControlIndicator />
     <SegmentedControlItem value="all">Alles</SegmentedControlItem>
-    <SegmentedControlItem value="notes">Notizen</SegmentedControlItem>
+    <SegmentedControlItem value="activities">Aktivitäten</SegmentedControlItem>
     <SegmentedControlItem value="documents">Dokumente</SegmentedControlItem>
     <SegmentedControlItem value="changes">Änderungen</SegmentedControlItem>
   </SegmentedControl>
@@ -134,8 +125,8 @@
         <TimelineMarker data-kind={e.kind} />
         <TimelineConnector />
         <TimelineTitle>
-          {#if e.kind === "note"}
-            <a href={`#/notes/${e.noteId}`}>{e.title || "Notiz"}</a>
+          {#if e.kind === "activity"}
+            <a href="#/activities">{e.subject}</a>
           {:else if e.kind === "invoiceIssued"}
             <a href={`#/invoices/${e.invoiceId}`}>{invoiceLabel(e.number)}</a> gestellt
           {:else if e.kind === "invoicePaid"}
@@ -152,8 +143,8 @@
         <TimelineTime datetime={e.at}>{formatDateTime(e.at)}</TimelineTime>
         <TimelineDescription>
           <div class="body" data-kind={e.kind}>
-            {#if e.kind === "note"}
-              {#each paragraphs(e.body) as p, i (i)}<p class="note-body">{p}</p>{/each}
+            {#if e.kind === "activity"}
+              {#each paragraphs(e.description) as p, i (i)}<p class="note-body">{p}</p>{/each}
             {:else if e.kind === "change"}
               {#if e.field === "created"}
                 <span>{e.newValue}</span>
@@ -218,7 +209,7 @@
     border-radius: 50%;
     background: var(--quiet);
   }
-  .timeline :global([data-slot="timeline-marker"][data-kind="note"]) {
+  .timeline :global([data-slot="timeline-marker"][data-kind="activity"]) {
     background: var(--ink);
   }
   .timeline :global([data-slot="timeline-marker"][data-kind^="invoice"]),

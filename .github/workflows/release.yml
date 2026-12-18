@@ -53,11 +53,17 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_PLATFORM: ${{ inputs.platform }}
           CREATED_TAG: ${{ needs.release-please.outputs.tag_name }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
         run: |
           tag="${INPUT_TAG:-$CREATED_TAG}"
           platform="${INPUT_PLATFORM:-all}"
           [ -n "$INPUT_TAG" ] || platform=all
-          matrix=$(jq -c --arg p "$platform" '[.[] | select($p == "all" or .key == $p)]' <<'JSON'
+          # Retries alternate between the arm64 and the Intel pool; the
+          # universal build works on both.
+          macos_os=macos-latest
+          [ $((ATTEMPT % 2)) -eq 0 ] && macos_os=macos-15-intel
+          matrix=$(jq -c --arg p "$platform" --arg mac "$macos_os" \
+            '[.[] | select($p == "all" or .key == $p) | if .key == "macos" then .os = $mac else . end]' <<'JSON'
           [
             {"key": "linux", "name": "Linux", "os": "ubuntu-24.04", "args": ""},
             {"key": "macos", "name": "macOS (Universal)", "os": "macos-latest", "args": "--target universal-apple-darwin"},
@@ -127,7 +133,8 @@ jobs:
   # for the same tag and macOS only, at most three attempts in total.
   retry-macos:
     needs: [plan, build]
-    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.macos == 'true' && (needs.build.result == 'failure' || needs.build.result == 'cancelled') }}
+    # The decision is made from the job API below, not from needs.build.result.
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.macos == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write
@@ -139,14 +146,12 @@ jobs:
           ATTEMPT: ${{ inputs.attempt || '1' }}
           REF: ${{ github.ref_name }}
         run: |
-          runner_id=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
-            -q '.jobs[] | select(.name == "Build macOS (Universal)") | .runner_id')
-          if [ -z "$runner_id" ]; then
-            echo "No macOS build job in this run; nothing to retry."
-            exit 0
-          fi
-          if [ "$runner_id" != "0" ]; then
-            echo "The macOS build ran on a runner and failed there; not retrying."
+          job=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+            -q '.jobs[] | select(.name == "Build macOS (Universal)") | "\(.conclusion) \(.runner_id // 0)"')
+          read -r conclusion runner_id <<<"$job"
+          echo "macOS build: conclusion=${conclusion:-none} runner_id=${runner_id:-none}"
+          if [ -z "$job" ] || [ "$runner_id" != "0" ] || { [ "$conclusion" != "cancelled" ] && [ "$conclusion" != "failure" ]; }; then
+            echo "Nothing to retry: the macOS build either ran on a runner or did not end without one."
             exit 0
           fi
           if [ "$ATTEMPT" -ge 3 ]; then

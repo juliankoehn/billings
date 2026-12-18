@@ -90,6 +90,15 @@ main {
   view-transition-name: page;
 }
 
+/* Verschachtelte Wechsel (z. B. Einstellungsseiten): nur der Inhalt animiert. */
+:root[data-transition="nested"] main {
+  view-transition-name: none;
+}
+
+:root[data-transition="nested"] [data-transition-scope] {
+  view-transition-name: page;
+}
+
 ::view-transition-old(page) {
   animation: page-out var(--t-fast) var(--ease-in) both;
 }

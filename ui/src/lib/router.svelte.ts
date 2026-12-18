@@ -53,14 +53,31 @@ export function parseHash(hash: string): Route {
   }
 }
 
-function withTransition(update: () => void) {
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
+/**
+ * Wechsel innerhalb derselben Hauptseite (z. B. zwischen Einstellungsseiten)
+ * animiert nur den Inhaltsbereich; Kopf und Seitennavigation bleiben stehen.
+ * Elemente mit `data-transition-scope` übernehmen dann den Namen `page`.
+ */
+export function transitionScope(from: Route, to: Route): "page" | "nested" {
+  return from.name === "settings" && to.name === "settings" ? "nested" : "page"
+}
+
+function withTransition(update: () => void, scope: "page" | "nested" = "page") {
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => { finished: Promise<unknown> }
+  }
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   if (!doc.startViewTransition || reduced) {
     update()
     return
   }
-  doc.startViewTransition(() => flushSync(update))
+  const root = document.documentElement
+  if (scope === "nested") root.dataset.transition = "nested"
+  else delete root.dataset.transition
+  const vt = doc.startViewTransition(() => flushSync(update))
+  void vt.finished.finally(() => {
+    if (root.dataset.transition === scope) delete root.dataset.transition
+  })
 }
 
 /** Kanonischer Pfad alter Routen, die ohne Nachladen umgeschrieben werden können. */
@@ -79,7 +96,7 @@ export function createRouter() {
   let route = $state<Route>(parseHash(window.location.hash))
   const set = (next: Route) => {
     if (JSON.stringify(next) === JSON.stringify(route)) return
-    withTransition(() => (route = next))
+    withTransition(() => (route = next), transitionScope(route, next))
   }
   const onHash = () => {
     fix()

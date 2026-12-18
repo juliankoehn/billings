@@ -4,6 +4,20 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build again (e.g. v0.1.10). Leave empty to run release-please.
+        required: false
+        default: ""
+      platform:
+        description: Platforms to build for an existing tag
+        type: choice
+        options: [all, macos, linux, windows]
+        default: macos
+      attempt:
+        description: Attempt counter for the automatic macOS retry
+        required: false
+        default: "1"
 
 permissions:
   contents: write
@@ -11,6 +25,7 @@ permissions:
 
 jobs:
   release-please:
+    if: inputs.tag == ''
     runs-on: ubuntu-24.04
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
@@ -21,26 +36,53 @@ jobs:
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
+  # Decides which tag and which platforms to build: either the release
+  # release-please just created (all platforms) or an existing tag given by
+  # hand or by the macOS retry below.
+  plan:
+    needs: release-please
+    if: ${{ !cancelled() && (inputs.tag != '' || needs.release-please.outputs.release_created == 'true') }}
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      macos: ${{ steps.plan.outputs.macos }}
+    steps:
+      - id: plan
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PLATFORM: ${{ inputs.platform }}
+          CREATED_TAG: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          tag="${INPUT_TAG:-$CREATED_TAG}"
+          platform="${INPUT_PLATFORM:-all}"
+          [ -n "$INPUT_TAG" ] || platform=all
+          matrix=$(jq -c --arg p "$platform" '[.[] | select($p == "all" or .key == $p)]' <<'JSON'
+          [
+            {"key": "linux", "name": "Linux", "os": "ubuntu-24.04", "args": ""},
+            {"key": "macos", "name": "macOS (Universal)", "os": "macos-latest", "args": "--target universal-apple-darwin"},
+            {"key": "windows", "name": "Windows", "os": "windows-latest", "args": ""}
+          ]
+          JSON
+          )
+          {
+            echo "tag=$tag"
+            echo "matrix=$matrix"
+            echo "macos=$(jq -r 'any(.key == "macos")' <<<"$matrix")"
+          } >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.name }}
-    needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux
-            os: ubuntu-24.04
-            args: ""
-          - name: macOS (Universal)
-            os: macos-latest
-            args: --target universal-apple-darwin
-          - name: Windows
-            os: windows-latest
-            args: ""
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.tag }}
       - name: Linux system dependencies
         if: runner.os == 'Linux'
         run: |
@@ -67,10 +109,43 @@ jobs:
         with:
           projectPath: apps/desktop
           tauriScript: pnpm tauri
-          tagName: ${{ needs.release-please.outputs.tag_name }}
+          tagName: ${{ needs.plan.outputs.tag }}
           releaseDraft: false
           uploadUpdaterJson: true
           args: ${{ matrix.args }}
       - name: Check AppImage
         if: runner.os == 'Linux'
         run: scripts/verify-appimage.sh target/release/bundle/appimage/*.AppImage
+
+  # GitHub's hosted macOS arm64 pool sometimes runs out of capacity: the job
+  # then waits 15 minutes without a runner and is cancelled, and the release
+  # ships without a macOS build and without a darwin entry in latest.json.
+  # Only in that case (no runner was ever assigned) start the workflow again
+  # for the same tag and macOS only, at most three attempts in total.
+  retry-macos:
+    needs: [plan, build]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.macos == 'true' && needs.build.result != 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          runner_id=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --paginate \
+            -q '.jobs[] | select(.name == "Build macOS (Universal)") | .runner_id')
+          if [ "${runner_id:-0}" != "0" ]; then
+            echo "The macOS build ran on a runner and failed there; not retrying."
+            exit 0
+          fi
+          if [ "$ATTEMPT" -ge 3 ]; then
+            echo "::error::No macOS runner after $ATTEMPT attempts for $TAG. Start the workflow by hand with tag=$TAG, platform=macos."
+            exit 1
+          fi
+          echo "No macOS runner was assigned; starting attempt $((ATTEMPT + 1)) for $TAG."
+          gh workflow run release.yml --ref "$DEFAULT_BRANCH" \
+            -f tag="$TAG" -f platform=macos -f attempt="$((ATTEMPT + 1))"

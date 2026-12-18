@@ -1,10 +1,10 @@
+pub mod activity;
 pub mod article;
 pub mod crm;
 pub mod custom;
 pub mod customer;
 pub mod design;
 pub mod invoice;
-pub mod note;
 pub mod offer;
 pub mod project;
 pub mod settings;

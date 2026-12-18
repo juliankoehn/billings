@@ -244,7 +244,7 @@ pub(crate) fn require_address(customer: &Customer) -> Result<()> {
     }
 }
 
-fn normalized(mut input: CustomerInput) -> CustomerInput {
+pub(super) fn normalized(mut input: CustomerInput) -> CustomerInput {
     for s in [
         &mut input.customer_number,
         &mut input.company_name,

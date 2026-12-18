@@ -314,3 +314,34 @@ impl CustomerInput {
         }
     }
 }
+
+/// Letzte gestellte Rechnung (für die Übersicht).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LastInvoice {
+    pub id: Uuid,
+    pub number: Option<String>,
+    pub invoice_date: chrono::NaiveDate,
+    #[ts(type = "string")]
+    pub gross: rust_decimal::Decimal,
+}
+
+/// Kennzahlen einer Firma (inkl. ihrer Kontakte als Empfänger) oder eines Kontakts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CustomerSummary {
+    /// Netto der im laufenden Kalenderjahr datierten gestellten Rechnungen (ohne Stornierte).
+    #[ts(type = "string")]
+    pub revenue_year: rust_decimal::Decimal,
+    /// Zahlbetrag der gestellten, unbezahlten Rechnungen.
+    #[ts(type = "string")]
+    pub open_amount: rust_decimal::Decimal,
+    pub last_invoice: Option<LastInvoice>,
+    /// Abgeschlossene, weder angenommene noch abgelehnte Angebote.
+    pub open_offers: u32,
+    /// Brutto der offenen Angebote.
+    #[ts(type = "string")]
+    pub open_offers_amount: rust_decimal::Decimal,
+}

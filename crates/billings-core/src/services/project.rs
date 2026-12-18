@@ -586,7 +586,7 @@ impl ProjectService<'_> {
             [id.to_string()],
         )?;
         tx.execute(
-            "DELETE FROM note_links WHERE entity = 'project' AND entity_id = ?1",
+            "DELETE FROM activity_links WHERE entity = 'project' AND entity_id = ?1",
             [id.to_string()],
         )?;
         tx.execute("DELETE FROM projects WHERE id = ?1", [id.to_string()])?;

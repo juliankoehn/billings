@@ -67,7 +67,7 @@ fn applies(model: CustomModel, doc: DocText) -> bool {
         | CustomModel::Project => true,
         CustomModel::Invoice => doc == DocText::Invoice,
         CustomModel::Offer => matches!(doc, DocText::Offer | DocText::Confirmation),
-        CustomModel::Article | CustomModel::Note => false,
+        CustomModel::Article | CustomModel::Activity => false,
     }
 }
 

@@ -1,5 +1,6 @@
-//! Zeitleiste einer Firma oder eines Kontakts, beim Lesen zusammengesetzt aus Notizen,
-//! Rechnungen, Angeboten und dem Änderungsprotokoll (nichts davon wird doppelt gespeichert).
+//! Zeitleiste einer Firma oder eines Kontakts, beim Lesen zusammengesetzt aus erledigten
+//! Aktivitäten, Rechnungen, Angeboten und dem Änderungsprotokoll (nichts davon wird doppelt
+//! gespeichert).
 
 use super::Core;
 use super::crm::load_changes;
@@ -11,7 +12,7 @@ use crate::model::customer::CustomerKind;
 use crate::model::invoice::InvoiceKind;
 use crate::model::offer::OfferStatus;
 use crate::model::timeline::{
-    TimelineChange, TimelineEntry, TimelineInvoice, TimelineNote, TimelineOffer, TimelinePage,
+    TimelineActivity, TimelineChange, TimelineEntry, TimelineInvoice, TimelineOffer, TimelinePage,
 };
 use crate::model::{parse_ts, parse_uuid, ts};
 use chrono::{DateTime, Duration, Utc};
@@ -41,38 +42,50 @@ fn marks(n: usize) -> String {
     vec!["?"; n].join(", ")
 }
 
-/// Notizen der Datensätze `members` (die erste ID ist der angefragte Datensatz). Eine Notiz an
-/// mehreren von ihnen erscheint einmal, zugeordnet dem ersten in `members`.
-fn notes(conn: &Connection, members: &[Uuid]) -> Result<Vec<TimelineEntry>> {
+/// Erledigte Aktivitäten der Datensätze `members` (die erste ID ist der angefragte Datensatz).
+/// Eine Aktivität an mehreren von ihnen erscheint einmal, zugeordnet dem ersten in `members`.
+fn activities(conn: &Connection, members: &[Uuid]) -> Result<Vec<TimelineEntry>> {
     let args: Vec<String> = members.iter().map(Uuid::to_string).collect();
     let mut stmt = conn.prepare(&format!(
-        "SELECT n.id, n.title, n.body, n.noted_at, l.entity_id
-         FROM notes n JOIN note_links l ON l.note_id = n.id
-         WHERE n.deleted_at IS NULL AND l.entity = 'customer' AND l.entity_id IN ({})",
+        "SELECT a.id, a.type_id, a.subject, a.description, a.due_date, a.due_time, a.done_at,
+           l.entity_id
+         FROM activities a JOIN activity_links l ON l.activity_id = a.id
+         WHERE a.deleted_at IS NULL AND a.done_at IS NOT NULL
+           AND l.entity = 'customer' AND l.entity_id IN ({})",
         marks(args.len())
     ))?;
     let rows = stmt
         .query_map(params_from_iter(&args), |r| {
-            Ok(TimelineNote {
-                note_id: parse_uuid(&r.get::<_, String>(0)?)?,
-                title: r.get(1)?,
-                body: r.get(2)?,
-                at: parse_ts(&r.get::<_, String>(3)?)?,
-                customer_id: parse_uuid(&r.get::<_, String>(4)?)?,
+            Ok(TimelineActivity {
+                activity_id: parse_uuid(&r.get::<_, String>(0)?)?,
+                type_id: parse_uuid(&r.get::<_, String>(1)?)?,
+                subject: r.get(2)?,
+                description: r.get(3)?,
+                due_date: chrono::NaiveDate::parse_from_str(&r.get::<_, String>(4)?, "%Y-%m-%d")
+                    .map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            4,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?,
+                due_time: r.get(5)?,
+                at: parse_ts(&r.get::<_, String>(6)?)?,
+                customer_id: parse_uuid(&r.get::<_, String>(7)?)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let rank = |id: Uuid| members.iter().position(|m| *m == id).unwrap_or(usize::MAX);
-    let mut best: HashMap<Uuid, TimelineNote> = HashMap::new();
-    for n in rows {
-        match best.get(&n.note_id) {
-            Some(b) if rank(b.customer_id) <= rank(n.customer_id) => {}
+    let mut best: HashMap<Uuid, TimelineActivity> = HashMap::new();
+    for a in rows {
+        match best.get(&a.activity_id) {
+            Some(b) if rank(b.customer_id) <= rank(a.customer_id) => {}
             _ => {
-                best.insert(n.note_id, n);
+                best.insert(a.activity_id, a);
             }
         }
     }
-    Ok(best.into_values().map(TimelineEntry::Note).collect())
+    Ok(best.into_values().map(TimelineEntry::Activity).collect())
 }
 
 fn changes(conn: &Connection, members: &[Uuid]) -> Result<Vec<TimelineEntry>> {
@@ -219,7 +232,7 @@ pub(crate) fn sort_entries(entries: &mut [TimelineEntry]) {
 }
 
 const KINDS: [&str; 8] = [
-    "note",
+    "activity",
     "invoiceIssued",
     "invoicePaid",
     "invoiceCancelled",
@@ -250,7 +263,7 @@ fn decode_cursor(c: &str) -> Result<Key> {
 impl TimelineService<'_> {
     /// Zeitleiste einer Firma oder eines Kontakts, neueste Einträge zuerst.
     ///
-    /// - Eigene Notizen (ohne gelöschte) und Änderungen; eine Firma mit `include_contacts`
+    /// - Eigene erledigte Aktivitäten (ohne gelöschte) und Änderungen; eine Firma mit `include_contacts`
     ///   auch die ihrer (nicht gelöschten) Kontakte.
     /// - Gestellte Rechnungen und abgeschlossene Angebote, deren Empfänger der Datensatz ist;
     ///   bei Kontakten auch, wenn er Ansprechpartner ist.
@@ -275,7 +288,7 @@ impl TimelineService<'_> {
                 &[id.to_string()],
             )?);
         }
-        let mut entries = notes(&conn, &members)?;
+        let mut entries = activities(&conn, &members)?;
         entries.extend(changes(&conn, &members)?);
         entries.extend(invoices(&conn, id, subject.kind)?);
         entries.extend(offers(&conn, id, subject.kind)?);

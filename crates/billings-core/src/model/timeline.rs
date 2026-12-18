@@ -1,5 +1,5 @@
-//! Zeitleiste einer Firma oder eines Kontakts: beim Lesen aus Notizen, Rechnungen, Angeboten
-//! und dem Änderungsprotokoll zusammengesetzt.
+//! Zeitleiste einer Firma oder eines Kontakts: beim Lesen aus erledigten Aktivitäten,
+//! Rechnungen, Angeboten und dem Änderungsprotokoll zusammengesetzt.
 
 use crate::model::crm::ChangeSource;
 use crate::model::invoice::InvoiceKind;
@@ -16,8 +16,8 @@ use uuid::Uuid;
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum TimelineEntry {
-    /// `at` = `notedAt`.
-    Note(TimelineNote),
+    /// Erledigte Aktivität; `at` = `doneAt`.
+    Activity(TimelineActivity),
     /// `at` = Zeitpunkt des Stellens.
     InvoiceIssued(TimelineInvoice),
     /// `at` = Zahlungsdatum (Tagesbeginn UTC), frühestens kurz nach dem Stellen.
@@ -47,13 +47,16 @@ pub struct TimelinePage {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct TimelineNote {
+pub struct TimelineActivity {
     pub at: DateTime<Utc>,
     pub customer_id: Uuid,
-    pub note_id: Uuid,
-    pub title: String,
+    pub activity_id: Uuid,
+    pub type_id: Uuid,
+    pub subject: String,
     /// Klartext, wie gespeichert.
-    pub body: String,
+    pub description: String,
+    pub due_date: NaiveDate,
+    pub due_time: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -106,7 +109,7 @@ pub struct TimelineChange {
 impl TimelineEntry {
     pub fn at(&self) -> DateTime<Utc> {
         match self {
-            TimelineEntry::Note(n) => n.at,
+            TimelineEntry::Activity(a) => a.at,
             TimelineEntry::InvoiceIssued(i)
             | TimelineEntry::InvoicePaid(i)
             | TimelineEntry::InvoiceCancelled(i) => i.at,
@@ -119,7 +122,7 @@ impl TimelineEntry {
 
     pub fn customer_id(&self) -> Uuid {
         match self {
-            TimelineEntry::Note(n) => n.customer_id,
+            TimelineEntry::Activity(a) => a.customer_id,
             TimelineEntry::InvoiceIssued(i)
             | TimelineEntry::InvoicePaid(i)
             | TimelineEntry::InvoiceCancelled(i) => i.customer_id,
@@ -133,7 +136,7 @@ impl TimelineEntry {
     /// Serde-Kennung (`kind`) des Eintrags.
     pub fn kind(&self) -> &'static str {
         match self {
-            TimelineEntry::Note(_) => "note",
+            TimelineEntry::Activity(_) => "activity",
             TimelineEntry::InvoiceIssued(_) => "invoiceIssued",
             TimelineEntry::InvoicePaid(_) => "invoicePaid",
             TimelineEntry::InvoiceCancelled(_) => "invoiceCancelled",
@@ -144,10 +147,10 @@ impl TimelineEntry {
         }
     }
 
-    /// ID des Quelldatensatzes (Notiz, Rechnung, Angebot, Protokollzeile).
+    /// ID des Quelldatensatzes (Aktivität, Rechnung, Angebot, Protokollzeile).
     pub fn source_id(&self) -> Uuid {
         match self {
-            TimelineEntry::Note(n) => n.note_id,
+            TimelineEntry::Activity(a) => a.activity_id,
             TimelineEntry::InvoiceIssued(i)
             | TimelineEntry::InvoicePaid(i)
             | TimelineEntry::InvoiceCancelled(i) => i.invoice_id,

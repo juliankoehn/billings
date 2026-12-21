@@ -44,8 +44,8 @@ importers:
         specifier: 0.1.0-beta.25
         version: 0.1.0-beta.25
       '@ui-sdk/svelte':
-        specifier: 0.1.0-beta.25
-        version: 0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(svelte@5.61.1)
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26(@ui-sdk/core@0.1.0-beta.25)(svelte@5.61.1)
     devDependencies:
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.3.3
@@ -400,10 +400,10 @@ packages:
   '@ui-sdk/core@0.1.0-beta.25':
     resolution: {integrity: sha512-hKF2mFYdD+nzW8j6M38wXeLPWz/EP1D3DsoXN0XEjnRxTXNgTJvoAiL+MOl7xoqMPqMGQAeKx2shNeRB0xh7yg==}
 
-  '@ui-sdk/svelte@0.1.0-beta.25':
-    resolution: {integrity: sha512-fqzDbWSZOjIqOz/bEMKee1BI2Ocsa/7/QTmBOdTYgg6EYjtgHvrrqeSBr6abRxOCLTfpk6DLM+X2BE5vGTqBmg==}
+  '@ui-sdk/svelte@0.1.0-beta.26':
+    resolution: {integrity: sha512-a216c1X1iTCNA6OM+AZVXrlhFBUTsJ8yqxzN4YfnWYABPhBMcbuJ5JS0bIBjcKvJOD4/wUV114lUD+U3K0mc2A==}
     peerDependencies:
-      '@ui-sdk/core': ^0.1.0-beta.25
+      '@ui-sdk/core': ^0.1.0-beta.26
       svelte: '>=5.33'
 
   '@vitest/mocker@5.1.2':
@@ -1149,7 +1149,7 @@ snapshots:
 
   '@ui-sdk/core@0.1.0-beta.25': {}
 
-  '@ui-sdk/svelte@0.1.0-beta.25(@ui-sdk/core@0.1.0-beta.25)(svelte@5.61.1)':
+  '@ui-sdk/svelte@0.1.0-beta.26(@ui-sdk/core@0.1.0-beta.25)(svelte@5.61.1)':
     dependencies:
       '@ui-sdk/core': 0.1.0-beta.25
       svelte: 5.61.1

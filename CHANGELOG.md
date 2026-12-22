@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.14](https://github.com/juliankoehn/billings/compare/v0.1.13...v0.1.14) (2026-12-22)
+
+
+### Tests
+
+* **mail:** guard the invoice mail button against double clicks ([#50](https://github.com/juliankoehn/billings/issues/50)) ([f854932](https://github.com/juliankoehn/billings/commit/f854932a0259cfcb51a16c7d6fe919218c494e9b))
+
 ## [0.1.13](https://github.com/juliankoehn/billings/compare/v0.1.12...v0.1.13) (2026-12-22)
 
 

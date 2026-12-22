@@ -149,6 +149,7 @@ fn migration_reaches_latest_version_and_drops_note_tables() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(v, 16);
+    assert_eq!(v, 15);
     for gone in ["notes", "note_links", "notes_x"] {
         assert!(!table_exists(&conn, gone), "{gone}");
     }

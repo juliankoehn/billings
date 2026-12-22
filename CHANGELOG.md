@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.12](https://github.com/juliankoehn/billings/compare/v0.1.11...v0.1.12) (2026-12-22)
+
+
+### Features
+
+* **mail:** Rechnung per Mail senden ([6c6440e](https://github.com/juliankoehn/billings/commit/6c6440eddac1fe3b52b31405ad69036bc707ae71))
+
 ## [0.1.11](https://github.com/juliankoehn/billings/compare/v0.1.10...v0.1.11) (2026-12-22)
 
 

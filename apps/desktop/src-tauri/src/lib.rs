@@ -156,6 +156,7 @@ pub fn run() {
             mail::mail_settings_get,
             mail::mail_settings_save,
             mail::invoices_compose_mail,
+            mail::offers_compose_mail,
             commands::invoices_list,
             commands::invoices_get,
             commands::invoices_create_draft,

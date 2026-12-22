@@ -106,12 +106,15 @@
     })
   }
 
+  let mailReady = $state(false)
+
   onMount(async () => {
     // Ohne eigene Felder bleibt `custom` beim Speichern weg und die Werte unverändert.
     const custom = Promise.all([api.customFields("offer"), api.customValues("offer", id)]).catch(() => null)
     const [o, s, prods, loaded] = await Promise.all([api.offersGet(id), api.settingsGet(), api.articlesList(), custom])
     if (loaded) [customFields, customValues] = loaded
     settings = s
+    mailReady = !!(await api.mailSettingsGet().catch(() => null))?.client
     products = prods
     load(o)
     ready = true
@@ -195,6 +198,8 @@
 
   async function flush(): Promise<boolean> {
     clearTimeout(timer)
+    // Auch eine schon laufende Speicherung abwarten: `dirty` ist währenddessen bereits false.
+    await queue.catch(() => false)
     return dirty ? save() : true
   }
 
@@ -343,6 +348,23 @@
     }
   }
 
+  async function composeMail() {
+    busy = true
+    try {
+      // Offene Angebote sind noch editierbar: erst speichern, dann aus dem Stand mailen.
+      if (!(await flush())) {
+        toast("Bitte zuerst die markierten Eingaben korrigieren")
+        return
+      }
+      await api.offersComposeMail(id)
+      toast("Mail vorbereitet", { description: "Bitte im Mailprogramm prüfen und absenden." })
+    } catch (e) {
+      toast("Mail konnte nicht vorbereitet werden", { description: toApiError(e).message })
+    } finally {
+      busy = false
+    }
+  }
+
   const heading = $derived(!offer ? "" : offer.status === "draft" ? `Angebotsentwurf – ${offer.customerName}` : `Angebot ${offer.number}`)
   const hasFinal = $derived(offer?.invoices.some((i) => i.kind === "final" && i.status !== "cancelled") ?? false)
   const canReopenAccepted = $derived(offer?.state === "accepted" && offer.confirmations.length === 0 && offer.invoiceIds.length === 0)
@@ -378,6 +400,7 @@
         <Button data-variant="solid" disabled={busy} onclick={() => run(() => api.offersFinalize(id), "Angebot abgeschlossen")}>Angebot abschließen</Button>
       {:else}
         <Button onclick={savePdf}>PDF speichern unter…</Button>
+        {#if mailReady}<Button disabled={busy} onclick={composeMail}>Per Mail senden</Button>{/if}
         <Button disabled={busy} onclick={duplicate}>Duplizieren</Button>
         {#if offer.status === "open"}
           <Button onclick={() => run(() => api.offersReject(id), "Als abgelehnt markiert")}>Abgelehnt</Button>

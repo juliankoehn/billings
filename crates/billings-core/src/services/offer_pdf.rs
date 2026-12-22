@@ -243,7 +243,7 @@ fn offer_project_number(conn: &Connection, offer: &Offer) -> Option<String> {
 }
 
 impl OfferService<'_> {
-    fn preview_snapshot(&self, id: Uuid) -> Result<(InvoiceSnapshot, bool)> {
+    pub(crate) fn preview_snapshot(&self, id: Uuid) -> Result<(InvoiceSnapshot, bool)> {
         let conn = self.core.conn();
         let offer = load_offer(&conn, id, chrono::Local::now().date_naive())?;
         let draft = offer.status == OfferStatus::Draft;

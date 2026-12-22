@@ -3,7 +3,8 @@
 use crate::mail_clients;
 use billings_core::Core;
 use billings_core::error::CoreError;
-use billings_core::mail::{MailAccount, MailClientInfo, MailSettings};
+use billings_core::mail::{MailAccount, MailClient, MailClientInfo, MailSettings};
+use std::sync::Arc;
 use tauri::State;
 use uuid::Uuid;
 
@@ -44,14 +45,23 @@ pub async fn mail_settings_save(core: State<'_, Core>, settings: MailSettings) -
     core.mail().set_settings(settings)
 }
 
-#[tauri::command]
-pub async fn invoices_compose_mail(core: State<'_, Core>, id: Uuid) -> R<()> {
-    let client = core
+/// Das auf diesem Rechner eingestellte Mailprogramm.
+fn configured(core: &Core) -> R<Arc<dyn MailClient>> {
+    let id = core
         .mail()
         .settings()?
         .client
         .ok_or_else(|| CoreError::invalid("client", "Kein Mailprogramm eingestellt"))?;
-    let client = mail_clients::find(&client)
-        .ok_or_else(|| CoreError::invalid("client", "Mailprogramm nicht verfügbar"))?;
-    core.mail().compose_invoice(id, client.as_ref())
+    mail_clients::find(&id)
+        .ok_or_else(|| CoreError::invalid("client", "Mailprogramm nicht verfügbar"))
+}
+
+#[tauri::command]
+pub async fn invoices_compose_mail(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.mail().compose_invoice(id, configured(&core)?.as_ref())
+}
+
+#[tauri::command]
+pub async fn offers_compose_mail(core: State<'_, Core>, id: Uuid) -> R<()> {
+    core.mail().compose_offer(id, configured(&core)?.as_ref())
 }

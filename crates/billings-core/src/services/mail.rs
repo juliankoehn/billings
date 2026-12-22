@@ -35,6 +35,10 @@ fn clean(v: Option<String>) -> Option<String> {
     v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
+fn recipients(email: &str) -> Vec<String> {
+    clean(Some(email.to_string())).into_iter().collect()
+}
+
 impl MailService<'_> {
     /// Wahl dieses Rechners; ohne gespeicherte Wahl: kein Mailprogramm.
     pub fn settings(&self) -> Result<MailSettings> {
@@ -85,18 +89,55 @@ impl MailService<'_> {
             ("Faellig", de_date(snap.due_date)),
             ("Firma", snap.seller.name.clone()),
         ];
-        let email = snap.buyer.email.trim();
         Ok(MailDraft {
-            to: if email.is_empty() {
-                Vec::new()
-            } else {
-                vec![email.to_string()]
-            },
+            to: recipients(&snap.buyer.email),
             subject: render(&settings.invoice_mail_subject, &vars),
             body: render(&settings.invoice_mail_body, &vars),
             attachment: self.core.data_dir().join(file),
             account: self.settings()?.account,
         })
+    }
+
+    /// Baut die Mail zu einem abgeschlossenen Angebot; das PDF wird dafür unter
+    /// `mail/` im Datenverzeichnis abgelegt, damit das Mailprogramm es lesen kann.
+    pub fn prepare_offer(&self, id: Uuid) -> Result<MailDraft> {
+        let offers = self.core.offers();
+        let (snap, draft) = offers.preview_snapshot(id)?;
+        if draft {
+            return Err(CoreError::invalid(
+                "status",
+                "Nur abgeschlossene Angebote können per Mail gesendet werden",
+            ));
+        }
+        let attachment = self
+            .core
+            .data_dir()
+            .join("mail")
+            .join(offers.suggested_file_name(id)?);
+        offers.export_pdf(id, &attachment)?;
+        let settings = self.core.settings().get()?;
+        let vars = [
+            ("Nummer", snap.number.clone()),
+            ("Kunde", snap.buyer.display_name()),
+            ("Betrag", de_euro(snap.totals.gross_total)),
+            ("Datum", de_date(snap.invoice_date)),
+            ("Gueltig", snap.valid_until.map(de_date).unwrap_or_default()),
+            ("Firma", snap.seller.name.clone()),
+        ];
+        Ok(MailDraft {
+            to: recipients(&snap.buyer.email),
+            subject: render(&settings.offer_mail_subject, &vars),
+            body: render(&settings.offer_mail_body, &vars),
+            attachment,
+            account: self.settings()?.account,
+        })
+    }
+
+    /// Übergibt die Angebotsmail an das Mailprogramm. Sendet nicht.
+    pub fn compose_offer(&self, id: Uuid, client: &dyn MailClient) -> Result<()> {
+        let draft = self.prepare_offer(id)?;
+        client.compose(&draft)?;
+        Ok(())
     }
 
     /// Übergibt die Rechnungsmail an das Mailprogramm. Sendet nicht.

@@ -7,6 +7,7 @@ use billings_core::mail::contract::assert_mail_client_contract;
 use billings_core::mail::memory::MemoryMail;
 use billings_core::mail::template::render;
 use billings_core::mail::{MailAccount, MailDraft, MailSettings};
+use billings_core::model::offer::{OfferInput, OfferLineInput, OfferLineKind};
 use common::{d, line};
 use rust_decimal_macros::dec;
 use std::path::PathBuf;
@@ -264,6 +265,91 @@ fn compose_without_customer_email_leaves_recipient_empty() {
     t.core.invoices().issue(inv.id, d(2026, 12, 1)).unwrap();
     let draft = t.core.mail().prepare_invoice(inv.id).unwrap();
     assert!(draft.to.is_empty());
+}
+
+// --- Angebote ---
+
+fn open_offer(t: &common::TestCore, email: &str) -> uuid::Uuid {
+    let mut ci = common::customer_input("ACME GmbH");
+    ci.email = email.into();
+    let c = t.core.customers().create(ci).unwrap().id;
+    let o = t.core.offers().create_draft(c, d(2026, 12, 1)).unwrap();
+    let input = OfferInput {
+        customer_id: c,
+        project_id: None,
+        offer_date: d(2026, 12, 1),
+        valid_until: d(2026, 12, 31),
+        title: String::new(),
+        intro_text: String::new(),
+        closing_text: String::new(),
+        lines: vec![OfferLineInput {
+            kind: OfferLineKind::Item,
+            article_id: None,
+            title: "Entwicklung".into(),
+            description: String::new(),
+            quantity: dec!(1),
+            unit_code: "HUR".into(),
+            unit_price: dec!(1000),
+            tax_rate: dec!(19),
+            optional: false,
+        }],
+        payment_plan: Vec::new(),
+        expected_updated_at: None,
+        attention_id: None,
+        custom: None,
+    };
+    t.core.offers().update_draft(o.id, input).unwrap();
+    o.id
+}
+
+#[test]
+fn offer_template_has_german_defaults() {
+    let t = common::core();
+    let s = t.core.settings().get().unwrap();
+    assert_eq!(s.offer_mail_subject, "Angebot {Nummer}");
+    assert!(s.offer_mail_body.contains("{Gueltig}"));
+}
+
+#[test]
+fn prepare_offer_rejects_draft() {
+    let t = issuing_core();
+    let id = open_offer(&t, "einkauf@acme.de");
+    let r = t.core.mail().prepare_offer(id);
+    assert!(matches!(r, Err(CoreError::Validation(_))), "{r:?}");
+}
+
+#[test]
+fn compose_offer_renders_template_and_writes_pdf() {
+    let t = issuing_core();
+    let id = open_offer(&t, "einkauf@acme.de");
+    let mut s = t.core.settings().get().unwrap();
+    s.offer_mail_subject = "Angebot {Nummer} von {Firma}".into();
+    s.offer_mail_body = "{Kunde}: {Betrag}, gültig bis {Gueltig}, vom {Datum}".into();
+    t.core.settings().save(s).unwrap();
+    let number = t
+        .core
+        .offers()
+        .finalize(id, d(2026, 12, 1))
+        .unwrap()
+        .number
+        .unwrap();
+    let mail = MemoryMail::new("memory", vec![]);
+    t.core.mail().compose_offer(id, &mail).unwrap();
+    let sent = mail.drafts();
+    assert_eq!(sent.len(), 1);
+    let d0 = &sent[0];
+    assert_eq!(d0.to, vec!["einkauf@acme.de".to_string()]);
+    assert_eq!(
+        d0.subject,
+        format!("Angebot {number} von Julian Köhn Software")
+    );
+    assert_eq!(
+        d0.body,
+        "ACME GmbH: 1.190,00 €, gültig bis 31.12.2026, vom 01.12.2026"
+    );
+    assert!(d0.attachment.starts_with(t.dir.path()));
+    assert!(d0.attachment.ends_with(format!("Angebot-{number}.pdf")));
+    assert!(std::fs::read(&d0.attachment).unwrap().starts_with(b"%PDF"));
 }
 
 #[test]

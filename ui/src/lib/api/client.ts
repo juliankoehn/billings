@@ -188,6 +188,8 @@ export interface BillingsApi {
   offersDuplicate(id: string): Promise<Offer>
   offersPreview(id: string): Promise<string[]>
   offersSavePdfAs(id: string): Promise<string | null>
+  /** Bereitet die Angebotsmail mit PDF im eingestellten Mailprogramm vor (sendet nicht). */
+  offersComposeMail(id: string): Promise<void>
   offersConfirm(id: string, input: OrderConfirmationInput): Promise<OrderConfirmation>
   offersConfirmations(id: string): Promise<OrderConfirmation[]>
   confirmationsOpenPdf(id: string): Promise<void>

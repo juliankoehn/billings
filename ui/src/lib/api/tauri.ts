@@ -124,6 +124,7 @@ export function createTauriApi(): BillingsApi {
     offersReopen: (id) => call("offers_reopen", { id }),
     offersDuplicate: (id) => call("offers_duplicate", { id }),
     offersPreview: (id) => call("offers_preview", { id }),
+    offersComposeMail: (id) => call("offers_compose_mail", { id }),
     offersSavePdfAs: async (id) => {
       const defaultPath = await call<string>("offers_pdf_file_name", { id })
       const target = await save({ defaultPath, filters: [{ name: "PDF", extensions: ["pdf"] }] })

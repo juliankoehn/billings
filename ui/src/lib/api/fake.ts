@@ -88,6 +88,8 @@ export function defaultSettings(): Settings {
     zugferd: true,
     invoiceMailSubject: "Rechnung {Nummer}",
     invoiceMailBody: "Guten Tag,\n\nanbei erhalten Sie die Rechnung {Nummer} über {Betrag}. Bitte überweisen Sie den Betrag bis zum {Faellig}.\n\nMit freundlichen Grüßen\n{Firma}",
+    offerMailSubject: "Angebot {Nummer}",
+    offerMailBody: "Guten Tag,\n\nanbei erhalten Sie unser Angebot {Nummer} über {Betrag}. Es ist gültig bis zum {Gueltig}.\n\nMit freundlichen Grüßen\n{Firma}",
     design: {
       layout: "classic",
       accent: "#1e4078",
@@ -1637,6 +1639,12 @@ export function createFakeApi(
     },
     async offersPreview() {
       return ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 595 842"><rect width="595" height="842" fill="#fff"/></svg>']
+    },
+    async offersComposeMail(offerId) {
+      track("offersComposeMail", [offerId])
+      const offer = await this.offersGet(offerId)
+      if (!mailSettings.client) throw validation("client", "Kein Mailprogramm eingestellt")
+      if (offer.status === "draft") throw validation("status", "Nur abgeschlossene Angebote können per Mail gesendet werden")
     },
     async offersSavePdfAs(offerId) {
       track("offersSavePdfAs", [offerId])

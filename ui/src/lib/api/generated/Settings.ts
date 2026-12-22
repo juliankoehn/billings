@@ -18,7 +18,11 @@ confirmationIntroText: string, paymentMethods: Array<PaymentMethod>, zugferd: bo
 /**
  * Vorlage der Rechnungsmail. Platzhalter: {Nummer} {Kunde} {Betrag} {Datum} {Faellig} {Firma}.
  */
-invoiceMailSubject: string, invoiceMailBody: string, design: InvoiceDesign, 
+invoiceMailSubject: string, invoiceMailBody: string, 
+/**
+ * Vorlage der Angebotsmail. Platzhalter: {Nummer} {Kunde} {Betrag} {Datum} {Gueltig} {Firma}.
+ */
+offerMailSubject: string, offerMailBody: string, design: InvoiceDesign, 
 /**
  * Status, auf den eine Firma nach ihrer ersten gestellten Rechnung rückt (`None` = aus).
  * Ändert sich nur über `StatusService::set_after_first_invoice`.

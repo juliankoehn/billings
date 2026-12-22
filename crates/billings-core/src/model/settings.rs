@@ -151,6 +151,9 @@ pub struct Settings {
     /// Vorlage der Rechnungsmail. Platzhalter: {Nummer} {Kunde} {Betrag} {Datum} {Faellig} {Firma}.
     pub invoice_mail_subject: String,
     pub invoice_mail_body: String,
+    /// Vorlage der Angebotsmail. Platzhalter: {Nummer} {Kunde} {Betrag} {Datum} {Gueltig} {Firma}.
+    pub offer_mail_subject: String,
+    pub offer_mail_body: String,
     pub design: crate::model::design::InvoiceDesign,
     /// Status, auf den eine Firma nach ihrer ersten gestellten Rechnung rückt (`None` = aus).
     /// Ändert sich nur über `StatusService::set_after_first_invoice`.
@@ -202,6 +205,8 @@ impl Default for Settings {
             zugferd: true,
             invoice_mail_subject: "Rechnung {Nummer}".into(),
             invoice_mail_body: "Guten Tag,\n\nanbei erhalten Sie die Rechnung {Nummer} über {Betrag}. Bitte überweisen Sie den Betrag bis zum {Faellig}.\n\nMit freundlichen Grüßen\n{Firma}".into(),
+            offer_mail_subject: "Angebot {Nummer}".into(),
+            offer_mail_body: "Guten Tag,\n\nanbei erhalten Sie unser Angebot {Nummer} über {Betrag}. Es ist gültig bis zum {Gueltig}.\n\nMit freundlichen Grüßen\n{Firma}".into(),
             design: Default::default(),
             status_after_first_invoice_company: None,
             status_after_first_invoice_person: None,

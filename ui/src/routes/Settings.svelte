@@ -248,7 +248,7 @@
                   </SelectContent>
                 </Select>
                 <FieldDescription>
-                  Ist ein Mailprogramm gewählt, erscheint bei gestellten Rechnungen „Per Mail senden“. Billings bereitet die Mail mit dem PDF nur vor; abgesendet wird im Mailprogramm. Die Wahl gilt nur für diesen Rechner.
+                  Ist ein Mailprogramm gewählt, erscheint bei gestellten Rechnungen und abgeschlossenen Angeboten „Per Mail senden“. Billings bereitet die Mail mit dem PDF nur vor; abgesendet wird im Mailprogramm. Die Wahl gilt nur für diesen Rechner.
                   {#if mailInfo && !mailInfo.available}<br />Dieses Mailprogramm wurde auf diesem Rechner nicht gefunden.{/if}
                 </FieldDescription>
               </Field>
@@ -269,12 +269,19 @@
                 </Field>
               {/if}
               <TextField
-                label="Betreff"
+                label="Betreff Rechnung"
                 bind:value={settings.invoiceMailSubject}
                 class="wide"
                 description="Platzhalter: {'{Nummer}'}, {'{Kunde}'}, {'{Betrag}'}, {'{Datum}'}, {'{Faellig}'}, {'{Firma}'}"
               />
-              <TextField label="Text" bind:value={settings.invoiceMailBody} multiline class="wide" description="Gleiche Platzhalter wie im Betreff. Empfänger ist die E-Mail-Adresse des Kunden." />
+              <TextField label="Text Rechnung" bind:value={settings.invoiceMailBody} multiline class="wide" description="Gleiche Platzhalter wie im Betreff. Empfänger ist die E-Mail-Adresse des Kunden." />
+              <TextField
+                label="Betreff Angebot"
+                bind:value={settings.offerMailSubject}
+                class="wide"
+                description="Platzhalter: {'{Nummer}'}, {'{Kunde}'}, {'{Betrag}'}, {'{Datum}'}, {'{Gueltig}'}, {'{Firma}'}"
+              />
+              <TextField label="Text Angebot" bind:value={settings.offerMailBody} multiline class="wide" description="Gleiche Platzhalter wie im Betreff Angebot." />
             </div>
           {:else if tab === "numbers"}
             <p class="intro">Platzhalter überall: {"{YYYY}"} Jahr, {"{YY}"} kurzes Jahr, {"{MM}"} Monat, {"{NNNN}"} Laufnummer mit Stellenzahl.</p>

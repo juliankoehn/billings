@@ -15,6 +15,9 @@ Anhang im Mailprogramm, abgesendet wird dort. Es gibt keinen SMTP-Versand.
 Mailprogramm und Konto gelten je Rechner (Tabelle `mail_settings`, Schlüssel `machine_id`); die Vorlage liegt in den
 allgemeinen Einstellungen (`invoiceMailSubject`, `invoiceMailBody`).
 
+Angebote laufen gleich (`offers_compose_mail` → `compose_offer`), sobald sie abgeschlossen sind. Weil ein
+Angebot keine gespeicherte PDF-Datei hat, wird sie dafür unter `mail/` im Datenverzeichnis erzeugt.
+
 ## Aufbau
 
 | Teil | Ort |

@@ -150,7 +150,6 @@ fn migration_reaches_latest_version() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(v, 16);
-    assert_eq!(v, 15);
 }
 
 #[test]
@@ -411,7 +410,6 @@ fn fresh_database_reaches_latest_version_with_statuses() {
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
     assert_eq!(v, 16);
-    assert_eq!(v, 15);
 }
 
 #[test]

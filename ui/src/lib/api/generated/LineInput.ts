@@ -6,6 +6,10 @@ export type LineInput = { articleId: string | null, title: string, description: 
  */
 timeEntryIds: Array<string>, 
 /**
+ * Menge beim Abrechnen übersteuert: Zeiteinträge bleiben gebunden, die Menge wird nicht neu gerechnet.
+ */
+quantityLocked?: boolean, 
+/**
  * Angebotsposition, aus der die Rechnungsposition stammt.
  */
 offerLineId?: string | null, };

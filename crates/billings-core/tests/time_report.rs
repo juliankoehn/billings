@@ -71,6 +71,7 @@ fn billed() -> (Fixture, Invoice) {
                 note: note.into(),
                 article_id: service,
                 billable: true,
+                quantity: None,
             })
             .unwrap()
             .id
@@ -90,6 +91,7 @@ fn billed() -> (Fixture, Invoice) {
                 unit_price: None,
                 tax_rate: None,
                 time_report: true,
+                overrides: Vec::new(),
             },
             d(2026, 12, 2),
         )
@@ -118,6 +120,7 @@ fn same_lines(inv: &Invoice) -> Vec<LineInput> {
             tax_rate: l.tax_rate,
             time_entry_ids: l.time_entry_ids.clone(),
             offer_line_id: l.offer_line_id,
+            quantity_locked: false,
         })
         .collect()
 }

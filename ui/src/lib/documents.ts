@@ -20,7 +20,7 @@ export const draftInputOf = (inv: Invoice): DraftInput => ({
   expectedUpdatedAt: inv.updatedAt,
   lines: inv.lines.map((l) => ({
     articleId: l.articleId, title: l.title, description: l.description, quantity: l.quantity, unitCode: l.unitCode,
-    unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, offerLineId: l.offerLineId ?? null,
+    unitPrice: l.unitPrice, taxRate: l.taxRate, timeEntryIds: l.timeEntryIds, quantityLocked: l.quantityLocked, offerLineId: l.offerLineId ?? null,
   })),
 })
 

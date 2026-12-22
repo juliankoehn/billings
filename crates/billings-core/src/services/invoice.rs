@@ -106,7 +106,7 @@ fn header_from_row(r: &Row) -> rusqlite::Result<Header> {
 
 fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
     let mut stmt = conn.prepare(
-        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids, offer_line_id
+        "SELECT id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids, offer_line_id, quantity_locked
          FROM invoice_lines WHERE invoice_id = ?1 ORDER BY position",
     )?;
     let lines = stmt
@@ -130,6 +130,7 @@ fn load_lines(conn: &Connection, id: Uuid) -> Result<Vec<Line>> {
                     .get::<_, Option<String>>(10)?
                     .map(|s| parse_uuid(&s))
                     .transpose()?,
+                quantity_locked: r.get::<_, i64>(11)? != 0,
                 kind: Default::default(),
                 optional: false,
             })
@@ -274,7 +275,7 @@ pub(crate) fn attach_time_report(
     let mut stmt = conn.prepare(
         "SELECT t.date, COALESCE(a.title, ''), t.note, t.minutes FROM time_entries t
          LEFT JOIN articles a ON a.id = t.article_id
-         WHERE t.invoice_id = ?1 ORDER BY t.date, t.created_at",
+         WHERE t.invoice_id = ?1 AND t.quantity IS NULL ORDER BY t.date, t.created_at",
     )?;
     let entries = stmt
         .query_map([inv.id.to_string()], |r| {
@@ -470,8 +471,8 @@ pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInp
         [invoice_id.to_string()],
     )?;
     let mut stmt = conn.prepare(
-        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids, offer_line_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        "INSERT INTO invoice_lines (id, invoice_id, position, article_id, title, description, quantity, unit_code, unit_price, tax_rate, time_entry_ids, offer_line_id, quantity_locked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
     )?;
     for (i, l) in lines.iter().enumerate() {
         stmt.execute(params![
@@ -487,6 +488,7 @@ pub(crate) fn insert_lines(conn: &Connection, invoice_id: Uuid, lines: &[LineInp
             l.tax_rate.normalize().to_string(),
             serde_json::to_string(&l.time_entry_ids)?,
             l.offer_line_id.map(|o| o.to_string()),
+            l.quantity_locked,
         ])?;
     }
     Ok(())
@@ -527,6 +529,8 @@ fn prepare_time_lines(
         .filter(|l| !l.time_entry_ids.is_empty())
     {
         let mut minutes = Vec::new();
+        let mut quantities: Vec<Decimal> = Vec::new();
+        let mut unit: Option<String> = None;
         for entry_id in &line.time_entry_ids {
             if !seen.insert(*entry_id) {
                 return Err(CoreError::invalid(
@@ -547,10 +551,36 @@ fn prepare_time_lines(
             if e.invoice_id.is_some_and(|i| i != invoice_id) {
                 return Err(CoreError::invalid("lines", "Zeit ist bereits abgerechnet"));
             }
-            minutes.push(e.minutes);
+            match e.quantity {
+                Some(q) => {
+                    quantities.push(q);
+                    if unit.is_none() {
+                        unit = e
+                            .article_id
+                            .and_then(|a| super::time::article_unit(conn, a));
+                    }
+                }
+                None => minutes.push(e.minutes),
+            }
         }
-        line.quantity = super::time::billed_hours(&minutes, increment);
-        line.unit_code = "HUR".into();
+        if !quantities.is_empty() && !minutes.is_empty() {
+            return Err(CoreError::invalid(
+                "lines",
+                "Zeit und Mengen gehören in getrennte Positionen",
+            ));
+        }
+        if line.quantity_locked {
+            continue;
+        }
+        if quantities.is_empty() {
+            line.quantity = super::time::billed_hours(&minutes, increment);
+            line.unit_code = "HUR".into();
+        } else {
+            line.quantity = quantities.iter().sum();
+            if let Some(u) = unit {
+                line.unit_code = u;
+            }
+        }
     }
     Ok(Some(increment))
 }
@@ -640,6 +670,7 @@ fn to_line_inputs(lines: &[Line]) -> Vec<LineInput> {
             tax_rate: l.tax_rate,
             time_entry_ids: Vec::new(),
             offer_line_id: l.offer_line_id,
+            quantity_locked: false,
         })
         .collect()
 }

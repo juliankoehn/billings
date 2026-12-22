@@ -12,7 +12,10 @@
   import type { InvoiceSummary } from "../../lib/api/generated/InvoiceSummary"
   import type { Project } from "../../lib/api/generated/Project"
   import type { TimeEntry } from "../../lib/api/generated/TimeEntry"
+  import type { BillOverride } from "../../lib/api/generated/BillOverride"
+  import type { Settings } from "../../lib/api/generated/Settings"
   import { formatDuration } from "../../lib/duration"
+  import { formatQuantity, parseQuantity } from "../../lib/quantity"
   import { createErrors } from "../../lib/errors.svelte"
   import { formatDate, formatMoney, parseDecimalDe } from "../../lib/format"
   import { useRouter } from "../../lib/router.svelte"
@@ -40,6 +43,11 @@
   let title = $state("Stunden")
   let rate = $state("")
   let busy = $state(false)
+  let settings = $state<Settings | null>(null)
+  // Übersteuerung je Leistung beim Abrechnen: Einheit, feste Menge, Preis (leer = wie berechnet).
+  type Override = { unit: string; quantity: string; price: string }
+  let overrides = $state<Record<string, Override>>({})
+  const SAME = "same"
 
   $effect(() => {
     if (!open) return
@@ -48,6 +56,8 @@
     grouping = "perDay"
     target = "new"
     timeReport = project.includeTimeReport
+    overrides = {}
+    void api.settingsGet().then((v) => (settings = v))
     void api.invoicesList("draft").then((list) => (drafts = list.filter((d) => d.projectId === project.id)))
   })
 
@@ -56,7 +66,36 @@
   const step = (m: number) => Math.ceil(m / project.billingIncrementMinutes) * project.billingIncrementMinutes
   const selected = $derived(billable.filter((e) => chosen.includes(e.id)))
   const minutes = $derived(selected.reduce((s, e) => s + step(e.minutes), 0))
-  const net = $derived(selected.reduce((s, e) => s + (step(e.minutes) / 60) * rateFor(e), 0))
+  const net = $derived(selected.reduce((s, e) => s + ((e.quantity ?? null) !== null ? Number(e.quantity!) : step(e.minutes) / 60) * rateFor(e), 0))
+  const quantityCount = $derived(selected.filter((e) => (e.quantity ?? null) !== null).length)
+
+  const serviceKey = (e: TimeEntry) => e.articleId ?? ""
+  const services = $derived(
+    [...new Set(selected.map(serviceKey))].map((key) => {
+      const r = project.rates.find((x) => x.articleId === key)
+      return { key, title: r?.title ?? "Stunden", unitCode: r?.unitCode ?? "HUR" }
+    }),
+  )
+  const unitName = (code: string) => settings?.units.find((u) => u.code === code)?.label ?? code
+  $effect(() => {
+    for (const s of services) overrides[s.key] ??= { unit: SAME, quantity: "", price: "" }
+  })
+  const quantityInvalid = (key: string) => {
+    const o = overrides[key]
+    return !!o && o.quantity.trim() !== "" && parseQuantity(o.quantity) === null
+  }
+
+  function payload(): BillOverride[] {
+    return services.flatMap((s) => {
+      const o = overrides[s.key]
+      if (!o) return []
+      const quantity = o.quantity.trim() ? parseQuantity(o.quantity) : null
+      const unitPrice = o.price.trim() ? String(parseDecimalDe(o.price) ?? "") || null : null
+      const unitCode = o.unit === SAME ? null : o.unit
+      if (!quantity && !unitPrice && !unitCode) return []
+      return [{ articleId: s.key || null, unitCode, quantity, unitPrice }]
+    })
+  }
 
   function toggle(entryId: string, on: boolean) {
     chosen = on ? [...chosen, entryId] : chosen.filter((c) => c !== entryId)
@@ -76,6 +115,7 @@
         unitPrice,
         taxRate: null,
         timeReport,
+        overrides: payload(),
       })
       toast("Stunden abgerechnet", { description: "Der Entwurf ist geöffnet." })
       open = false
@@ -91,9 +131,9 @@
 <Dialog bind:open>
   <DialogBackdrop />
   <DialogContent class="form-dialog bill-dialog">
-    <DialogTitle>Stunden abrechnen</DialogTitle>
+    <DialogTitle>Buchungen abrechnen</DialogTitle>
     <DialogDescription>
-      Ausgewählte Zeit wird zu Rechnungspositionen. Jeder Eintrag wird auf {project.billingIncrementMinutes === 1 ? "volle Minuten" : `${project.billingIncrementMinutes} Minuten`} aufgerundet.
+      Ausgewählte Buchungen werden zu Rechnungspositionen. Zeit wird je Eintrag auf {project.billingIncrementMinutes === 1 ? "volle Minuten" : `${project.billingIncrementMinutes} Minuten`} aufgerundet; Tage, Mengen und Pauschalen werden übernommen.
     </DialogDescription>
 
     {#if billable.length}
@@ -106,7 +146,7 @@
               </Checkbox>
               <span>{formatDate(e.date)}</span>
               <span class="note">{e.serviceTitle ? `${e.serviceTitle} · ` : ""}{e.note || "ohne Notiz"}</span>
-              <span class="num">{formatDuration(e.minutes)}</span>
+              <span class="num">{(e.quantity ?? null) !== null ? `${formatQuantity(e.quantity!)} ${unitName(project.rates.find((r) => r.articleId === e.articleId)?.unitCode ?? "")}` : formatDuration(e.minutes)}</span>
             </label>
           </li>
         {/each}
@@ -145,7 +185,42 @@
       </div>
     </div>
 
-    <p class="sum" aria-live="polite">{formatDuration(minutes)} · {formatMoney(String(net))} netto</p>
+    {#if selected.length && settings}
+      <details class="overrides">
+        <summary>Positionen anpassen (Einheit, Menge, Preis)</summary>
+        {#each services as s (s.key)}
+          {@const o = overrides[s.key]}
+          {#if o}
+          <div class="override">
+            <strong>{s.title}</strong>
+            <Field>
+              <FieldLabel>Einheit</FieldLabel>
+              <Select bind:value={o.unit} items={[{ value: SAME, label: `wie Leistung (${unitName(s.unitCode)})` }, ...settings.units.map((u) => ({ value: u.code, label: u.label }))]}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={SAME}>wie Leistung ({unitName(s.unitCode)})</SelectItem>
+                  {#each settings.units as u (u.code)}<SelectItem value={u.code}>{u.label}</SelectItem>{/each}
+                </SelectContent>
+              </Select>
+            </Field>
+            <TextField
+              label="Menge"
+              bind:value={o.quantity}
+              inputmode="decimal"
+              placeholder="berechnet"
+              disabled={grouping !== "single"}
+              error={quantityInvalid(s.key) ? "Menge z. B. 1 oder 2,5" : undefined}
+            />
+            <TextField label="Preis netto" bind:value={o.price} inputmode="decimal" placeholder="laut Leistung" />
+          </div>
+          {/if}
+        {/each}
+        {#if grouping !== "single"}<p class="hint">Eine feste Menge geht nur mit „Eine Position“.</p>{/if}
+        {#if errors.for("overrides")}<p class="error" role="alert">{errors.for("overrides")}</p>{/if}
+      </details>
+    {/if}
+
+    <p class="sum" aria-live="polite">{minutes || !quantityCount ? `${formatDuration(minutes)} · ` : ""}{quantityCount ? `${quantityCount} Buchung${quantityCount === 1 ? "" : "en"} mit Menge · ` : ""}{formatMoney(String(net))} netto</p>
 
     <div class="dialog-actions">
       <DialogClose type="button">Abbrechen</DialogClose>
@@ -207,6 +282,20 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     margin: 1rem 0 0;
+  }
+  .overrides {
+    margin-top: 1rem;
+  }
+  .override {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+    gap: 0.75rem;
+    align-items: end;
+    margin-top: 0.75rem;
+  }
+  .hint {
+    color: var(--quiet);
+    font-size: 0.85rem;
   }
   .empty {
     color: var(--quiet);

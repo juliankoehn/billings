@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.11](https://github.com/juliankoehn/billings/compare/v0.1.10...v0.1.11) (2026-12-22)
+
+
+### Features
+
+* **time:** booking types day, quantity and flat rate besides hours ([#40](https://github.com/juliankoehn/billings/issues/40)) ([dae4273](https://github.com/juliankoehn/billings/commit/dae42739e97d44a53869694a81b037edc9753817))
+
 ## [0.1.10](https://github.com/juliankoehn/billings/compare/v0.1.9...v0.1.10) (2026-12-18)
 
 

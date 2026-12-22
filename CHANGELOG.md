@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.13](https://github.com/juliankoehn/billings/compare/v0.1.12...v0.1.13) (2026-12-22)
+
+
+### Features
+
+* **mail:** send offers by mail ([#48](https://github.com/juliankoehn/billings/issues/48)) ([e8b6258](https://github.com/juliankoehn/billings/commit/e8b62584103814444f8945b66f51f45d2dca2e2b))
+
 ## [0.1.12](https://github.com/juliankoehn/billings/compare/v0.1.11...v0.1.12) (2026-12-22)
 
 

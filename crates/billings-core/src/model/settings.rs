@@ -148,6 +148,9 @@ pub struct Settings {
     pub confirmation_intro_text: String,
     pub payment_methods: Vec<PaymentMethod>,
     pub zugferd: bool,
+    /// Vorlage der Rechnungsmail. Platzhalter: {Nummer} {Kunde} {Betrag} {Datum} {Faellig} {Firma}.
+    pub invoice_mail_subject: String,
+    pub invoice_mail_body: String,
     pub design: crate::model::design::InvoiceDesign,
     /// Status, auf den eine Firma nach ihrer ersten gestellten Rechnung rückt (`None` = aus).
     /// Ändert sich nur über `StatusService::set_after_first_invoice`.
@@ -197,6 +200,8 @@ impl Default for Settings {
             confirmation_intro_text: "Vielen Dank für Ihren Auftrag. Hiermit bestätigen wir Ihren Auftrag zu unserem Angebot {Nummer} vom {Datum}.".into(),
             payment_methods: Vec::new(),
             zugferd: true,
+            invoice_mail_subject: "Rechnung {Nummer}".into(),
+            invoice_mail_body: "Guten Tag,\n\nanbei erhalten Sie die Rechnung {Nummer} über {Betrag}. Bitte überweisen Sie den Betrag bis zum {Faellig}.\n\nMit freundlichen Grüßen\n{Firma}".into(),
             design: Default::default(),
             status_after_first_invoice_company: None,
             status_after_first_invoice_person: None,

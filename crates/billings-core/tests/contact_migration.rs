@@ -8,7 +8,7 @@ fn migration_8_creates_contact_tables() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 15);
+    assert_eq!(v, 16);
     for table in ["contact_links", "app_meta"] {
         let n: i64 = conn
             .query_row(

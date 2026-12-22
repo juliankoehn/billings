@@ -77,6 +77,11 @@ export function createTauriApi(): BillingsApi {
     invoicesMarkUnpaid: (id) => call("invoices_mark_unpaid", { id }),
     invoicesCancel: (id) => call("invoices_cancel", { id }),
     invoicesOpenPdf: (id) => call("invoices_open_pdf", { id }),
+    invoicesComposeMail: (id) => call("invoices_compose_mail", { id }),
+    mailClients: () => call("mail_clients"),
+    mailAccounts: (client) => call("mail_accounts", { client }),
+    mailSettingsGet: () => call("mail_settings_get"),
+    mailSettingsSave: (settings) => call("mail_settings_save", { settings }),
     invoicesRevealXml: (id) => call("invoices_reveal_xml", { id }),
     invoicesSavePdfAs: async (id) => {
       const defaultPath = await call<string>("invoices_pdf_file_name", { id })

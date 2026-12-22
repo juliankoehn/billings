@@ -34,6 +34,8 @@ pub enum CoreError {
     Io(String),
     #[error("{0}")]
     Contacts(String),
+    #[error("{0}")]
+    Mail(String),
 }
 
 impl CoreError {
@@ -50,6 +52,7 @@ impl CoreError {
             CoreError::Pdf(_) => "pdf",
             CoreError::Io(_) => "io",
             CoreError::Contacts(_) => "contacts",
+            CoreError::Mail(_) => "mail",
         }
     }
 }

@@ -133,3 +133,22 @@ test("offer mail waits for a save that is still running", async () => {
   release()
   await waitFor(() => expect(api.calls.offersComposeMail).toHaveLength(1))
 })
+
+test("a second click while the invoice mail is being prepared does nothing", async () => {
+  const { api } = await openIssued(true)
+  const user = userEvent.setup()
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let started = 0
+  api.invoicesComposeMail = async () => {
+    started++
+    await gate
+  }
+  const button = await screen.findByRole("button", { name: "Per Mail senden" })
+  await user.click(button)
+  await user.click(button)
+  expect(started).toBe(1)
+  expect(button).toHaveAttribute("aria-disabled", "true")
+  release()
+  await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled"))
+})

@@ -367,6 +367,18 @@ pub(crate) fn unknown_placeholder_issues(
         .collect()
 }
 
+fn fill_period_variables(inv: &Invoice, snap: &mut InvoiceSnapshot) {
+    let fill = |text: &mut String| {
+        *text = crate::period_text::fill(text, &inv.service_time, inv.invoice_date);
+    };
+    fill(&mut snap.intro_text);
+    fill(&mut snap.closing_text);
+    for line in &mut snap.lines {
+        fill(&mut line.title);
+        fill(&mut line.description);
+    }
+}
+
 /// Friert die eigenen Felder von Kontakt, Projekt und Rechnung ein und löst die Platzhalter
 /// in Einleitungs- und Schlusstext auf. Gibt die unbekannten Platzhalter zurück; `strict`
 /// (Stellen) macht sie zum Fehler, sonst (Vorschau) bleibt der betroffene Text unaufgelöst.
@@ -388,6 +400,7 @@ pub(crate) fn attach_custom(
         return Ok(Vec::new());
     }
     let records = custom_records(inv);
+    fill_period_variables(inv, snap);
     snap.custom_fields = snapshot_fields(conn, &records, &snap.currency)?;
     let values = document_values(conn, &records, inv.attention_id, &snap.currency)?;
     let unknown = resolve_texts(&values, &mut snap.intro_text, &mut snap.closing_text);
@@ -1013,6 +1026,11 @@ impl InvoiceService<'_> {
         }
         let customer = load_customer(&conn, src.customer_id)?;
         let settings = load_settings(&conn)?;
+        // Die gespeicherten Zeilen, nicht der Snapshot: so behält die Kopie die Variablen.
+        let mut lines = load_lines(&conn, id)?;
+        if lines.is_empty() {
+            lines = src.lines.clone();
+        }
         let service_time = match src.service_time {
             st if src.status == InvoiceStatus::Cancelled => st,
             ServiceTime::Period { from, to } => {
@@ -1038,7 +1056,7 @@ impl InvoiceService<'_> {
             order_reference: src.order_reference,
             intro_text: src.intro_text,
             closing_text: src.closing_text,
-            lines: to_line_inputs(&src.lines),
+            lines: to_line_inputs(&lines),
             payment_method_ids: src.payment_method_ids,
             project_id: src.project_id.filter(|pid| {
                 check_project(&conn, src.customer_id, Some(*pid), None, true).is_ok()

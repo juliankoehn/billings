@@ -449,11 +449,28 @@ impl ProjectService<'_> {
                     "Projekt hat Rechnungen – Kunde kann nicht mehr geändert werden",
                 ));
             }
-            if count(
-                &conn,
-                "SELECT COUNT(*) FROM offers WHERE project_id = ?1",
-                id,
-            )? > 0
+            // Angenommene Angebote sind festgeschrieben, Vorlagen wiederkehrender Rechnungen
+            // tragen den Empfänger selbst: beide bleiben, also bleibt auch das Projekt.
+            for (sql, reason) in [
+                (
+                    "SELECT COUNT(*) FROM offers WHERE project_id = ?1 AND status = 'accepted'",
+                    "Projekt hat angenommene Angebote – Kunde kann nicht mehr geändert werden",
+                ),
+                (
+                    "SELECT COUNT(*) FROM recurring_invoices WHERE project_id = ?1",
+                    "Projekt hat wiederkehrende Rechnungen – Kunde kann nicht mehr geändert werden",
+                ),
+            ] {
+                if count(&conn, sql, id)? > 0 {
+                    return Err(CoreError::invalid("customerId", reason));
+                }
+            }
+            if !input.move_offers
+                && count(
+                    &conn,
+                    "SELECT COUNT(*) FROM offers WHERE project_id = ?1",
+                    id,
+                )? > 0
             {
                 return Err(CoreError::invalid(
                     "customerId",
@@ -518,6 +535,15 @@ impl ProjectService<'_> {
                 ts(now())
             ],
         )?;
+        if current.customer_id != input.customer_id {
+            // Nur erreichbar mit `move_offers` (oder ohne Angebote). Die Ansprechperson gehört
+            // zum alten Empfänger.
+            tx.execute(
+                "UPDATE offers SET customer_id = ?2, attention_id = NULL, updated_at = ?3 \
+                 WHERE project_id = ?1",
+                params![id.to_string(), input.customer_id.to_string(), ts(now())],
+            )?;
+        }
         write_rates(&tx, id, &input)?;
         if let Some(c) = &contacts {
             write_contacts(&tx, id, c)?;

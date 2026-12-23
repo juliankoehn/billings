@@ -114,6 +114,7 @@ fn input_of(t: &TestCore, id: Uuid) -> ProjectInput {
             .collect(),
         custom: None,
         contacts: None,
+        move_offers: false,
     }
 }
 

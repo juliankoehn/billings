@@ -42,3 +42,19 @@ test("project field stays hidden for customers without projects", async () => {
   await screen.findByRole("combobox", { name: "Empfänger" })
   expect(screen.queryByRole("combobox", { name: "Projekt" })).not.toBeInTheDocument()
 })
+
+test("customer change in an offer clears the project", async () => {
+  const { api, acme } = await seedProjects()
+  const p = await api.projectsCreate(projectInput(acme.id, "Relaunch"))
+  const draft = await api.offersCreateDraft(acme.id)
+  await api.offersUpdateDraft(draft.id, { ...draft, expectedUpdatedAt: draft.updatedAt, projectId: p.id })
+  window.location.hash = `#/offers/${draft.id}`
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Projekt" })).toHaveTextContent("Relaunch"))
+  const box = screen.getByRole("combobox", { name: "Empfänger" })
+  await user.clear(box)
+  await user.type(box, "Andere")
+  await user.click(await screen.findByRole("option", { name: "Andere AG" }))
+  await vi.waitFor(() => expect(api.calls.offersUpdateDraft.at(-1)?.[1]).toMatchObject({ projectId: null }), { timeout: 3000 })
+})

@@ -17,4 +17,8 @@ custom?: { [key in string]: CustomValue } | null,
  * Ansprechpersonen in Reihenfolge. `None`: unverändert (beim Anlegen keine);
  * `Some`: vollständiger Ersatz.
  */
-contacts?: Array<ProjectContactInput> | null, };
+contacts?: Array<ProjectContactInput> | null, 
+/**
+ * Beim Wechsel des Empfängers die Angebote des Projekts mitnehmen.
+ */
+moveOffers?: boolean, };

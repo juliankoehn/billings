@@ -67,6 +67,9 @@
   let saving = $state(false)
   let customFields = $state<CustomField[] | null>(null)
   let customValues = $state<CustomValues>({})
+  /** Rückfrage vor dem Verschieben; gilt nur für den Empfänger, für den sie gestellt wurde. */
+  let move = $state<{ customerId: string; text: string } | null>(null)
+  const moveConfirmable = $derived(!!move && move.customerId === customer)
 
   /** Ansprechpersonen gehören zur Empfänger-Firma: Wechselt der Empfänger, entfallen sie. */
   const recipientChanged = $derived(!!project && customer !== project.customerId)
@@ -98,6 +101,7 @@
     }))
     customFields = null
     customValues = {}
+    move = null
     const current = project?.id ?? null
     void Promise.all([api.customFields("project"), current ? api.customValues("project", current) : {}]).then(([f, v]) => {
       if (!open || (project?.id ?? null) !== current) return
@@ -149,6 +153,17 @@
     return v ?? undefined
   }
 
+  const ACCEPTED = ["accepted", "inBilling", "partiallyBilled", "billed"]
+
+  /** Text der Rückfrage, wenn Angebote mitwandern. Sperrgründe nennt der Kern beim Speichern. */
+  async function moveQuestion(projectId: string, recipient: string) {
+    const offers = await api.offersList(undefined, undefined, projectId)
+    if (!offers.length || offers.some((o) => ACCEPTED.includes(o.state))) return null
+    const to = await api.customersGet(recipient)
+    const count = offers.length === 1 ? "1 Angebot wird" : `${offers.length} Angebote werden`
+    return `${count} mit zu ${to.kind === "person" ? to.contactName : to.companyName || to.contactName} verschoben: ${offers.map((o) => o.number ?? "Entwurf").join(", ")}.`
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault()
     localErrors = {}
@@ -159,7 +174,15 @@
     if (Object.keys(localErrors).length || !customer) return
     saving = true
     try {
+      if (project && recipientChanged && !moveConfirmable) {
+        const text = await moveQuestion(project.id, customer)
+        if (text) {
+          move = { customerId: customer, text }
+          return
+        }
+      }
       const input = {
+        moveOffers: moveConfirmable,
         customerId: customer, name, number, notes, color,
         status: project?.status ?? ("active" as const),
         budgetAmount: amount ?? null, budgetHours: hours ?? null,
@@ -306,9 +329,10 @@
       {#if customFields}
         <CustomFieldsSection model="project" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={project !== null} class="wide" />
       {/if}
+      {#if moveConfirmable}<p class="hint wide" role="alert">{move?.text}</p>{/if}
       <div class="dialog-actions wide">
         <DialogClose type="button">Abbrechen</DialogClose>
-        <Button type="submit" data-variant="solid" disabled={saving}>{project ? "Speichern" : "Projekt anlegen"}</Button>
+        <Button type="submit" data-variant="solid" disabled={saving}>{moveConfirmable ? "Mit Angeboten verschieben" : project ? "Speichern" : "Projekt anlegen"}</Button>
       </div>
     </form>
   </DialogContent>

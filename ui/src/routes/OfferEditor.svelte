@@ -122,10 +122,16 @@
     ready = true
   })
 
+  let projectsFor = ""
   $effect(() => {
     const c = customerId
     if (!c) return
-    void api.projectsList(c, false).then((list) => (projects = list))
+    untrack(() => {
+      // Das Projekt gehört zum bisherigen Empfänger.
+      if (projectsFor && projectsFor !== c) projectId = null
+      projectsFor = c
+      void api.projectsList(c, false).then((list) => (projects = list))
+    })
   })
 
   onDestroy(() => {

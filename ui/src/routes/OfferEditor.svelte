@@ -130,9 +130,16 @@
       // Das Projekt gehört zum bisherigen Empfänger.
       if (projectsFor && projectsFor !== c) projectId = null
       projectsFor = c
-      void api.projectsList(c, false).then((list) => (projects = list))
+      void api.projectsList(c, true).then((list) => (projects = list))
     })
   })
+
+  // Abgeschlossene Projekte werden nicht angeboten – außer dem, das dem Angebot schon zugeordnet ist.
+  const projectOptions = $derived(
+    projects
+      .filter((p) => p.status === "active" || p.id === offer?.projectId || p.id === projectId)
+      .map((p) => ({ value: p.id, label: p.status === "closed" ? `${p.name} (abgeschlossen)` : p.name })),
+  )
 
   onDestroy(() => {
     clearTimeout(timer)
@@ -456,19 +463,19 @@
         <div class="row">
           <RecipientPicker bind:customerId bind:attentionId disabled={!editable} error={errors.for("customerId")} />
           <AttentionField recipientId={customerId} bind:attentionId disabled={!editable} error={errors.for("attentionId")} />
-          {#if projects.length || projectId || (editable && customerId)}
+          {#if projectOptions.length || projectId || (editable && customerId)}
             <Field invalid={errors.for("projectId") ? true : undefined}>
               <FieldLabel>Projekt</FieldLabel>
               <Select
                 value={projectId ?? "none"}
                 onValueChange={(v) => (projectId = !v || v === "none" ? null : (v as string))}
                 disabled={!editable}
-                items={[{ value: "none", label: "Kein Projekt" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
+                items={[{ value: "none", label: "Kein Projekt" }, ...projectOptions]}
               >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">Kein Projekt</SelectItem>
-                  {#each projects as p (p.id)}<SelectItem value={p.id}>{p.name}</SelectItem>{/each}
+                  {#each projectOptions as p (p.value)}<SelectItem value={p.value}>{p.label}</SelectItem>{/each}
                 </SelectContent>
               </Select>
               <FieldError>{errors.for("projectId")}</FieldError>

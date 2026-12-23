@@ -58,3 +58,33 @@ test("customer change in an offer clears the project", async () => {
   await user.click(await screen.findByRole("option", { name: "Andere AG" }))
   await vi.waitFor(() => expect(api.calls.offersUpdateDraft.at(-1)?.[1]).toMatchObject({ projectId: null }), { timeout: 3000 })
 })
+
+async function offerWithClosedProject() {
+  const { api, acme } = await seedProjects()
+  const old = await api.projectsCreate(projectInput(acme.id, "Altprojekt"))
+  const draft = await api.offersCreateDraft(acme.id)
+  await api.offersUpdateDraft(draft.id, { ...draft, expectedUpdatedAt: draft.updatedAt, projectId: old.id })
+  await api.projectsUpdate(old.id, projectInput(acme.id, "Altprojekt", { status: "closed" }))
+  await api.projectsCreate(projectInput(acme.id, "Archiviert", { status: "closed" }))
+  await api.projectsCreate(projectInput(acme.id, "Relaunch"))
+  window.location.hash = `#/offers/${draft.id}`
+  render(App, { props: { api } })
+  return { api, draft, old }
+}
+
+test("offer keeps showing its closed project, other closed projects are not offered", async () => {
+  await offerWithClosedProject()
+  const user = userEvent.setup()
+  await vi.waitFor(() => expect(screen.getByRole("combobox", { name: "Projekt" })).toHaveTextContent("Altprojekt (abgeschlossen)"))
+  await user.click(screen.getByRole("combobox", { name: "Projekt" }))
+  expect(await screen.findByRole("option", { name: "Relaunch" })).toBeInTheDocument()
+  expect(screen.getByRole("option", { name: "Altprojekt (abgeschlossen)" })).toBeInTheDocument()
+  expect(screen.queryByRole("option", { name: /Archiviert/ })).not.toBeInTheDocument()
+})
+
+test("saving an offer keeps its closed project", async () => {
+  const { api, old } = await offerWithClosedProject()
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText("Titel / Betreff"), "Neu")
+  await vi.waitFor(() => expect(api.calls.offersUpdateDraft.at(-1)?.[1]).toMatchObject({ title: "Neu", projectId: old.id }), { timeout: 3000 })
+})

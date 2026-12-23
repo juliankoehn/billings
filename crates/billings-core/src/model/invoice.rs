@@ -403,6 +403,8 @@ pub struct InvoiceSummary {
     pub project_id: Option<Uuid>,
     pub project_name: Option<String>,
     pub offer_id: Option<Uuid>,
+    /// Aus einer wiederkehrenden Vorlage erzeugt und noch nicht gestellt.
+    pub due_recurring: bool,
 }
 
 /// Bezahlter Abschlag, den eine Schlussrechnung abzieht (§ 14 Abs. 5 S. 2 UStG).

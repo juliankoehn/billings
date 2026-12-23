@@ -20,9 +20,15 @@ fn fills_all_variables_from_service_period_and_invoice_date() {
 
 #[test]
 fn single_service_date_and_unknown_braces() {
-    let date = ServiceTime::Date { date: d(2026, 11, 5) };
+    let date = ServiceTime::Date {
+        date: d(2026, 11, 5),
+    };
     assert_eq!(
-        fill("{Leistungszeitraum} {Quartal} {Nummer} {kunde.x}", &date, d(2026, 3, 1)),
+        fill(
+            "{Leistungszeitraum} {Quartal} {Nummer} {kunde.x}",
+            &date,
+            d(2026, 3, 1)
+        ),
         "05.11.2026 Q4 2026 {Nummer} {kunde.x}"
     );
 }

@@ -149,7 +149,7 @@ fn migration_reaches_latest_version() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 17);
+    assert_eq!(v, 18);
 }
 
 #[test]
@@ -409,7 +409,7 @@ fn fresh_database_reaches_latest_version_with_statuses() {
     let v: i64 = conn
         .pragma_query_value(None, "user_version", |r| r.get(0))
         .unwrap();
-    assert_eq!(v, 17);
+    assert_eq!(v, 18);
 }
 
 #[test]

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.16](https://github.com/juliankoehn/billings/compare/v0.1.15...v0.1.16) (2026-12-23)
+
+
+### Bug Fixes
+
+* **ui:** abgeschlossenes Projekt im Angebot weiter anzeigen ([#54](https://github.com/juliankoehn/billings/issues/54)) ([9e9dbca](https://github.com/juliankoehn/billings/commit/9e9dbcad2060f5dc3bdbb339cefa1373d4a3f6d2))
+
 ## [0.1.15](https://github.com/juliankoehn/billings/compare/v0.1.14...v0.1.15) (2026-12-23)
 
 

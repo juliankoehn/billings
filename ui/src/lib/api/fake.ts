@@ -1,5 +1,6 @@
 import { ApiError, type BillingsApi, type CustomValues } from "./client"
 import { createCrmStore } from "./fake.crm"
+import { createRecurringStore, type RecurringApi } from "./fake.recurring"
 import { createCustomStore } from "./fake.custom"
 import type { AddressBookInfo } from "./generated/AddressBookInfo"
 import type { ContactAccount } from "./generated/ContactAccount"
@@ -270,6 +271,7 @@ export function createFakeApi(
   const confirmations = new Map<string, OrderConfirmation>()
   const deleted = new Set<string>()
   const calls: Record<string, unknown[][]> = {}
+  const generated = new Set<string>()
   const toMap = (list: Contact[]) => new Map<string, Contact>(list.map((c) => [c.reference.externalId, c]))
   const stores: Record<string, Map<string, Contact>> = {
     [FAKE_CONTACT_SOURCE]: toMap(seed.contacts ?? []),
@@ -718,7 +720,7 @@ export function createFakeApi(
     return inv
   }
 
-  const api: Omit<BillingsApi, keyof typeof customStore.api | keyof typeof crm.api> = {
+  const api: Omit<BillingsApi, keyof typeof customStore.api | keyof typeof crm.api | keyof RecurringApi> = {
     async appVersion() {
       return seed.version ?? "0.0.0"
     },
@@ -1192,6 +1194,7 @@ export function createFakeApi(
           id: i.id, customerId: i.customerId, status: i.status, kind: i.kind, number: i.number, customerName: i.customerName,
           invoiceDate: i.invoiceDate, grossTotal: i.amountDue, dueDate: i.dueDate, paidOn: i.paidOn,
           projectId: i.projectId, projectName: i.projectName, offerId: i.offerId,
+          dueRecurring: i.status === "draft" && generated.has(i.id),
         }))
     },
     async invoicesGet(invoiceId) {
@@ -1778,7 +1781,11 @@ export function createFakeApi(
       return refresh(inv)
     },
   }
-  return Object.assign(api, customStore.api, crm.api, {
+  const recurring = createRecurringStore({
+    id, today, customers, deleted, generated, track, notFound, validation,
+    api: () => api as BillingsApi,
+  })
+  return Object.assign(api, customStore.api, crm.api, recurring.api, {
     calls,
     setContact: (c: Contact) => void contactStore.set(c.reference.externalId, c),
     removeContact: (externalId: string) => void contactStore.delete(externalId),

@@ -18,6 +18,8 @@ import type { LinkChoice } from "./generated/LinkChoice"
 import type { LinkInfo } from "./generated/LinkInfo"
 import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
+import type { Recurring } from "./generated/Recurring"
+import type { RecurringInput } from "./generated/RecurringInput"
 import type { CustomerFilter } from "./generated/CustomerFilter"
 import type { DraftInput } from "./generated/DraftInput"
 import type { ErrorPayload } from "./generated/ErrorPayload"
@@ -150,6 +152,16 @@ export interface BillingsApi {
   invoicesOpenPdf(id: string): Promise<void>
   /** Bereitet die Rechnungsmail mit PDF im eingestellten Mailprogramm vor (sendet nicht). */
   invoicesComposeMail(id: string): Promise<void>
+  recurringList(): Promise<Recurring[]>
+  recurringGet(id: string): Promise<Recurring>
+  recurringCreate(input: RecurringInput): Promise<Recurring>
+  recurringUpdate(id: string, input: RecurringInput): Promise<Recurring>
+  /** Erzeugte Rechnungen bleiben erhalten. */
+  recurringDelete(id: string): Promise<void>
+  /** Vorbelegung aus einer Rechnung, noch nicht gespeichert. */
+  recurringFromInvoice(invoiceId: string): Promise<RecurringInput>
+  /** Legt fällige Entwürfe an und gibt deren Zahl zurück. */
+  recurringGenerate(): Promise<number>
   mailClients(): Promise<MailClientInfo[]>
   mailAccounts(client: string): Promise<MailAccount[]>
   mailSettingsGet(): Promise<MailSettings>

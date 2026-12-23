@@ -17,6 +17,13 @@ export function createTauriApi(): BillingsApi {
     appOpenDataDir: () => call("app_open_data_dir"),
     paymentCheckIban: (iban) => call("payment_check_iban", { iban }),
     settingsGet: () => call("settings_get"),
+    recurringList: () => call("recurring_list"),
+    recurringGet: (id) => call("recurring_get", { id }),
+    recurringCreate: (input) => call("recurring_create", { input }),
+    recurringUpdate: (id, input) => call("recurring_update", { id, input }),
+    recurringDelete: (id) => call("recurring_delete", { id }),
+    recurringFromInvoice: (invoiceId) => call("recurring_from_invoice", { invoiceId }),
+    recurringGenerate: () => call("recurring_generate"),
     settingsSave: (settings) => call("settings_save", { settings }),
     settingsSetLogo: (path) => call("settings_set_logo", { path }),
     pickLogoFile: async () => {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.17](https://github.com/juliankoehn/billings/compare/v0.1.16...v0.1.17) (2026-12-23)
+
+
+### Features
+
+* **projects:** Projekt mit seinen Angeboten zu anderem Empfänger verschieben ([#55](https://github.com/juliankoehn/billings/issues/55)) ([e769d7d](https://github.com/juliankoehn/billings/commit/e769d7d166d2922e66d194fe54d0f67973a35bb8))
+
 ## [0.1.16](https://github.com/juliankoehn/billings/compare/v0.1.15...v0.1.16) (2026-12-23)
 
 

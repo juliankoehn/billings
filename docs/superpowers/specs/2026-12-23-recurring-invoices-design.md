@@ -1,6 +1,6 @@
 # Wiederkehrende Rechnungen und Zeitraum-Variablen
 
-Status: Entwurf, wartet auf Freigabe.
+Status: freigegeben am 23.12.2026.
 Schließt juliankoehn/billings#25.
 
 ## Ziel
@@ -8,7 +8,8 @@ Gleichbleibende Rechnungen (z. B. monatlich) sollen ohne Handarbeit als Entwurf 
 mit passendem Leistungszeitraum in den Texten.
 
 ## Nicht-Ziele
-- Die App stellt und versendet nie selbst.
+- Die App stellt und versendet aktuell nicht selbst.
+- später soll es einen Daemon geben, der in der Taskbar lebt und wiederkehrende Rechungen überwacht sowie Zeiterfassung und anderes erlaubt. Nicht Teil dieses Subprojektes
 - Vorlagen rechnen keine Zeiteinträge ab und haben keine eigenen Felder (der Entwurf bekommt die Vorgaben).
 - Keine PDF-Vorschau im Vorlagen-Editor; geprüft wird der erzeugte Entwurf.
 - Keine Intervalle unter einem Monat (keine wöchentlichen Rechnungen).
@@ -50,12 +51,17 @@ Termins, laufender = beginnt mit ihm, kommender = beginnt im Folgemonat.
 | `{Monat}` | Januar 2027 |
 | `{Quartal}` | Q1 2027 |
 | `{Jahr}` | 2027 |
+| `{letzter Monat}` | 1.-31. Dezember 2025 |
 
 - Aus dem Leistungszeitraum (Beginn) der Rechnung, nicht aus dem heutigen Datum.
+- Ausnahme `{letzter Monat}`: der volle Monat vor dem **Rechnungsdatum**, ausgeschrieben als
+  „1.–31. Dezember 2025“ *(meine Festlegung zum Bezugsdatum)*.
 - In Einleitungs-, Schlusstext sowie Titel und Beschreibung der Positionen, in jeder Rechnung.
 - Im Entwurf bleiben sie als Platzhalter stehen; Vorschau, PDF, E-Rechnung und Snapshot zeigen den Wert.
 - Angebote kennen sie nicht.
 
 ## Technik
+- Das Erzeugen ist eine Core-Funktion ohne Bezug zur Oberfläche, damit ein späterer Daemon sie
+  aufrufen kann.
 - Logik in `billings-core` (`services/recurring.rs`, Platzhalter in `custom_text.rs`),
   Migration `018_recurring_invoices.sql` (Vorlagen; `invoices.recurring_id` für die Markierung), Tauri-Commands übersetzen nur.

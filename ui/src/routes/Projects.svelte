@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from "@ui-sdk/svelte/button"
-  import { Switch, SwitchThumb } from "@ui-sdk/svelte/switch"
+  import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
   import { onMount } from "svelte"
   import MoneyStrip from "../components/MoneyStrip.svelte"
   import BudgetBar from "../components/project/BudgetBar.svelte"
@@ -15,20 +15,33 @@
   import { CustomList } from "../lib/customList.svelte"
   import { formatDate, formatMoney } from "../lib/format"
   import { hrefFor } from "../lib/people"
-  import { effortHours, formatHours, usage } from "../lib/projects"
+  import { effortHours, formatHours, PROJECT_SORTS, type ProjectSort, sortProjects, STATUS_FILTERS, type StatusFilter, usage } from "../lib/projects"
 
   const api = useApi()
-  const id = $props.id()
+  const ALL = "all"
   let rows = $state<ProjectOverview[]>([])
   let loaded = $state(false)
-  let showClosed = $state(false)
+  let status = $state<StatusFilter>("active")
+  let customerFilter = $state(ALL)
+  let sort = $state<ProjectSort>("usage")
   let dialogOpen = $state(false)
   let kinds = $state(new Map<string, Customer["kind"]>())
   const custom = new CustomList(api, "projects")
-  const shown = $derived(custom.apply(rows, (r) => r.project.id))
+  const customers = $derived(
+    [...new Map(rows.map((r) => [r.project.customerId, r.project.customerName]))]
+      .map(([value, label]) => ({ value, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, "de")),
+  )
+  const filtered = $derived(
+    rows.filter(
+      (r) => (status === "all" || r.project.status === status) && (customerFilter === ALL || r.project.customerId === customerFilter),
+    ),
+  )
+  const shown = $derived(custom.apply(sortProjects(filtered, sort), (r) => r.project.id))
+  const filtering = $derived(custom.filters.length > 0 || customerFilter !== ALL || status !== "active")
 
   async function reload() {
-    rows = await api.projectsOverview(undefined, showClosed)
+    rows = await api.projectsOverview(undefined, true)
     loaded = true
   }
 
@@ -59,8 +72,26 @@
 />
 
 <div class="filters">
-  <Switch bind:checked={showClosed} onCheckedChange={() => void Promise.resolve().then(reload)} aria-labelledby={`${id}-closed`}><SwitchThumb /></Switch>
-  <span id={`${id}-closed`}>Abgeschlossene zeigen</span>
+  <Select bind:value={customerFilter} items={[{ value: ALL, label: "Alle Kunden" }, ...customers]}>
+    <SelectTrigger aria-label="Kunde"><SelectValue /></SelectTrigger>
+    <SelectContent>
+      <SelectItem value={ALL}>Alle Kunden</SelectItem>
+      {#each customers as c (c.value)}<SelectItem value={c.value}>{c.label}</SelectItem>{/each}
+    </SelectContent>
+  </Select>
+  <Select bind:value={status} items={STATUS_FILTERS}>
+    <SelectTrigger aria-label="Status"><SelectValue /></SelectTrigger>
+    <SelectContent>
+      {#each STATUS_FILTERS as f (f.value)}<SelectItem value={f.value}>{f.label}</SelectItem>{/each}
+    </SelectContent>
+  </Select>
+  <span>Sortieren nach</span>
+  <Select bind:value={sort} items={PROJECT_SORTS}>
+    <SelectTrigger aria-label="Sortieren nach"><SelectValue /></SelectTrigger>
+    <SelectContent>
+      {#each PROJECT_SORTS as o (o.value)}<SelectItem value={o.value}>{o.label}</SelectItem>{/each}
+    </SelectContent>
+  </Select>
   {#if custom.active.length}<ColumnPicker {custom} /><CustomFilters {custom} />{/if}
 </div>
 
@@ -97,7 +128,7 @@
       </tr>
     {:else}
       {#if loaded}
-        <tr><td colspan={6 + custom.columns.length} class="empty">{custom.filters.length ? "Keine Projekte in diesem Filter." : "Noch keine Projekte. Lege mit „Neues Projekt“ dein erstes an."}</td></tr>
+        <tr><td colspan={6 + custom.columns.length} class="empty">{filtering && rows.length ? "Keine Projekte in diesem Filter." : "Noch keine Projekte. Lege mit „Neues Projekt“ dein erstes an."}</td></tr>
       {/if}
     {/each}
   </tbody>
@@ -108,6 +139,7 @@
 <style>
   .filters {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.6rem;
     margin: -1rem 0 1rem;

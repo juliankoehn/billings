@@ -1,7 +1,7 @@
 mod common;
 
 use billings_core::model::customer::{CustomerInput, CustomerKind};
-use billings_core::model::offer::{Offer, OfferStatus};
+use billings_core::model::offer::{Offer, OfferState, OfferStatus};
 use billings_core::model::project::{Project, ProjectInput};
 use billings_core::model::recurring::{PeriodMode, RecurringInput};
 use common::offer_setup::{accepted_offer, item, messages, offer_input, open_offer};
@@ -178,4 +178,26 @@ fn recurring_invoice_blocks_the_move() {
                 .to_string()
         )]
     );
+}
+
+#[test]
+fn move_takes_expired_offers_along() {
+    let (t, o, other) = setup();
+    // „Abgelaufen“ ist kein eigener Status: offen, aber nicht mehr gültig.
+    let mut past = offer_input(
+        &o,
+        vec![item("Basis", dec!(1), dec!(500), dec!(19))],
+        vec![],
+    );
+    past.offer_date = d(2020, 1, 1);
+    past.valid_until = d(2020, 1, 31);
+    t.core.offers().update_draft(o.id, past).unwrap();
+    assert_eq!(
+        t.core.offers().get(o.id).unwrap().state,
+        OfferState::Expired
+    );
+    update(&t, &o, moved_to(&t, &o, other, true)).unwrap();
+    let moved = t.core.offers().get(o.id).unwrap();
+    assert_eq!(moved.customer_id, other);
+    assert_eq!(moved.state, OfferState::Expired);
 }

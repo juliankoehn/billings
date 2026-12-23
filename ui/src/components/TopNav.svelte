@@ -24,7 +24,7 @@
       value: "documents",
       label: "Vorgänge",
       entries: [
-        { href: "#/invoices", label: "Rechnungen", match: ["invoices", "invoice"] },
+        { href: "#/invoices", label: "Rechnungen", match: ["invoices", "invoice", "recurring", "recurringEdit"] },
         { href: "#/offers", label: "Angebote", match: ["offers", "offer"] },
       ],
     },

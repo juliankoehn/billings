@@ -12,6 +12,7 @@ pub mod numbering;
 pub mod payment;
 pub mod pdf;
 pub mod period;
+pub mod period_text;
 pub mod services;
 pub mod tax;
 

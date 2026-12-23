@@ -9,6 +9,7 @@ mod environment;
 mod integrations;
 mod mail;
 mod mail_clients;
+mod recurring;
 mod secrets;
 
 use billings_core::Core;
@@ -157,6 +158,13 @@ pub fn run() {
             mail::mail_settings_save,
             mail::invoices_compose_mail,
             mail::offers_compose_mail,
+            recurring::recurring_list,
+            recurring::recurring_get,
+            recurring::recurring_create,
+            recurring::recurring_update,
+            recurring::recurring_delete,
+            recurring::recurring_from_invoice,
+            recurring::recurring_generate,
             commands::invoices_list,
             commands::invoices_get,
             commands::invoices_create_draft,

@@ -3,6 +3,7 @@
   import { Toast, ToastAction, ToastClose, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/svelte/toast"
   import TopNav from "./components/TopNav.svelte"
   import { toast } from "./lib/toast"
+  import { generateDue } from "./lib/recurring"
   import UpdateNotice from "./components/UpdateNotice.svelte"
   import { createUpdateState } from "./lib/update.svelte"
   import { restartApp, startAutoUpdate } from "./lib/updater"
@@ -21,6 +22,8 @@
   import Invoices from "./routes/Invoices.svelte"
   import OfferEditor from "./routes/OfferEditor.svelte"
   import Offers from "./routes/Offers.svelte"
+  import Recurring from "./routes/Recurring.svelte"
+  import RecurringEditor from "./routes/RecurringEditor.svelte"
   import Report from "./routes/Report.svelte"
   import Products from "./routes/Products.svelte"
   import ProjectDetail from "./routes/ProjectDetail.svelte"
@@ -39,6 +42,7 @@
   const timer = createTimer(untrack(() => props.api))
   setTimer(timer)
   onMount(() => void timer.refresh())
+  onMount(() => void generateDue(untrack(() => props.api)))
   onDestroy(() => timer.destroy())
   const activities = createActivityCenter(untrack(() => props.api))
   setActivities(activities)
@@ -55,6 +59,10 @@
       <Invoices />
     {:else if router.route.name === "invoice"}
       {#key router.route.id}<InvoiceEditor id={router.route.id} />{/key}
+    {:else if router.route.name === "recurring"}
+      <Recurring />
+    {:else if router.route.name === "recurringEdit"}
+      {#key `${router.route.id}:${router.route.invoiceId}`}<RecurringEditor id={router.route.id} invoiceId={router.route.invoiceId} />{/key}
     {:else if router.route.name === "companies"}
       <Companies />
     {:else if router.route.name === "companyNew"}

@@ -46,12 +46,13 @@ impl MailService<'_> {
             .core
             .conn()
             .query_row(
-                "SELECT client, account FROM mail_settings WHERE machine_id = ?1",
+                "SELECT client, account, offer_account FROM mail_settings WHERE machine_id = ?1",
                 [self.core.machine_id().to_string()],
                 |r| {
                     Ok(MailSettings {
                         client: r.get(0)?,
                         account: r.get(1)?,
+                        offer_account: r.get(2)?,
                     })
                 },
             )
@@ -59,16 +60,28 @@ impl MailService<'_> {
         Ok(stored.unwrap_or_default())
     }
 
-    /// Ohne Mailprogramm wird auch das Konto verworfen.
+    /// Ohne Mailprogramm werden auch die Konten verworfen.
     pub fn set_settings(&self, settings: MailSettings) -> Result<MailSettings> {
         let client = clean(settings.client);
         let account = client.as_ref().and_then(|_| clean(settings.account));
+        let offer_account = client.as_ref().and_then(|_| clean(settings.offer_account));
         self.core.conn().execute(
-            "INSERT INTO mail_settings (machine_id, client, account) VALUES (?1, ?2, ?3)
-             ON CONFLICT(machine_id) DO UPDATE SET client = excluded.client, account = excluded.account",
-            params![self.core.machine_id().to_string(), client, account],
+            "INSERT INTO mail_settings (machine_id, client, account, offer_account)
+             VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(machine_id) DO UPDATE SET client = excluded.client,
+               account = excluded.account, offer_account = excluded.offer_account",
+            params![
+                self.core.machine_id().to_string(),
+                client,
+                account,
+                offer_account
+            ],
         )?;
-        Ok(MailSettings { client, account })
+        Ok(MailSettings {
+            client,
+            account,
+            offer_account,
+        })
     }
 
     /// Baut die Mail zu einer gestellten Rechnung aus der Vorlage; das PDF ist der Anhang.
@@ -129,7 +142,10 @@ impl MailService<'_> {
             subject: render(&settings.offer_mail_subject, &vars),
             body: render(&settings.offer_mail_body, &vars),
             attachment,
-            account: self.settings()?.account,
+            account: {
+                let own = self.settings()?;
+                own.offer_account.or(own.account)
+            },
         })
     }
 

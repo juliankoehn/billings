@@ -16,6 +16,7 @@
   import AttentionField from "../components/recipient/AttentionField.svelte"
   import RecipientPicker from "../components/recipient/RecipientPicker.svelte"
   import LineItems from "../components/LineItems.svelte"
+  import ProjectDialog from "../components/project/ProjectDialog.svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
   import TextField from "../components/TextField.svelte"
   import AcceptDialog from "../components/offer/AcceptDialog.svelte"
@@ -77,6 +78,7 @@
   let billOpen = $state(false)
   let installmentOpen = $state(false)
   let confirmOpen = $state(false)
+  let projectOpen = $state(false)
   let busy = $state(false)
   let timer: ReturnType<typeof setTimeout> | undefined
   let ready = false
@@ -311,6 +313,12 @@
     }
   }
 
+  /** Gleich auswählen; gespeichert wird es wie jede andere Änderung am Angebot. */
+  function projectCreated(project: Project) {
+    projects = [...projects, project]
+    projectId = project.id
+  }
+
   async function duplicate() {
     if (busy) return
     busy = true
@@ -442,7 +450,7 @@
         <div class="row">
           <RecipientPicker bind:customerId bind:attentionId disabled={!editable} error={errors.for("customerId")} />
           <AttentionField recipientId={customerId} bind:attentionId disabled={!editable} error={errors.for("attentionId")} />
-          {#if projects.length || projectId}
+          {#if projects.length || projectId || (editable && customerId)}
             <Field invalid={errors.for("projectId") ? true : undefined}>
               <FieldLabel>Projekt</FieldLabel>
               <Select
@@ -458,6 +466,9 @@
                 </SelectContent>
               </Select>
               <FieldError>{errors.for("projectId")}</FieldError>
+              {#if editable && customerId}
+                <Button type="button" onclick={() => (projectOpen = true)}>Neues Projekt</Button>
+              {/if}
             </Field>
           {/if}
           <Field>
@@ -497,6 +508,7 @@
     <PdfPreview invoiceId={id} version={previewVersion} load={api.offersPreview} />
   </div>
 
+  <ProjectDialog bind:open={projectOpen} project={null} {customerId} onsaved={projectCreated} />
   <AcceptDialog bind:open={acceptOpen} {offer} onaccept={accept} />
   <InstallmentDialog
     bind:open={installmentOpen}

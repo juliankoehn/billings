@@ -57,6 +57,14 @@
     return [...byToken].map(([t, f]) => ({ token: t, label: f.label }))
   }
 
+  const PERIOD_VARIABLES = [
+    { token: "{Leistungszeitraum}", label: "Leistungszeitraum" },
+    { token: "{Monat}", label: "Monat" },
+    { token: "{Quartal}", label: "Quartal" },
+    { token: "{Jahr}", label: "Jahr" },
+    { token: "{letzter Monat}", label: "Letzter Monat" },
+  ]
+
   /** Menügruppen je Modell, dazu der Ansprechpartner aus festen Werten und Kontaktfeldern. */
   export function placeholderGroups(models: CustomModel[], lists: CustomField[][]): { groups: Group[]; known: Set<string> } {
     const groups: Group[] = models.map((model, i) => ({
@@ -111,7 +119,10 @@
   onMount(async () => {
     const models = scopeModels(scope)
     const lists = await Promise.all(models.map((m) => api.customFields(m)))
-    menu = placeholderGroups(models, lists.map(activeFields))
+    const fields = placeholderGroups(models, lists.map(activeFields))
+    // Zeitraum-Variablen kennen nur Rechnungen (und ihre Vorlagen).
+    if (scope === "invoice") fields.groups.push({ id: "period", label: "Zeitraum", items: PERIOD_VARIABLES })
+    menu = fields
   })
 
   const hint = $derived(menu ? unknownHint(unknownPlaceholders(value, menu.known)) : "")

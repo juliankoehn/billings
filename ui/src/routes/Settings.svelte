@@ -93,12 +93,14 @@
   let mailAccounts = $state<MailAccount[]>([])
   let mailClient = $state(NO_CHOICE)
   let mailAccount = $state(NO_CHOICE)
+  let offerAccount = $state(NO_CHOICE)
   let savedMail: MailSettings = { client: null, account: null }
   const mailInfo = $derived(mailClients.find((c) => c.id === mailClient))
 
   async function loadAccounts(client: string) {
     mailAccounts = client === NO_CHOICE ? [] : await api.mailAccounts(client).catch(() => [])
     if (!mailAccounts.some((a) => a.id === mailAccount)) mailAccount = NO_CHOICE
+    if (!mailAccounts.some((a) => a.id === offerAccount)) offerAccount = NO_CHOICE
   }
 
   async function loadMail() {
@@ -109,6 +111,7 @@
     mailAccount = current.account ?? NO_CHOICE
     await loadAccounts(mailClient)
     mailAccount = current.account ?? NO_CHOICE
+    offerAccount = current.offerAccount ?? NO_CHOICE
   }
 
   let version = $state<string | null>(null)
@@ -143,6 +146,7 @@
         savedMail = await api.mailSettingsSave({
           client: mailClient === NO_CHOICE ? null : mailClient,
           account: mailClient === NO_CHOICE || mailAccount === NO_CHOICE ? null : mailAccount,
+          offerAccount: mailClient === NO_CHOICE || offerAccount === NO_CHOICE ? null : offerAccount,
         })
       }
       if (nextNumber && nextNumber !== savedNext) savedNext = (await api.sequenceSetNext(nextNumber)).nextNumber
@@ -254,18 +258,32 @@
               </Field>
               {#if mailInfo?.supportsAccounts}
                 <Field class="wide">
-                  <FieldLabel>Bevorzugtes Konto</FieldLabel>
+                  <FieldLabel>Konto für Rechnungen</FieldLabel>
                   <Select
                     bind:value={mailAccount}
                     items={[{ value: NO_CHOICE, label: "Standardkonto des Mailprogramms" }, ...mailAccounts.map((a) => ({ value: a.id, label: a.label }))]}
                   >
-                    <SelectTrigger aria-label="Bevorzugtes Konto"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="Konto für Rechnungen"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value={NO_CHOICE}>Standardkonto des Mailprogramms</SelectItem>
                       {#each mailAccounts as a (a.id)}<SelectItem value={a.id}>{a.label}</SelectItem>{/each}
                     </SelectContent>
                   </Select>
-                  <FieldDescription>Von diesem Konto wird die Mail abgesendet.</FieldDescription>
+                  <FieldDescription>Von diesem Konto werden Rechnungen abgesendet.</FieldDescription>
+                </Field>
+                <Field class="wide">
+                  <FieldLabel>Konto für Angebote</FieldLabel>
+                  <Select
+                    bind:value={offerAccount}
+                    items={[{ value: NO_CHOICE, label: "Wie Rechnungen" }, ...mailAccounts.map((a) => ({ value: a.id, label: a.label }))]}
+                  >
+                    <SelectTrigger aria-label="Konto für Angebote"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NO_CHOICE}>Wie Rechnungen</SelectItem>
+                      {#each mailAccounts as a (a.id)}<SelectItem value={a.id}>{a.label}</SelectItem>{/each}
+                    </SelectContent>
+                  </Select>
+                  <FieldDescription>Von diesem Konto werden Angebote abgesendet.</FieldDescription>
                 </Field>
               {/if}
               <TextField

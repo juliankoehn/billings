@@ -2,6 +2,7 @@
   import DocumentsSwitch from "../components/DocumentsSwitch.svelte"
   import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/svelte/segmented-control"
   import { onMount } from "svelte"
+  import { generateDue } from "../lib/recurring"
   import ColumnPicker from "../components/custom/ColumnPicker.svelte"
   import CustomFilters from "../components/custom/CustomFilters.svelte"
   import InvoiceTable from "../components/InvoiceTable.svelte"
@@ -24,6 +25,8 @@
   const custom = new CustomList(api, "invoices")
 
   async function reload() {
+    // Erst fällige Entwürfe anlegen, damit sie in der Liste stehen.
+    await generateDue(api)
     invoices = await api.invoicesList()
     loaded = true
   }
@@ -46,6 +49,7 @@
 
 <header class="page-header">
   <h1>Vorgänge</h1>
+  <a class="recurring" href="#/recurring">Wiederkehrend</a>
 </header>
 
 <MoneyStrip
@@ -88,6 +92,10 @@
 />
 
 <style>
+  .recurring {
+    color: inherit;
+    font-weight: 600;
+  }
   .toolbar {
     display: flex;
     justify-content: space-between;

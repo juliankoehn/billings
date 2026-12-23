@@ -16,6 +16,7 @@ pub mod mail;
 pub mod offer;
 pub mod offer_pdf;
 pub mod project;
+pub mod recurring;
 pub mod report;
 pub mod report_export;
 pub mod settings;
@@ -122,6 +123,10 @@ impl Core {
 
     pub fn contacts(&self) -> contact::ContactService<'_> {
         contact::ContactService { core: self }
+    }
+
+    pub fn recurring(&self) -> recurring::RecurringService<'_> {
+        recurring::RecurringService { core: self }
     }
 
     pub fn mail(&self) -> mail::MailService<'_> {

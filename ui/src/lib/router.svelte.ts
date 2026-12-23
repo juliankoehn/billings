@@ -3,6 +3,9 @@ import { flushSync, getContext, setContext } from "svelte"
 export type Route =
   | { name: "invoices" }
   | { name: "invoice"; id: string }
+  | { name: "recurring" }
+  /** `id` `null`: neue Vorlage, ggf. aus der Rechnung `invoiceId`. */
+  | { name: "recurringEdit"; id: string | null; invoiceId: string | null }
   | { name: "companies" }
   | { name: "company"; id: string }
   | { name: "companyNew" }
@@ -26,6 +29,9 @@ export function parseHash(hash: string): Route {
   switch (parts[0]) {
     case "invoices":
       return parts[1] ? { name: "invoice", id: parts[1] } : { name: "invoices" }
+    case "recurring":
+      if (parts[1] === "new") return { name: "recurringEdit", id: null, invoiceId: parts[2] ?? null }
+      return parts[1] ? { name: "recurringEdit", id: parts[1], invoiceId: null } : { name: "recurring" }
     case "companies":
       if (parts[1] === "new") return { name: "companyNew" }
       return parts[1] ? { name: "company", id: parts[1] } : { name: "companies" }

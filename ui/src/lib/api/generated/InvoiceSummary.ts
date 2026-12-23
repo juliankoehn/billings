@@ -2,4 +2,8 @@
 import type { InvoiceKind } from "./InvoiceKind";
 import type { InvoiceStatus } from "./InvoiceStatus";
 
-export type InvoiceSummary = { id: string, customerId: string, status: InvoiceStatus, kind: InvoiceKind, number: string | null, customerName: string, invoiceDate: string, grossTotal: string, dueDate: string, paidOn: string | null, relatedId: string | null, relatedNumber: string | null, projectId: string | null, projectName: string | null, offerId: string | null, };
+export type InvoiceSummary = { id: string, customerId: string, status: InvoiceStatus, kind: InvoiceKind, number: string | null, customerName: string, invoiceDate: string, grossTotal: string, dueDate: string, paidOn: string | null, relatedId: string | null, relatedNumber: string | null, projectId: string | null, projectName: string | null, offerId: string | null, 
+/**
+ * Aus einer wiederkehrenden Vorlage erzeugt und noch nicht gestellt.
+ */
+dueRecurring: boolean, };

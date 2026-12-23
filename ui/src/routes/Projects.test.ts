@@ -31,16 +31,64 @@ test("budget bar warns at 80 percent", async () => {
   expect(meter.closest("[data-level]")).toHaveAttribute("data-level", "warn")
 })
 
-test("hides closed projects until switched on", async () => {
+async function choose(user: ReturnType<typeof userEvent.setup>, filter: string, option: string) {
+  await user.click(screen.getByRole("combobox", { name: filter }))
+  await user.click(await screen.findByRole("option", { name: option }))
+}
+
+const projectNames = (table: HTMLElement) =>
+  within(table).getAllByRole("row").slice(1).map((r) => r.querySelector("td a")?.textContent?.trim())
+
+test("filters by status, active by default", async () => {
   const { api, acme } = await seedProjects()
   await api.projectsCreate(projectInput(acme.id, "Laufend"))
   await api.projectsCreate(projectInput(acme.id, "Fertig", { status: "closed" }))
   start("#/projects", api)
   const table = await screen.findByRole("table", { name: "Projekte" })
   await within(table).findByText("Laufend")
-  expect(within(table).queryByText("Fertig")).not.toBeInTheDocument()
-  await userEvent.setup().click(screen.getByRole("switch", { name: "Abgeschlossene zeigen" }))
-  expect(await within(table).findByText("Fertig")).toBeInTheDocument()
+  expect(projectNames(table)).toEqual(["Laufend"])
+  const user = userEvent.setup()
+  await choose(user, "Status", "Abgeschlossen")
+  await vi.waitFor(() => expect(projectNames(table)).toEqual(["Fertig"]))
+  await choose(user, "Status", "Alle")
+  await vi.waitFor(() => expect(projectNames(table).sort()).toEqual(["Fertig", "Laufend"]))
+})
+
+test("filters by customer", async () => {
+  const { api, acme } = await seedProjects()
+  const other = (await api.customersList())[1]
+  await api.projectsCreate(projectInput(acme.id, "Für ACME"))
+  await api.projectsCreate(projectInput(other.id, "Für Andere"))
+  start("#/projects", api)
+  const table = await screen.findByRole("table", { name: "Projekte" })
+  await within(table).findByText("Für Andere")
+  const user = userEvent.setup()
+  await choose(user, "Kunde", "Andere AG")
+  await vi.waitFor(() => expect(projectNames(table)).toEqual(["Für Andere"]))
+  await choose(user, "Kunde", "Alle Kunden")
+  await vi.waitFor(() => expect(projectNames(table)).toHaveLength(2))
+})
+
+test("sorts by name, customer, end date and open amount", async () => {
+  const { api, acme } = await seedProjects()
+  const other = (await api.customersList())[1]
+  await api.projectsCreate(projectInput(other.id, "Alpha"))
+  await api.projectsCreate(projectInput(acme.id, "Gamma", { endDate: "2027-03-01" }))
+  const beta = await api.projectsCreate(projectInput(acme.id, "Beta", { endDate: "2027-01-01" }))
+  await issuedInvoice(api, acme.id, beta.id, "1")
+  start("#/projects", api)
+  const table = await screen.findByRole("table", { name: "Projekte" })
+  await within(table).findByText("Alpha")
+  const user = userEvent.setup()
+  const expectOrder = async (option: string, names: string[]) => {
+    await choose(user, "Sortieren nach", option)
+    await vi.waitFor(() => expect(projectNames(table)).toEqual(names))
+  }
+  await expectOrder("Name", ["Alpha", "Beta", "Gamma"])
+  await expectOrder("Kunde", ["Beta", "Gamma", "Alpha"])
+  await expectOrder("Enddatum", ["Beta", "Gamma", "Alpha"])
+  await expectOrder("Name", ["Alpha", "Beta", "Gamma"])
+  await expectOrder("Offener Betrag", ["Beta", "Alpha", "Gamma"])
 })
 
 test("shows overdue end date", async () => {

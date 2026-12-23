@@ -187,16 +187,19 @@ fn settings_default_to_none_and_roundtrip_per_machine() {
         .set_settings(MailSettings {
             client: Some("apple-mail".into()),
             account: Some("  ich@example.de ".into()),
+            offer_account: Some(" angebot@example.de ".into()),
         })
         .unwrap();
     let s = t.core.mail().settings().unwrap();
     assert_eq!(s.client.as_deref(), Some("apple-mail"));
     assert_eq!(s.account.as_deref(), Some("ich@example.de"));
+    assert_eq!(s.offer_account.as_deref(), Some("angebot@example.de"));
     t.core
         .mail()
         .set_settings(MailSettings {
             client: None,
             account: Some("x".into()),
+            offer_account: Some("y".into()),
         })
         .unwrap();
     assert_eq!(t.core.mail().settings().unwrap(), MailSettings::default());
@@ -230,6 +233,7 @@ fn compose_renders_template_and_hands_over_pdf() {
         .set_settings(MailSettings {
             client: Some("memory".into()),
             account: Some("ich@example.de".into()),
+            offer_account: Some("angebot@example.de".into()),
         })
         .unwrap();
     let mail = MemoryMail::new("memory", vec![]);
@@ -360,4 +364,27 @@ fn parses_osascript_lists() {
         vec!["a@x.de", "b@y.de"]
     );
     assert!(parse_applescript_list("  \n").is_empty());
+}
+
+#[test]
+fn offers_use_their_own_account_or_fall_back_to_the_invoice_account() {
+    let t = issuing_core();
+    let id = open_offer(&t, "einkauf@acme.de");
+    t.core.offers().finalize(id, d(2026, 12, 1)).unwrap();
+    let choose = |offer_account: Option<&str>| {
+        t.core
+            .mail()
+            .set_settings(MailSettings {
+                client: Some("memory".into()),
+                account: Some("rechnung@example.de".into()),
+                offer_account: offer_account.map(Into::into),
+            })
+            .unwrap();
+        t.core.mail().prepare_offer(id).unwrap().account
+    };
+    assert_eq!(
+        choose(Some("angebot@example.de")).as_deref(),
+        Some("angebot@example.de")
+    );
+    assert_eq!(choose(None).as_deref(), Some("rechnung@example.de"));
 }

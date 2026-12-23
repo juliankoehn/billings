@@ -359,6 +359,14 @@
     router.navigate(`#/invoices/${copy.id}`)
   }
 
+  async function useAsTemplate() {
+    if (!readOnly && !(await flush())) {
+      toast("Bitte zuerst die markierten Eingaben korrigieren")
+      return
+    }
+    router.navigate(`#/recurring/new/${id}`)
+  }
+
   async function markPaid(paidOn: string) {
     load(await api.invoicesMarkPaid(id, paidOn))
     toast("Als bezahlt markiert")
@@ -416,7 +424,10 @@
         <Button onclick={() => savePdf(id)}>PDF speichern unter…</Button>
         {#if mailReady && invoice.pdfFile}<Button onclick={() => composeMail(id)}>Per Mail senden</Button>{/if}
         {#if invoice.xmlFile}<Button onclick={() => api.invoicesRevealXml(id).catch((e) => toast("XML nicht gefunden", { description: toApiError(e).message }))}>E-Rechnung (XML) zeigen</Button>{/if}
-        {#if invoice.kind === "invoice"}<Button onclick={duplicate}>Duplizieren</Button>{/if}
+        {#if invoice.kind === "invoice"}
+          <Button onclick={duplicate}>Duplizieren</Button>
+          <Button onclick={useAsTemplate}>Als Vorlage übernehmen</Button>
+        {/if}
         {#if isClaim(invoice.kind) && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}
         {#if invoice.status === "paid"}<Button onclick={markUnpaid}>Zahlung zurücknehmen</Button>{/if}
         {#if isClaim(invoice.kind) && (invoice.status === "issued" || invoice.status === "paid")}
@@ -435,6 +446,7 @@
         {/if}
       {:else}
         <Button onclick={duplicate}>Duplizieren</Button>
+        {#if invoice.kind === "invoice"}<Button onclick={useAsTemplate}>Als Vorlage übernehmen</Button>{/if}
         <Button data-variant="solid" onclick={startIssue} disabled={busy}>Rechnung stellen</Button>
       {/if}
     </div>

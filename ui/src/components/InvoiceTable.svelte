@@ -139,7 +139,10 @@
         <td>{formatDate(inv.invoiceDate)}</td>
         <td>{inv.status === "paid" && inv.paidOn ? `bez. ${formatDate(inv.paidOn)}` : inv.status === "draft" ? "—" : formatDate(inv.dueDate)}</td>
         <td class="num amount-cell">{formatMoney(inv.grossTotal)}</td>
-        <td><StatusBadge status={inv.status} overdue={isOverdue(inv, today)} /></td>
+        <td>
+          <StatusBadge status={inv.status} overdue={isOverdue(inv, today)} />
+          {#if inv.dueRecurring}<span class="due">Fällig</span>{/if}
+        </td>
         {#if custom}<CustomCells {custom} id={inv.id} />{/if}
         <td class="num">
           <Menu onAction={(value) => act(inv, value)}>
@@ -195,6 +198,12 @@
 {/if}
 
 <style>
+  .due {
+    margin-left: 0.35rem;
+    color: var(--alert);
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
   .label-link {
     display: inline-block;
   }

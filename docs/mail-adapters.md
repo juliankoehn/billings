@@ -5,7 +5,7 @@ Anhang im Mailprogramm, abgesendet wird dort. Es gibt keinen SMTP-Versand.
 
 ## Ablauf
 
-1. Einstellungen → *E-Mail-Versand*: Mailprogramm, bevorzugtes Konto (nur wo der Adapter Konten kennt) und die
+1. Einstellungen → *E-Mail-Versand*: Mailprogramm, Konten für Rechnungen und Angebote (nur wo der Adapter Konten kennt; Angebote sonst wie Rechnungen) und die
    Vorlage (Betreff und Text mit Platzhaltern `{Nummer}`, `{Kunde}`, `{Betrag}`, `{Datum}`, `{Faellig}`, `{Firma}`).
    Unbekannte Platzhalter bleiben unverändert stehen.
 2. Ist ein Mailprogramm gewählt, zeigt die gestellte Rechnung den Button „Per Mail senden“.

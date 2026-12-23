@@ -45,7 +45,7 @@ test("every control on the project list, project page and project dialog has a n
   const view = render(App, { props: { api } })
   await screen.findByRole("table", { name: "Projekte" })
   await tick()
-  expect(named()).toEqual(expect.arrayContaining(["Neues Projekt", "Abgeschlossene zeigen", "Budget Relaunch"]))
+  expect(named()).toEqual(expect.arrayContaining(["Neues Projekt", "Status", "Kunde", "Sortieren nach", "Budget Relaunch"]))
   view.unmount()
 
   window.location.hash = `#/projects/${p.id}`

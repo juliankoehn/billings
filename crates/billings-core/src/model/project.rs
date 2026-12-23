@@ -137,6 +137,10 @@ pub struct ProjectInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub contacts: Option<Vec<ProjectContactInput>>,
+    /// Beim Wechsel des Empfängers die Angebote des Projekts mitnehmen.
+    #[serde(default)]
+    #[ts(optional, as = "Option<bool>")]
+    pub move_offers: bool,
 }
 
 impl ProjectInput {
@@ -177,6 +181,7 @@ impl Default for ProjectInput {
             rates: Vec::new(),
             custom: None,
             contacts: None,
+            move_offers: false,
         }
     }
 }

@@ -172,3 +172,48 @@ test("project of a private contact links to the contact", async () => {
   const table = await screen.findByRole("table", { name: "Projekte" })
   await vi.waitFor(() => expect(within(table).getByRole("link", { name: "Erika Muster" })).toHaveAttribute("href", `#/contacts/${erika.id}`))
 })
+
+async function offerProject() {
+  const { api, acme } = await seedProjects()
+  const other = (await api.customersList()).find((c) => c.companyName === "Andere AG")!
+  const project = await api.projectsCreate(projectInput(acme.id, "Relaunch"))
+  const draft = await api.offersCreateDraft(acme.id)
+  await api.offersUpdateDraft(draft.id, {
+    ...draft, expectedUpdatedAt: draft.updatedAt, projectId: project.id,
+    lines: [{ kind: "item", articleId: null, title: "Basis", description: "", quantity: "1", unitCode: "HUR", unitPrice: "500", taxRate: "19", optional: false }],
+  })
+  const offer = await api.offersFinalize(draft.id)
+  return { api, acme, other, project, offer }
+}
+
+async function changeRecipient(api: FakeApi, projectId: string) {
+  start(`#/projects/${projectId}`, api)
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Bearbeiten" }))
+  const dialog = await screen.findByRole("dialog", { name: "Projekt bearbeiten" })
+  const box = within(dialog).getByRole("combobox", { name: "Empfänger" })
+  await user.clear(box)
+  await user.type(box, "Andere")
+  await user.click(await screen.findByRole("option", { name: "Andere AG" }))
+  await user.click(within(dialog).getByRole("button", { name: "Speichern" }))
+  return { user, dialog }
+}
+
+test("moving a project with offers asks before saving", async () => {
+  const { api, other, project, offer } = await offerProject()
+  const { user, dialog } = await changeRecipient(api, project.id)
+  expect(await within(dialog).findByText(`1 Angebot wird mit zu Andere AG verschoben: ${offer.number}.`)).toBeInTheDocument()
+  expect(api.calls.projectsUpdate ?? []).toHaveLength(0)
+  await user.click(within(dialog).getByRole("button", { name: "Mit Angeboten verschieben" }))
+  await vi.waitFor(() => expect(api.calls.projectsUpdate?.at(-1)?.[1]).toMatchObject({ customerId: other.id, moveOffers: true }))
+  expect((await api.offersGet(offer.id)).customerId).toBe(other.id)
+})
+
+test("a project with an accepted offer cannot be moved and says why", async () => {
+  const { api, acme, project, offer } = await offerProject()
+  await api.offersAccept(offer.id, [])
+  const { dialog } = await changeRecipient(api, project.id)
+  expect(await within(dialog).findByText("Projekt hat angenommene Angebote – Kunde kann nicht mehr geändert werden")).toBeInTheDocument()
+  expect(within(dialog).queryByRole("button", { name: "Mit Angeboten verschieben" })).not.toBeInTheDocument()
+  expect((await api.projectsGet(project.id)).customerId).toBe(acme.id)
+})

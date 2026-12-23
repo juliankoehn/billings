@@ -1430,7 +1430,15 @@ export function createFakeApi(
       track("projectsUpdate", [projectId, input])
       const current = projects.get(projectId)
       if (!current) throw notFound()
-      const { custom, ...fields } = input
+      const { custom, moveOffers, ...fields } = input
+      if (current.customerId !== input.customerId) {
+        const linked = [...offers.values()].filter((o) => o.projectId === projectId)
+        const blocked = (reason: string) => validation("customerId", `Projekt hat ${reason} – Kunde kann nicht mehr geändert werden`)
+        if (linked.some((o) => o.status === "accepted")) throw blocked("angenommene Angebote")
+        if (linked.length && !moveOffers) throw blocked("Angebote")
+        const name = displayName(await this.customersGet(input.customerId))
+        for (const o of linked) Object.assign(o, { customerId: input.customerId, customerName: name, attentionId: null })
+      }
       const p = buildProject(projectId, { ...fields, color: input.color || current.color }, current.createdAt, current)
       customStore.write("project", projectId, custom, true)
       projects.set(projectId, p)

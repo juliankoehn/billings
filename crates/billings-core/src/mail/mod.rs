@@ -35,7 +35,7 @@ pub struct MailClientInfo {
     pub supports_accounts: bool,
 }
 
-/// Wahl dieses Rechners: Mailprogramm und bevorzugtes Konto (jeweils `None` = keine Wahl).
+/// Wahl dieses Rechners: Mailprogramm und bevorzugte Konten (jeweils `None` = keine Wahl).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -44,6 +44,10 @@ pub struct MailSettings {
     pub client: Option<String>,
     #[ts(optional = nullable)]
     pub account: Option<String>,
+    /// Konto für Angebote; `None` = wie Rechnungen (`account`).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub offer_account: Option<String>,
 }
 
 /// Eine vorbereitete Mail mit genau einem Anhang.

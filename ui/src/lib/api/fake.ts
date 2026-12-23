@@ -256,7 +256,7 @@ export function createFakeApi(
 ): BillingsApi & { calls: Record<string, unknown[][]>; setContact(c: Contact): void; removeContact(id: string): void } {
   const today = seed.today ?? "2026-12-01"
   let settings: Settings = { ...defaultSettings(), ...seed.settings }
-  let mailSettings: MailSettings = { client: null, account: null }
+  let mailSettings: MailSettings = { client: null, account: null, offerAccount: null }
   const mailClients: MailClientInfo[] = seed.mailClients ?? [{ id: "fake-mail", name: "Test-Mail", available: true, supportsAccounts: true }]
   const mailAccounts: MailAccount[] = seed.mailAccounts ?? [{ id: "ich@example.de", label: "ich@example.de" }]
   let sequence: NumberSequence = { nextNumber: seed.nextNumber ?? 1, year: null }
@@ -1369,7 +1369,7 @@ export function createFakeApi(
     async mailSettingsSave(m) {
       track("mailSettingsSave", [m])
       const client = m.client?.trim() || null
-      mailSettings = { client, account: client ? m.account?.trim() || null : null }
+      mailSettings = { client, account: client ? m.account?.trim() || null : null, offerAccount: client ? m.offerAccount?.trim() || null : null }
       return { ...mailSettings }
     },
     async invoicesRevealXml(invoiceId) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.15](https://github.com/juliankoehn/billings/compare/v0.1.14...v0.1.15) (2026-12-23)
+
+
+### Features
+
+* wiederkehrende Rechnungen, Projektfilter, Angebotskonto und Projekt aus Angebot ([#52](https://github.com/juliankoehn/billings/issues/52)) ([51afd1f](https://github.com/juliankoehn/billings/commit/51afd1fcdce91672b2b37dcf7826dd41964759f4))
+
 ## [0.1.14](https://github.com/juliankoehn/billings/compare/v0.1.13...v0.1.14) (2026-12-22)
 
 

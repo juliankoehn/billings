@@ -41,15 +41,28 @@ pub(crate) fn links(
     Ok(out)
 }
 
-/// Die Person mit ihren Angaben bei `company`. Bei der Hauptfirma sind das ihre eigenen.
+/// Verteilt die gelesenen Einträge: Einer zur Hauptfirma trägt nur abweichende Kontaktdaten.
+pub(super) fn assign_links(person: &mut Customer, links: Vec<CompanyLink>) {
+    let (main, others): (Vec<_>, Vec<_>) = links
+        .into_iter()
+        .partition(|l| person.company_id == Some(l.company_id));
+    person.main_company_details = main.into_iter().next();
+    person.other_companies = others;
+}
+
+/// Die Person mit ihren Angaben bei `company`. Bei der Hauptfirma sind das ihre eigenen,
+/// außer den Abweichungen in `main_company_details`.
 pub(crate) fn at_company(mut person: Customer, company: Uuid) -> Customer {
     if let Some(link) = person
-        .other_companies
+        .main_company_details
         .iter()
+        .chain(&person.other_companies)
         .find(|l| l.company_id == company)
         .cloned()
     {
-        person.position = link.position;
+        if person.company_id != Some(company) {
+            person.position = link.position;
+        }
         if !link.email.is_empty() {
             person.email = link.email;
         }
@@ -62,7 +75,8 @@ pub(crate) fn at_company(mut person: Customer, company: Uuid) -> Customer {
 
 /// Wechselt die Hauptfirma: Ohne neue rückt die älteste weitere Firma nach. War die neue schon
 /// eine weitere, übernimmt die Person deren Angaben, soweit `input` das Feld nicht selbst
-/// ändert. E-Mail und Telefon bleiben, wenn das Adressbuch sie führt (`linked`).
+/// ändert. E-Mail und Telefon bleiben, wenn das Adressbuch sie führt (`linked`); abweichende
+/// hält dann [`move_links`] fest.
 pub(super) fn settle_company(current: &Customer, input: &mut CustomerInput, linked: bool) {
     if input.kind != CustomerKind::Person || input.company_id == current.company_id {
         return;
@@ -87,6 +101,67 @@ pub(super) fn settle_company(current: &Customer, input: &mut CustomerInput, link
     }
 }
 
+/// Zieht die Einträge nach, wenn `input` die Hauptfirma wechselt: Der alte Eintrag entfällt, der
+/// neue ebenso, außer seine Kontaktdaten weichen vom Adressbuch ab. Ändert der Wechsel die
+/// E-Mail oder das Telefon am Kontakt, behalten übrige Firmen ohne eigene Angabe die bisherige.
+pub(super) fn move_links(
+    conn: &Connection,
+    current: &Customer,
+    input: &CustomerInput,
+    linked: bool,
+) -> Result<()> {
+    if input.company_id == current.company_id {
+        return Ok(());
+    }
+    if let Some(old) = current.company_id {
+        drop_link(conn, current.id, old)?;
+    }
+    let Some(company) = input.company_id else {
+        return Ok(());
+    };
+    if linked {
+        conn.execute(
+            "UPDATE contact_companies SET position = '' WHERE person_id = ?1 AND company_id = ?2",
+            params![current.id.to_string(), company.to_string()],
+        )?;
+        drop_empty_link(conn, current.id, company)?;
+    } else {
+        drop_link(conn, current.id, company)?;
+    }
+    if input.email != current.email {
+        conn.execute(
+            "UPDATE contact_companies SET email = ?2 WHERE person_id = ?1 AND email = ''",
+            params![current.id.to_string(), current.email],
+        )?;
+    }
+    if input.phone != current.phone {
+        conn.execute(
+            "UPDATE contact_companies SET phone = ?2 WHERE person_id = ?1 AND phone = ''",
+            params![current.id.to_string(), current.phone],
+        )?;
+    }
+    Ok(())
+}
+
+/// Entfernt den Eintrag zur Hauptfirma, wenn er nichts Abweichendes mehr trägt.
+fn drop_empty_link(conn: &Connection, person: Uuid, company: Uuid) -> Result<()> {
+    conn.execute(
+        "DELETE FROM contact_companies
+         WHERE person_id = ?1 AND company_id = ?2 AND email = '' AND phone = ''",
+        params![person.to_string(), company.to_string()],
+    )?;
+    Ok(())
+}
+
+/// Entfernt alle Einträge einer Person.
+pub(super) fn drop_links(conn: &Connection, person: Uuid) -> Result<()> {
+    conn.execute(
+        "DELETE FROM contact_companies WHERE person_id = ?1",
+        [person.to_string()],
+    )?;
+    Ok(())
+}
+
 /// Entfernt den Eintrag einer weiteren Firma (ohne Folgen für Dokumente).
 pub(super) fn drop_link(conn: &Connection, person: Uuid, company: Uuid) -> Result<()> {
     conn.execute(
@@ -98,8 +173,10 @@ pub(super) fn drop_link(conn: &Connection, person: Uuid, company: Uuid) -> Resul
 
 /// Personen, für die `company` eine weitere Firma ist.
 pub(super) fn secondary_contacts(conn: &Connection, company: Uuid) -> Result<Vec<Uuid>> {
-    let mut stmt = conn
-        .prepare("SELECT person_id FROM contact_companies WHERE company_id = ?1 ORDER BY rowid")?;
+    let mut stmt = conn.prepare(
+        "SELECT l.person_id FROM contact_companies l JOIN customers p ON p.id = l.person_id
+         WHERE l.company_id = ?1 AND p.company_id IS NOT l.company_id ORDER BY l.rowid",
+    )?;
     let rows = stmt.query_map([company.to_string()], |r| {
         parse_uuid(&r.get::<_, String>(0)?)
     })?;
@@ -129,43 +206,42 @@ pub(super) fn change_links(
 impl CustomerService<'_> {
     /// Ordnet einen Kontakt zusätzlich einer Firma zu; seine erste wird die Hauptfirma.
     pub fn add_company(&self, id: Uuid, company_id: Uuid) -> Result<Customer> {
+        let conn = self.core.conn();
+        let person = load_customer(&conn, id)?;
+        if person.company_id == Some(company_id)
+            || person
+                .other_companies
+                .iter()
+                .any(|l| l.company_id == company_id)
         {
-            let conn = self.core.conn();
-            let person = load_customer(&conn, id)?;
-            if person.company_id == Some(company_id)
-                || person
-                    .other_companies
-                    .iter()
-                    .any(|l| l.company_id == company_id)
-            {
-                return Ok(person);
-            }
-            if person.kind == CustomerKind::Company {
-                return Err(CoreError::invalid(
-                    "companyId",
-                    "Eine Firma gehört zu keiner Firma",
-                ));
-            }
-            if person.company_id.is_some() {
-                let input = CustomerInput {
-                    company_id: Some(company_id),
-                    ..CustomerInput::from(&person)
-                };
-                check_company(&conn, &input, Some(id))?;
-                return change_links(&conn, id, ChangeSource::Manual, || {
-                    conn.execute(
-                        "INSERT INTO contact_companies (person_id, company_id) VALUES (?1, ?2)",
-                        params![id.to_string(), company_id.to_string()],
-                    )?;
-                    Ok(())
-                });
-            }
+            return Ok(person);
         }
-        self.set_company(id, Some(company_id))
+        if person.kind == CustomerKind::Company {
+            return Err(CoreError::invalid(
+                "companyId",
+                "Eine Firma gehört zu keiner Firma",
+            ));
+        }
+        if person.company_id.is_some() {
+            let input = CustomerInput {
+                company_id: Some(company_id),
+                ..CustomerInput::from(&person)
+            };
+            check_company(&conn, &input, Some(id))?;
+            return change_links(&conn, id, ChangeSource::Manual, || {
+                conn.execute(
+                    "INSERT INTO contact_companies (person_id, company_id) VALUES (?1, ?2)",
+                    params![id.to_string(), company_id.to_string()],
+                )?;
+                Ok(())
+            });
+        }
+        self.set_company_on(&conn, id, Some(company_id))
     }
 
     /// Position, E-Mail und Telefon bei einer weiteren Firma. Die der Hauptfirma stehen am
-    /// Kontakt selbst.
+    /// Kontakt selbst; nur schon abweichende Kontaktdaten (`main_company_details`) ändern sich
+    /// hier, leere entfallen.
     pub fn update_company_link(
         &self,
         id: Uuid,
@@ -174,9 +250,11 @@ impl CustomerService<'_> {
     ) -> Result<Customer> {
         let conn = self.core.conn();
         let person = load_customer(&conn, id)?;
+        let main = person.company_id == Some(company_id);
         if !person
-            .other_companies
+            .main_company_details
             .iter()
+            .chain(&person.other_companies)
             .any(|l| l.company_id == company_id)
         {
             return Err(CoreError::invalid(
@@ -191,11 +269,14 @@ impl CustomerService<'_> {
                 params![
                     id.to_string(),
                     company_id.to_string(),
-                    input.position.trim(),
+                    if main { "" } else { input.position.trim() },
                     input.email.trim(),
                     input.phone.trim()
                 ],
             )?;
+            if main {
+                drop_empty_link(&conn, id, company_id)?;
+            }
             Ok(())
         })
     }
@@ -203,23 +284,21 @@ impl CustomerService<'_> {
     /// Löst einen Kontakt von einer Firma. Bei der Hauptfirma rückt die nächste weitere nach;
     /// ohne weitere wird er Privatkontakt.
     pub fn remove_company(&self, id: Uuid, company_id: Uuid) -> Result<Customer> {
-        {
-            let conn = self.core.conn();
-            let person = load_customer(&conn, id)?;
-            if person.company_id != Some(company_id) {
-                if !person
-                    .other_companies
-                    .iter()
-                    .any(|l| l.company_id == company_id)
-                {
-                    return Ok(person);
-                }
-                return change_links(&conn, id, ChangeSource::Manual, || {
-                    drop_link(&conn, id, company_id)?;
-                    leave_company(&conn, id, company_id)
-                });
+        let conn = self.core.conn();
+        let person = load_customer(&conn, id)?;
+        if person.company_id != Some(company_id) {
+            if !person
+                .other_companies
+                .iter()
+                .any(|l| l.company_id == company_id)
+            {
+                return Ok(person);
             }
+            return change_links(&conn, id, ChangeSource::Manual, || {
+                drop_link(&conn, id, company_id)?;
+                leave_company(&conn, id, company_id)
+            });
         }
-        self.set_company(id, None)
+        self.set_company_on(&conn, id, None)
     }
 }

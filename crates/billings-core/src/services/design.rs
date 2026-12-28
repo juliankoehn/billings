@@ -141,6 +141,7 @@ impl DesignService<'_> {
             status_id: None,
             tag_ids: Vec::new(),
             other_companies: Vec::new(),
+            main_company_details: None,
         };
         let line = |position: u32, title: &str, description: &str, qty, unit: &str, price| Line {
             id: Uuid::nil(),

@@ -651,7 +651,7 @@ fn tax_mode_text(m: TaxMode) -> &'static str {
 /// Weitere Firmen als Text, je mit den dort abweichenden Angaben in Klammern.
 fn other_companies(conn: &Connection, c: &Customer) -> Result<String> {
     let mut out = Vec::new();
-    for l in &c.other_companies {
+    for l in c.main_company_details.iter().chain(&c.other_companies) {
         let name = company_name(conn, Some(l.company_id))?;
         let details: Vec<&str> = [&l.position, &l.email, &l.phone]
             .into_iter()

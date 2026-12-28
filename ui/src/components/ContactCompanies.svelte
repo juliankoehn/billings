@@ -77,17 +77,26 @@
   </div>
 {/snippet}
 
+{#snippet contactFields(link: CompanyLink)}
+  <dl class="inline-fields">
+    {#if link.companyId !== person.companyId}
+      <InlineField label="Position" value={link.position} onsave={(position) => save(link, { position })} />
+    {/if}
+    <InlineField label="E-Mail" value={link.email} display={link.email || inherited(person.email)} inputmode="email" onsave={(email) => save(link, { email })} />
+    <InlineField label="Telefon" value={link.phone} display={link.phone || inherited(person.phone)} inputmode="tel" onsave={(phone) => save(link, { phone })} />
+  </dl>
+{/snippet}
+
 {#if person.companyId}
   <ul class="companies" aria-label={`Firmen von ${person.contactName}`}>
-    <li>{@render head(person.companyId, person.otherCompanies.length > 0)}</li>
+    <li>
+      {@render head(person.companyId, person.otherCompanies.length > 0)}
+      {#if person.mainCompanyDetails}{@render contactFields(person.mainCompanyDetails)}{/if}
+    </li>
     {#each person.otherCompanies as link (link.companyId)}
       <li>
         {@render head(link.companyId, false)}
-        <dl class="inline-fields">
-          <InlineField label="Position" value={link.position} onsave={(position) => save(link, { position })} />
-          <InlineField label="E-Mail" value={link.email} display={link.email || inherited(person.email)} inputmode="email" onsave={(email) => save(link, { email })} />
-          <InlineField label="Telefon" value={link.phone} display={link.phone || inherited(person.phone)} inputmode="tel" onsave={(phone) => save(link, { phone })} />
-        </dl>
+        {@render contactFields(link)}
       </li>
     {/each}
   </ul>

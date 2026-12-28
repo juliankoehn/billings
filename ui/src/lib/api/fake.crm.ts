@@ -143,7 +143,7 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     ["firstName", c.firstName],
     ["lastName", c.lastName],
     ["companyId", c.companyId ? (customers.get(c.companyId)?.companyName ?? "") : ""],
-    ["otherCompanies", c.otherCompanies.map((l) => {
+    ["otherCompanies", [...(c.mainCompanyDetails ? [c.mainCompanyDetails] : []), ...c.otherCompanies].map((l) => {
       const details = [l.position, l.email, l.phone].filter(Boolean).join(", ")
       const name = customers.get(l.companyId)?.companyName ?? ""
       return details ? `${name} (${details})` : name

@@ -678,14 +678,21 @@ impl ContactService<'_> {
             if is_linked(&conn, c.id, self.core.machine_id())? {
                 continue;
             }
-            let email = norm(&c.email);
+            let links = || c.main_company_details.iter().chain(&c.other_companies);
+            let same_email = std::iter::once(&c.email)
+                .chain(links().map(|l| &l.email))
+                .map(|e| norm(e))
+                .any(|e| !e.is_empty() && emails.contains(&e));
             let same_name = !name.is_empty() && c.kind == kind && norm(&c.display_name()) == name;
-            let reason = if !email.is_empty() && emails.contains(&email) {
+            let reason = if same_email {
                 MatchReason::Email
             } else if same_name
                 && kind == CustomerKind::Person
                 && !org.is_empty()
-                && c.company_id.and_then(|id| company_names.get(&id)) == Some(&org)
+                && c.company_id
+                    .iter()
+                    .chain(c.other_companies.iter().map(|l| &l.company_id))
+                    .any(|id| company_names.get(id) == Some(&org))
             {
                 MatchReason::NameAndCompany
             } else if same_name

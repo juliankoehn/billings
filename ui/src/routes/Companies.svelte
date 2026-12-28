@@ -12,6 +12,7 @@
   import TagChips from "../components/crm/TagChips.svelte"
   import ViewSwitcher from "../components/crm/ViewSwitcher.svelte"
   import { useApi } from "../lib/api/client"
+  import { companyIdsOf } from "../lib/people"
   import type { Customer } from "../lib/api/generated/Customer"
   import { CustomList } from "../lib/customList.svelte"
 
@@ -42,7 +43,7 @@
     version
     void api.customersListFiltered({ kind: "person", billableOnly: false }).then((people) => {
       const counts: Record<string, number> = {}
-      for (const p of people) if (p.companyId) counts[p.companyId] = (counts[p.companyId] ?? 0) + 1
+      for (const p of people) for (const id of companyIdsOf(p)) counts[id] = (counts[id] ?? 0) + 1
       contactCounts = counts
     })
   })

@@ -128,6 +128,10 @@ pub struct Customer {
     /// Nur bei Personen: weitere Firmen neben der Hauptfirma `company_id`.
     #[serde(default)]
     pub other_companies: Vec<CompanyLink>,
+    /// Abweichende E-Mail und Telefonnummer bei der Hauptfirma. Nur gesetzt, wenn eine weitere
+    /// Firma zur Hauptfirma wurde und das Adressbuch die Angaben am Kontakt selbst führt.
+    #[serde(default)]
+    pub main_company_details: Option<CompanyLink>,
 }
 
 /// Weitere Firma eines Kontakts mit seinen Angaben dort.

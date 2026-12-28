@@ -330,6 +330,18 @@ fn address_book_keeps_email_when_the_next_company_moves_up() {
     }
     assert_eq!(now.position, "Beirätin");
     assert_eq!(now.email, nina.email);
+    // Die eigene E-Mail bei Beta gilt weiter, auch als Hauptfirma, und bleibt bearbeitbar.
+    let at_beta = |c: &billings_core::services::customer::CustomerService| {
+        c.contacts_of(beta).unwrap().remove(0).email
+    };
+    assert_eq!(at_beta(&c), "nina@beta.example");
+    assert!(now.other_companies.is_empty());
+    c.update_company_link(nina.id, beta, details("", "neu@beta.example", ""))
+        .unwrap();
+    assert_eq!(at_beta(&c), "neu@beta.example");
+    c.update_company_link(nina.id, beta, details("", "", ""))
+        .unwrap();
+    assert_eq!(at_beta(&c), nina.email);
 }
 
 #[test]
@@ -349,4 +361,123 @@ fn changes_are_recorded() {
         ("Beta (Beirätin, nina@beta.example)".into(), String::new())
     );
     assert_eq!(log.len(), 3);
+}
+
+/// Nina zusätzlich bei Gamma, ohne eigene Angaben dort.
+fn with_gamma(s: &Setup) -> Uuid {
+    let c = s.t.core.customers();
+    let gamma = c.create(customer_input("Gamma")).unwrap().id;
+    c.add_company(s.nina, gamma).unwrap();
+    gamma
+}
+
+#[test]
+fn promotion_does_not_change_the_email_at_third_companies() {
+    for delete in [false, true] {
+        let s = setup();
+        let gamma = with_gamma(&s);
+        let c = s.t.core.customers();
+        if delete {
+            c.delete(s.acme).unwrap();
+        } else {
+            c.remove_company(s.nina, s.acme).unwrap();
+        }
+        assert_eq!(c.get(s.nina).unwrap().email, "nina@beta.example");
+        assert_eq!(
+            c.contacts_of(gamma).unwrap()[0].email,
+            "nina@acme.example",
+            "delete: {delete}"
+        );
+    }
+    // Ebenso beim Wechsel der Hauptfirma im Dialog.
+    let s = setup();
+    let gamma = with_gamma(&s);
+    let c = s.t.core.customers();
+    let mut input = CustomerInput::from(&c.get(s.nina).unwrap());
+    input.company_id = Some(s.beta);
+    c.update(s.nina, input).unwrap();
+    assert_eq!(c.contacts_of(gamma).unwrap()[0].email, "nina@acme.example");
+}
+
+#[test]
+fn deleting_a_company_clears_its_contacts_from_open_documents() {
+    let s = setup();
+    let (at_acme, at_beta) = (invoice(&s, s.acme).unwrap(), invoice(&s, s.beta).unwrap());
+    let attention = |id| s.t.core.invoices().get(id).unwrap().attention_id;
+    s.t.core.customers().delete(s.beta).unwrap();
+    assert_eq!(
+        (attention(at_acme), attention(at_beta)),
+        (Some(s.nina), None)
+    );
+    s.t.core.customers().delete(s.acme).unwrap();
+    assert_eq!(attention(at_acme), None);
+}
+
+#[test]
+fn address_book_import_finds_a_contact_by_a_further_company() {
+    let s = setup();
+    let mut card = contact_sample("c-1", "Beta", "Kiel");
+    card.is_company = false;
+    card.given_name = "Nina".into();
+    card.family_name = "Nord".into();
+    card.emails.clear();
+    let find = |card: &billings_core::contact::Contact| {
+        let choice = LinkChoice::default();
+        s.t.core.contacts().matches(card, choice).unwrap()
+    };
+    assert_eq!(find(&card)[0].customer_id, s.nina);
+    card.given_name = "N.".into();
+    card.emails = vec![billings_core::contact::LabeledEmail {
+        label: "work".into(),
+        address: "nina@beta.example".into(),
+    }];
+    assert_eq!(find(&card)[0].customer_id, s.nina);
+}
+
+#[test]
+fn activities_appear_at_every_company() {
+    use billings_core::model::activity::{ActivityEntity, ActivityInput, ActivityLink};
+    let s = setup();
+    let id =
+        s.t.core
+            .activities()
+            .create(ActivityInput {
+                type_id: Some(s.t.core.activity_types().list().unwrap()[0].id),
+                subject: "Rückruf".into(),
+                due_date: Some(d(2026, 1, 1)),
+                done: true,
+                links: vec![ActivityLink {
+                    entity: ActivityEntity::Customer,
+                    entity_id: s.nina,
+                }],
+                ..Default::default()
+            })
+            .unwrap()
+            .id;
+    for company in [s.acme, s.beta] {
+        let page = s.t.core.timeline().for_customer(company, true, None, None);
+        let json = serde_json::to_string(&page.unwrap()).unwrap();
+        assert!(json.contains(&id.to_string()));
+    }
+}
+
+#[test]
+fn earlier_private_invoices_count_only_at_the_main_company() {
+    let s = setup();
+    let c = s.t.core.customers();
+    let p = c
+        .create(CustomerInput {
+            last_name: "Privat".into(),
+            kind: CustomerKind::Person,
+            ..customer_input("")
+        })
+        .unwrap()
+        .id;
+    let lines = vec![line("Arbeit", dec!(1), dec!(100), dec!(19))];
+    let inv = draft_with(&s.t, p, None, lines);
+    s.t.core.invoices().issue(inv.id, d(2026, 12, 28)).unwrap();
+    c.add_company(p, s.acme).unwrap();
+    c.add_company(p, s.beta).unwrap();
+    let revenue = |id| c.summary(id, d(2026, 12, 28)).unwrap().revenue_year;
+    assert_eq!((revenue(s.acme), revenue(s.beta)), (dec!(100), dec!(0)));
 }

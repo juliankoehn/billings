@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.19](https://github.com/juliankoehn/billings/compare/v0.1.18...v0.1.19) (2026-12-28)
+
+
+### Features
+
+* **ui:** Positionen mehrzeilig, Entwurf oben rechts löschen ([b044be7](https://github.com/juliankoehn/billings/commit/b044be756184e099cd78d86e4e29c852ffd8acb9))
+
+
+### Bug Fixes
+
+* **contacts:** Platzhalter zeigen keine Angaben einer anderen Firma ([328166c](https://github.com/juliankoehn/billings/commit/328166c70f9f52f7cc942fc7cd8ba1f43673a6fa))
+
 ## [0.1.18](https://github.com/juliankoehn/billings/compare/v0.1.17...v0.1.18) (2026-12-28)
 
 

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.18](https://github.com/juliankoehn/billings/compare/v0.1.17...v0.1.18) (2026-12-28)
+
+
+### Features
+
+* **contacts:** Kontakte mehreren Firmen zuordnen ([d7007fa](https://github.com/juliankoehn/billings/commit/d7007fa5268b7e953230196d52d64ddb646ea57e))
+
+
+### Bug Fixes
+
+* **contacts:** E-Mail je Firma beim Wechsel der Hauptfirma erhalten ([85ba830](https://github.com/juliankoehn/billings/commit/85ba830f9f7db3388c78a4e2601d394d10f1b822))
+
 ## [0.1.17](https://github.com/juliankoehn/billings/compare/v0.1.16...v0.1.17) (2026-12-23)
 
 

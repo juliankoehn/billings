@@ -353,7 +353,7 @@ export function createFakeApi(
     const { custom, ...fields } = input
     if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
     const c: Customer = {
-      ...fields, companyId: fields.companyId ?? null, statusId: crm.settleStatus(fields.kind, fields.statusId, null), tagIds: [], otherCompanies: [],
+      ...fields, companyId: fields.companyId ?? null, statusId: crm.settleStatus(fields.kind, fields.statusId, null), tagIds: [], otherCompanies: [], mainCompanyDetails: null,
       id: id(), createdAt: today, updatedAt: today,
     }
     customStore.write(c.kind, c.id, custom, true)
@@ -385,8 +385,9 @@ export function createFakeApi(
   }
   // Wie `at_company` im Core: Angaben des Kontakts bei dieser Firma.
   const atCompany = (p: Customer, companyId: string): Customer => {
-    const l = p.otherCompanies.find((x) => x.companyId === companyId)
-    return l ? { ...p, position: l.position, email: l.email || p.email, phone: l.phone || p.phone } : p
+    const main = p.companyId === companyId
+    const l = main ? p.mainCompanyDetails : p.otherCompanies.find((x) => x.companyId === companyId)
+    return l ? { ...p, position: main ? p.position : l.position, email: l.email || p.email, phone: l.phone || p.phone } : p
   }
   const contactsOf = (companyId: string) =>
     listFiltered({ kind: "person", companyId, billableOnly: false }).map((p) => atCompany(p, companyId))
@@ -403,6 +404,22 @@ export function createFakeApi(
       if (input.phone === current.phone) next.phone = there.phone
     }
     return next
+  }
+  /** Wie `move_links`: Einträge nach einem Wechsel der Hauptfirma. */
+  const moveLinks = (current: Customer, next: CustomerInput): Pick<Customer, "otherCompanies" | "mainCompanyDetails"> => {
+    const { otherCompanies, mainCompanyDetails } = current
+    const companyId = next.companyId ?? null
+    if (next.kind === "company") return { otherCompanies: [], mainCompanyDetails: null }
+    if (companyId === current.companyId) return { otherCompanies, mainCompanyDetails }
+    const own = otherCompanies.find((l) => l.companyId === companyId)
+    return {
+      mainCompanyDetails: own && links.has(current.id) && (own.email || own.phone) ? { ...own, position: "" } : null,
+      otherCompanies: otherCompanies.filter((l) => l !== own).map((l) => ({
+        ...l,
+        email: l.email || (next.email !== current.email ? current.email : ""),
+        phone: l.phone || (next.phone !== current.phone ? current.phone : ""),
+      })),
+    }
   }
   /** Wie `leave_company`: Entwürfe, offene Angebote und Projekte der Firma verlieren die Person. */
   const leaveCompany = (personId: string, companyId: string) => {
@@ -862,6 +879,10 @@ export function createFakeApi(
       track("customersUpdateCompanyLink", [customerId, companyId, input])
       const p = customers.get(customerId)
       if (!p) throw notFound()
+      if (p.mainCompanyDetails?.companyId === companyId) {
+        const own = { companyId, position: "", email: input.email.trim(), phone: input.phone.trim() }
+        return changeLinks({ ...p, mainCompanyDetails: own.email || own.phone ? own : null }, p.otherCompanies)
+      }
       if (!p.otherCompanies.some((l) => l.companyId === companyId)) throw validation("companyId", "Kontakt hat diese Firma nicht als weitere Firma")
       const details = { position: input.position.trim(), email: input.email.trim(), phone: input.phone.trim() }
       return changeLinks(p, p.otherCompanies.map((l) => (l.companyId === companyId ? { companyId, ...details } : l)))
@@ -904,14 +925,12 @@ export function createFakeApi(
       const statusId = crm.settleStatus(fields.kind, fields.statusId, current.kind === fields.kind ? current.statusId : null)
       const valuesBefore = customStore.snapshot("customer", customerId)
       customStore.write(fields.kind, customerId, custom, true)
-      const dropped = current.otherCompanies.filter((l) => fields.kind === "company" || l.companyId === fields.companyId)
-      const otherCompanies = current.otherCompanies.filter((l) => !dropped.includes(l))
-      const c = { ...current, ...fields, companyId: fields.companyId ?? null, statusId, otherCompanies, updatedAt: today }
+      const c = { ...current, ...fields, companyId: fields.companyId ?? null, statusId, ...moveLinks(current, fields), updatedAt: today }
       customers.set(customerId, c)
       crm.recordChanges(current, c, "manual")
       crm.recordCustomChanges(customerId, valuesBefore, customStore.snapshot("customer", customerId), "manual")
       if (current.kind === "person" && current.companyId && current.companyId !== c.companyId) leaveCompany(customerId, current.companyId)
-      if (c.kind === "company") for (const l of dropped) leaveCompany(customerId, l.companyId)
+      if (c.kind === "company") for (const l of current.otherCompanies) leaveCompany(customerId, l.companyId)
       return structuredClone(c)
     },
     // Wie `CustomerService::update_field`: genau ein Feld, Fehler am Schlüssel.
@@ -927,7 +946,7 @@ export function createFakeApi(
           throw new ApiError({ ...err, message: err.message, issues: err.issues.map((i) => ({ ...i, field: "status" })) })
         }
       }
-      const { id: _i, createdAt: _c, updatedAt: _u, tagIds: _t, otherCompanies: _o, ...rest } = current
+      const { id: _i, createdAt: _c, updatedAt: _u, tagIds: _t, otherCompanies: _o, mainCompanyDetails: _m, ...rest } = current
       const input = { ...rest, contactName: "", custom: undefined } as unknown as CustomerInput
       const text = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v))
       let owned: string[] = [key]
@@ -990,17 +1009,17 @@ export function createFakeApi(
         const before = customers.get(p.id)!
         if (before.companyId !== customerId) {
           changeLinks(before, before.otherCompanies.filter((l) => l.companyId !== customerId), "system")
-          crm.dropProjectContact(p.id, customerId)
+          leaveCompany(p.id, customerId)
           continue
         }
         const next = settleCompany(before, { ...before, companyId: null })
         const released = {
           ...next, customerNumber: before.customerNumber || (next.companyId ? "" : nextCustomerNumber()),
-          otherCompanies: before.otherCompanies.filter((l) => l.companyId !== next.companyId), updatedAt: today,
+          ...moveLinks(before, next), updatedAt: today,
         }
         crm.recordChanges(before, released, "system")
         customers.set(p.id, released)
-        crm.dropProjectContact(p.id, customerId)
+        leaveCompany(p.id, customerId)
       }
       if (customers.get(customerId)!.kind === "person") crm.dropProjectContact(customerId)
       deleted.add(customerId)
@@ -1233,9 +1252,10 @@ export function createFakeApi(
         if (deleted.has(cu.id) || links.has(cu.id)) continue
         const m = { customerId: cu.id, customerName: displayName(cu), customerNumber: cu.customerNumber }
         const sameName = !!name && cu.kind === kind && normText(displayName(cu)) === name
-        const firm = cu.companyId ? customers.get(cu.companyId) : undefined
-        if (normText(cu.email) && emails.includes(normText(cu.email))) byEmail.push({ ...m, reason: "email" })
-        else if (sameName && kind === "person" && org && firm && normText(firm.companyName) === org) byName.push({ ...m, reason: "nameAndCompany" })
+        const atOrg = companyIdsOf(cu).some((id) => normText(customers.get(id)?.companyName ?? "") === org)
+        const own = [cu.email, cu.mainCompanyDetails?.email ?? "", ...cu.otherCompanies.map((l) => l.email)].map(normText)
+        if (own.some((e) => e && emails.includes(e))) byEmail.push({ ...m, reason: "email" })
+        else if (sameName && kind === "person" && org && atOrg) byName.push({ ...m, reason: "nameAndCompany" })
         else if (sameName && plz && normText(cu.postalCode) === plz && (kind === "company" || (!org && !cu.companyId)))
           byName.push({ ...m, reason: "nameAndPostalCode" })
       }

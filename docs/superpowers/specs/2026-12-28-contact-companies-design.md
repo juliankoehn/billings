@@ -13,7 +13,7 @@
 - Jede weitere Zuordnung hat eigene **Position**, **E-Mail** und **Telefon**. Leere E-Mail oder leeres Telefon: Es gilt der Wert vom Kontakt. Leere Position bleibt leer.
 - Auf Dokumenten an eine Firma gelten die Angaben dieser Zuordnung: Käufer-E-Mail (damit auch E-Rechnung und Mailversand) und die Platzhalter `ansprechpartner.*`. Gestellte Dokumente ändern sich nie.
 - Ansprechpartner (Rechnung, Angebot, Serie) und Projekt-Ansprechpersonen: bei jeder Firma des Kontakts wählbar.
-- Firma entfernen löst die Person nur dort: aus Rechnungsentwürfen, Angeboten ohne Snapshot und Projekten. Ist es die Hauptfirma, rückt die älteste weitere nach, mit ihrer Position und, falls gesetzt, E-Mail und Telefon. Führt das Adressbuch den Kontakt, bleiben E-Mail und Telefon vom Adressbuch.
+- Firma entfernen löst die Person nur dort: aus Rechnungsentwürfen, Angeboten ohne Snapshot und Projekten. Ist es die Hauptfirma, rückt die älteste weitere nach, mit ihrer Position und, falls gesetzt, E-Mail und Telefon. Führt das Adressbuch den Kontakt, bleiben E-Mail und Telefon am Kontakt; die abweichenden der nachrückenden Firma gelten bei ihr weiter und bleiben bearbeitbar. Übrige Firmen ohne eigene Angabe behalten beim Wechsel der Hauptfirma die bisherige E-Mail und Telefonnummer.
 - Firma löschen: dieselben Regeln; ohne weitere Firma wird der Kontakt wie bisher Privatkontakt.
 - Aktivitäten und Verlauf eines Kontakts erscheinen bei allen seinen Firmen. Die Umsatz-Kennzahlen zählen frühere Rechnungen an den Kontakt selbst nur bei der Hauptfirma, sonst doppelt.
 - Änderungen stehen im Protokoll unter `otherCompanies`.

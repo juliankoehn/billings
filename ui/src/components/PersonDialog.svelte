@@ -108,7 +108,7 @@
       baseline(customDirty)
     })
     api.contactsLinkOf(current).then((l) => (linked = l !== null))
-    api.customersGet(current).then(({ id: _, createdAt, updatedAt, otherCompanies, ...rest }) => {
+    api.customersGet(current).then(({ id: _, createdAt, updatedAt, otherCompanies, mainCompanyDetails: _m, ...rest }) => {
       hasOthers = otherCompanies.length > 0
       input = rest
       loaded = true

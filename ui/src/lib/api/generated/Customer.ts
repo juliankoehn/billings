@@ -24,4 +24,9 @@ tagIds: Array<string>,
 /**
  * Nur bei Personen: weitere Firmen neben der Hauptfirma `company_id`.
  */
-otherCompanies: Array<CompanyLink>, };
+otherCompanies: Array<CompanyLink>, 
+/**
+ * Abweichende E-Mail und Telefonnummer bei der Hauptfirma. Nur gesetzt, wenn eine weitere
+ * Firma zur Hauptfirma wurde und das Adressbuch die Angaben am Kontakt selbst führt.
+ */
+mainCompanyDetails: CompanyLink | null, };

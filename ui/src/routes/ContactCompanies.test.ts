@@ -86,3 +86,22 @@ test("the edit dialog keeps the other companies", async () => {
   await user.click(dialog.getByRole("button", { name: "Speichern" }))
   await vi.waitFor(async () => expect(await api.customersGet(nina.id)).toMatchObject({ mobile: "0170", otherCompanies: [{ companyId: beta.id }] }))
 })
+
+test("moving up keeps the email used at a third company", async () => {
+  const { api, acme, beta, nina } = await seed()
+  const gamma = await api.customersCreate({ ...emptyCustomer("company"), companyName: "Gamma", street: "Weg 1", postalCode: "10115", city: "Berlin" })
+  await api.customersAddCompany(nina.id, beta.id)
+  await api.customersUpdateCompanyLink(nina.id, beta.id, { position: "", email: "nina@beta.example", phone: "" })
+  await api.customersAddCompany(nina.id, gamma.id)
+  await api.customersRemoveCompany(nina.id, acme.id)
+  expect((await api.customersGet(nina.id)).email).toBe("nina@beta.example")
+  expect((await api.customersContactsOf(gamma.id))[0].email).toBe("nina@acme.example")
+})
+
+test("the company list counts contacts of further companies", async () => {
+  const { api, beta, nina } = await seed()
+  await api.customersAddCompany(nina.id, beta.id)
+  start("#/companies", api)
+  const row = (await screen.findByRole("link", { name: "Beta" })).closest("tr, [role=row]") as HTMLElement
+  await vi.waitFor(() => expect(within(row).getByText("1")).toBeInTheDocument())
+})

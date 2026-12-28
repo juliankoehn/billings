@@ -149,7 +149,8 @@ pub fn placeholder_values(
 /// Platzhalter des Ansprechpartners: die festen Schlüssel (`name`, `email`, `telefon`,
 /// `position`) und die aktiven Kundenfelder unter `ansprechpartner.`. Ohne Ansprechpartner
 /// sind alle bekannt, aber leer (die Zeile entfällt). Feste Schlüssel gehen vor gleichnamigen
-/// eigenen Feldern. Position, E-Mail und Telefon gelten für die Empfänger-Firma `recipient`.
+/// eigenen Feldern. Position, E-Mail und Telefon gelten für die Empfänger-Firma `recipient`;
+/// gehört er ihr nicht mehr an, bleiben sie leer.
 pub fn attention_values(
     conn: &Connection,
     recipient: Option<Uuid>,
@@ -177,7 +178,7 @@ pub fn attention_values(
         Some(id) => {
             let person = crate::services::customer::load_customer(conn, id)?;
             Some(match recipient {
-                Some(r) => crate::services::contact_company::at_company(person, r),
+                Some(r) => crate::services::contact_company::known_at_company(person, r),
                 None => person,
             })
         }

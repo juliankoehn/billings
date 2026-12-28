@@ -73,6 +73,24 @@ pub(crate) fn at_company(mut person: Customer, company: Uuid) -> Customer {
     person
 }
 
+/// Wie [`at_company`], aber ohne Position und Kontaktdaten, wenn die Person `company` nicht
+/// (mehr) angehört: Ihre übrigen Angaben gelten dort nicht.
+pub(crate) fn known_at_company(person: Customer, company: Uuid) -> Customer {
+    let belongs = person.company_id == Some(company)
+        || person
+            .other_companies
+            .iter()
+            .any(|l| l.company_id == company);
+    let mut person = at_company(person, company);
+    if !belongs {
+        person.position.clear();
+        person.email.clear();
+        person.phone.clear();
+        person.mobile.clear();
+    }
+    person
+}
+
 /// Wechselt die Hauptfirma: Ohne neue rückt die älteste weitere Firma nach. War die neue schon
 /// eine weitere, übernimmt die Person deren Angaben, soweit `input` das Feld nicht selbst
 /// ändert. E-Mail und Telefon bleiben, wenn das Adressbuch sie führt (`linked`); abweichende

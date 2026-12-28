@@ -481,3 +481,32 @@ fn earlier_private_invoices_count_only_at_the_main_company() {
     let revenue = |id| c.summary(id, d(2026, 12, 28)).unwrap().revenue_year;
     assert_eq!((revenue(s.acme), revenue(s.beta)), (dec!(100), dec!(0)));
 }
+
+/// Nach der Annahme gelöst: Position und Kontaktdaten der übrigen Firma gehören nicht auf ein
+/// Dokument an Beta.
+#[test]
+fn placeholders_do_not_show_another_companys_details_after_leaving() {
+    let s = setup();
+    s.t.core.customers().remove_company(s.nina, s.beta).unwrap();
+    let conn = rusqlite::Connection::open(s.t.core.data_dir().join("billings.sqlite3")).unwrap();
+    let values = |company| {
+        document_values(
+            &conn,
+            &[(CustomModel::Customer, Some(company))],
+            Some(s.nina),
+            "EUR",
+        )
+        .unwrap()
+        .0
+    };
+    let at_beta = values(s.beta);
+    assert_eq!(
+        at_beta["ansprechpartner.name"].as_deref(),
+        Some("Nina Nord")
+    );
+    for key in ["position", "email", "telefon"] {
+        let key = format!("ansprechpartner.{key}");
+        assert_eq!(at_beta[&key], None, "{key}");
+        assert!(values(s.acme)[&key].is_some(), "{key}");
+    }
+}

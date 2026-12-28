@@ -283,8 +283,8 @@ impl TimelineService<'_> {
         if include_contacts && subject.kind == CustomerKind::Company {
             members.extend(ids_of(
                 &conn,
-                "SELECT id FROM customers WHERE company_id = ?1 AND deleted_at IS NULL
-                 ORDER BY id",
+                "SELECT person_id FROM contact_memberships WHERE company_id = ?1
+                 ORDER BY person_id",
                 &[id.to_string()],
             )?);
         }

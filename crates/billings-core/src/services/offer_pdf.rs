@@ -112,7 +112,15 @@ pub(crate) fn attach_offer_custom(
             snap.custom_fields = frozen.custom_fields;
             // Der Ansprechpartner ist nicht eingefroren: er wird wie bei der Annahme gesetzt
             // aus seinem aktuellen Stand gelesen.
-            map.extend(attention_values(conn, offer.attention_id, &snap.currency)?.0);
+            map.extend(
+                attention_values(
+                    conn,
+                    Some(offer.customer_id),
+                    offer.attention_id,
+                    &snap.currency,
+                )?
+                .0,
+            );
             PlaceholderValues(map)
         }
         None => {

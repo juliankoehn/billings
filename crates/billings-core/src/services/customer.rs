@@ -1,4 +1,7 @@
 use super::Core;
+use super::contact_company::{
+    at_company, change_links, drop_link, links, secondary_contacts, settle_company,
+};
 use super::crm::{record_changes, record_custom_changes, settle_status};
 use super::custom_fields::{atomic, read_values, write_values};
 use super::settings::{load_settings, save_settings};
@@ -83,6 +86,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Customer> {
             .map(|s| parse_uuid(&s))
             .transpose()?,
         tag_ids: Vec::new(),
+        other_companies: Vec::new(),
     })
 }
 
@@ -95,6 +99,7 @@ pub(crate) fn load_customer(conn: &Connection, id: Uuid) -> Result<Customer> {
     c.tag_ids = super::crm::tag_ids(conn, Some(id))?
         .remove(&id)
         .unwrap_or_default();
+    c.other_companies = links(conn, Some(id))?.remove(&id).unwrap_or_default();
     Ok(c)
 }
 
@@ -107,7 +112,7 @@ fn custom_of(conn: &Connection, id: Uuid) -> Result<crate::model::custom::Custom
 
 /// Empfänger eines Dokuments, wie er gedruckt und eingefroren wird. Ist er eine Firma mit
 /// Ansprechpartner, trägt `contact_name` dessen Namen (zweite Namenszeile, E-Rechnung
-/// `DefinedTradeContact`) und `email` dessen E-Mail, falls vorhanden.
+/// `DefinedTradeContact`) und `email` dessen E-Mail bei dieser Firma, falls vorhanden.
 pub(crate) fn document_buyer(
     conn: &Connection,
     recipient: Uuid,
@@ -117,7 +122,7 @@ pub(crate) fn document_buyer(
     if buyer.kind == CustomerKind::Company
         && let Some(id) = attention
     {
-        let person = load_customer(conn, id)?;
+        let person = at_company(load_customer(conn, id)?, recipient);
         buyer.contact_name = person.display_name();
         if !person.email.trim().is_empty() {
             buyer.email = person.email.trim().to_string();
@@ -130,9 +135,9 @@ pub(crate) fn document_buyer(
 fn belongs_to(conn: &Connection, recipient: Uuid, attention: Uuid) -> Result<bool> {
     Ok(conn
         .query_row(
-            "SELECT p.kind = 'person' AND p.deleted_at IS NULL AND p.company_id = ?1
-                    AND c.kind = 'company'
-             FROM customers p JOIN customers c ON c.id = ?1 WHERE p.id = ?2",
+            "SELECT c.kind = 'company' FROM contact_memberships m
+             JOIN customers c ON c.id = m.company_id
+             WHERE m.company_id = ?1 AND m.person_id = ?2",
             params![recipient.to_string(), attention.to_string()],
             |r| r.get::<_, bool>(0),
         )
@@ -291,7 +296,7 @@ pub(super) fn normalized(mut input: CustomerInput) -> CustomerInput {
 }
 
 /// Folgen, wenn Person `id` die Firma `old` verlässt.
-fn leave_company(conn: &Connection, id: Uuid, old: Uuid) -> Result<()> {
+pub(super) fn leave_company(conn: &Connection, id: Uuid, old: Uuid) -> Result<()> {
     // Auf den noch live gerenderten Dokumenten der alten Firma ist sie kein Ansprechpartner
     // mehr …
     let t = ts(now());
@@ -310,7 +315,11 @@ fn leave_company(conn: &Connection, id: Uuid, old: Uuid) -> Result<()> {
 }
 
 /// `company_id` muss auf eine nicht gelöschte Firma zeigen (nicht auf sich selbst).
-fn check_company(conn: &Connection, input: &CustomerInput, own: Option<Uuid>) -> Result<()> {
+pub(super) fn check_company(
+    conn: &Connection,
+    input: &CustomerInput,
+    own: Option<Uuid>,
+) -> Result<()> {
     let Some(company) = input.company_id else {
         return Ok(());
     };
@@ -407,12 +416,16 @@ impl CustomerService<'_> {
             .query_map([], from_row)?
             .collect::<rusqlite::Result<_>>()?;
         let mut tags = super::crm::tag_ids(&conn, None)?;
+        let mut others = links(&conn, None)?;
         for c in &mut all {
             c.tag_ids = tags.remove(&c.id).unwrap_or_default();
+            c.other_companies = others.remove(&c.id).unwrap_or_default();
         }
         all.retain(|c| {
             filter.kind.is_none_or(|k| c.kind == k)
-                && filter.company_id.is_none_or(|id| c.company_id == Some(id))
+                && filter.company_id.is_none_or(|id| {
+                    c.company_id == Some(id) || c.other_companies.iter().any(|l| l.company_id == id)
+                })
                 && (!filter.billable_only || c.is_billable())
                 && (filter.status_ids.is_empty()
                     || c.status_id.is_some_and(|s| filter.status_ids.contains(&s)))
@@ -441,13 +454,18 @@ impl CustomerService<'_> {
         Ok(all)
     }
 
-    /// Nicht gelöschte Personen einer Firma, nach Name sortiert.
+    /// Nicht gelöschte Personen einer Firma, nach Name sortiert, mit Position, E-Mail und
+    /// Telefon bei dieser Firma.
     pub fn contacts_of(&self, company_id: Uuid) -> Result<Vec<Customer>> {
-        self.list_filtered(CustomerFilter {
+        let list = self.list_filtered(CustomerFilter {
             kind: Some(CustomerKind::Person),
             company_id: Some(company_id),
             ..Default::default()
-        })
+        })?;
+        Ok(list
+            .into_iter()
+            .map(|p| at_company(p, company_id))
+            .collect())
     }
 
     pub fn get(&self, id: Uuid) -> Result<Customer> {
@@ -546,9 +564,11 @@ impl CustomerService<'_> {
 
     pub fn update(&self, id: Uuid, input: CustomerInput) -> Result<Customer> {
         let mut input = normalized(input);
-        input.validate()?;
         let conn = self.core.conn();
         let current = load_customer(&conn, id)?;
+        let linked = super::contact::is_linked(&conn, id, self.core.machine_id())?;
+        settle_company(&current, &mut input, linked);
+        input.validate()?;
         check_company(&conn, &input, Some(id))?;
         if current.kind == CustomerKind::Company
             && input.kind == CustomerKind::Person
@@ -574,7 +594,7 @@ impl CustomerService<'_> {
             // (die Eingabe führt dort keine); löst sie sich wieder, behält sie ihre Nummer.
             input.customer_number = current.customer_number.clone();
         }
-        if super::contact::is_linked(&conn, id, self.core.machine_id())? {
+        if linked {
             super::contact::ensure_contact_fields_unchanged(&current, &input)?;
         }
         let status = settle_status(&conn, input.kind, input.status_id, current.status_id)?;
@@ -587,6 +607,15 @@ impl CustomerService<'_> {
                 && input.company_id != Some(old)
             {
                 leave_company(&conn, id, old)?;
+            }
+            for link in &current.other_companies {
+                if input.kind == CustomerKind::Company {
+                    leave_company(&conn, id, link.company_id)?;
+                }
+                if input.kind == CustomerKind::Company || input.company_id == Some(link.company_id)
+                {
+                    drop_link(&conn, id, link.company_id)?;
+                }
             }
             conn.execute(
             "UPDATE customers SET customer_number=?2, company_name=?3, contact_name=?4, street=?5, postal_code=?6,
@@ -637,10 +666,11 @@ impl CustomerService<'_> {
         load_customer(&conn, id)
     }
 
-    /// Ordnet einen Kontakt einer Firma zu oder löst ihn (Inline-Bearbeitung). Unter einer
-    /// Sperre frisch geladen; geschrieben werden nur `company_id`, bei Bedarf eine neue
-    /// Kundennummer (abgelöst und noch ohne) und die Folgen für Dokumente und Projekte der
-    /// alten Firma. Alle übrigen Spalten bleiben, wie sie gespeichert sind.
+    /// Setzt oder löst die Hauptfirma eines Kontakts (Inline-Bearbeitung); beim Lösen rückt die
+    /// nächste weitere Firma nach. Unter einer Sperre frisch geladen; geschrieben werden nur
+    /// `company_id`, die Angaben der nachrückenden Firma, bei Bedarf eine neue Kundennummer
+    /// (abgelöst und noch ohne) und die Folgen für Dokumente und Projekte der alten Firma.
+    /// Alle übrigen Spalten bleiben, wie sie gespeichert sind.
     pub(super) fn set_company(&self, id: Uuid, company_id: Option<Uuid>) -> Result<Customer> {
         let conn = self.core.conn();
         let current = load_customer(&conn, id)?;
@@ -653,10 +683,12 @@ impl CustomerService<'_> {
         if current.company_id == company_id {
             return Ok(current);
         }
-        let input = CustomerInput {
+        let mut input = CustomerInput {
             company_id,
             ..CustomerInput::from(&current)
         };
+        let linked = super::contact::is_linked(&conn, id, self.core.machine_id())?;
+        settle_company(&current, &mut input, linked);
         normalized(input.clone()).validate()?;
         check_company(&conn, &input, Some(id))?;
         if current.is_billable() && !input.is_billable() && is_open_recipient(&conn, id)? {
@@ -678,25 +710,15 @@ impl CustomerService<'_> {
             if let Some(old) = current.company_id {
                 leave_company(&conn, id, old)?;
             }
-            conn.execute(
-                "UPDATE customers SET company_id = ?2,
-                   customer_number = COALESCE(?3, customer_number), updated_at = ?4
-                 WHERE id = ?1",
-                params![
-                    id.to_string(),
-                    company_id.map(|c| c.to_string()),
-                    number,
-                    ts(now())
-                ],
-            )?;
+            write_company(&conn, id, &input, number)?;
             let after = load_customer(&conn, id)?;
             record_changes(&conn, id, Some(&current), &after, ChangeSource::Manual)
         })?;
         load_customer(&conn, id)
     }
 
-    /// Löscht weich. Kontakte einer Firma werden gelöst (`company_id = NULL`) und damit
-    /// Privatkontakte mit eigener Kundennummer.
+    /// Löscht weich. Kontakte einer Firma werden gelöst: Die nächste weitere Firma rückt nach,
+    /// ohne eine solche werden sie Privatkontakte mit eigener Kundennummer.
     pub fn delete(&self, id: Uuid) -> Result<()> {
         let conn = self.core.conn();
         load_customer(&conn, id)?;
@@ -708,6 +730,12 @@ impl CustomerService<'_> {
         }
         let t = ts(now());
         atomic(&conn, || {
+            for person in secondary_contacts(&conn, id)? {
+                change_links(&conn, person, ChangeSource::System, || {
+                    drop_link(&conn, person, id)?;
+                    super::project::remove_contact(&conn, person, Some(id))
+                })?;
+            }
             let contacts: Vec<(String, String)> = {
                 let mut stmt = conn.prepare(
                     "SELECT id, customer_number FROM customers
@@ -717,18 +745,20 @@ impl CustomerService<'_> {
                     .collect::<rusqlite::Result<_>>()?
             };
             for (person, number) in contacts {
-                let number = if number.is_empty() {
-                    next_customer_number(&conn)?
-                } else {
-                    number
-                };
                 let person_id = parse_uuid(&person)?;
                 let before = load_customer(&conn, person_id)?;
-                conn.execute(
-                    "UPDATE customers SET company_id = NULL, customer_number = ?2, updated_at = ?3
-                     WHERE id = ?1",
-                    params![person, number, t],
-                )?;
+                let mut input = CustomerInput {
+                    company_id: None,
+                    ..CustomerInput::from(&before)
+                };
+                let linked = super::contact::is_linked(&conn, person_id, self.core.machine_id())?;
+                settle_company(&before, &mut input, linked);
+                let number = if input.is_billable() && number.is_empty() {
+                    Some(next_customer_number(&conn)?)
+                } else {
+                    None
+                };
+                write_company(&conn, person_id, &input, number)?;
                 let after = load_customer(&conn, person_id)?;
                 record_changes(
                     &conn,
@@ -772,9 +802,37 @@ fn is_open_recipient(conn: &Connection, id: Uuid) -> Result<bool> {
     )?)
 }
 
+/// Schreibt Hauptfirma und die Angaben, die [`settle_company`] mitzieht; `number` nur, wenn neu
+/// vergeben. Die neue Hauptfirma ist danach keine weitere mehr.
+fn write_company(
+    conn: &Connection,
+    id: Uuid,
+    input: &CustomerInput,
+    number: Option<String>,
+) -> Result<()> {
+    conn.execute(
+        "UPDATE customers SET company_id = ?2, position = ?3, email = ?4, phone = ?5,
+           customer_number = COALESCE(?6, customer_number), updated_at = ?7
+         WHERE id = ?1",
+        params![
+            id.to_string(),
+            input.company_id.map(|c| c.to_string()),
+            input.position,
+            input.email,
+            input.phone,
+            number,
+            ts(now())
+        ],
+    )?;
+    match input.company_id {
+        Some(company) => drop_link(conn, id, company),
+        None => Ok(()),
+    }
+}
+
 fn has_contacts(conn: &Connection, company: Uuid) -> Result<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM customers WHERE company_id = ?1 AND deleted_at IS NULL)",
+        "SELECT EXISTS(SELECT 1 FROM contact_memberships WHERE company_id = ?1)",
         [company.to_string()],
         |r| r.get(0),
     )?)

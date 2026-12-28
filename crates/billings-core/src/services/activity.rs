@@ -321,7 +321,7 @@ pub(crate) fn load_activity(conn: &Connection, id: Uuid) -> Result<Activity> {
 /// Firma – ihre nicht gelöschten Kontakte.
 pub(crate) fn customer_members(conn: &Connection, id: Uuid) -> Result<Vec<Uuid>> {
     let mut stmt = conn.prepare(
-        "SELECT id FROM customers WHERE company_id = ?1 AND deleted_at IS NULL ORDER BY id",
+        "SELECT person_id FROM contact_memberships WHERE company_id = ?1 ORDER BY person_id",
     )?;
     let mut out = vec![id];
     out.extend(

@@ -1,3 +1,4 @@
+import { companyIdsOf } from "../people"
 import { ApiError, type CustomValues } from "./client"
 import type { CustomStore } from "./fake.custom"
 import type { Change } from "./generated/Change"
@@ -142,6 +143,11 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     ["firstName", c.firstName],
     ["lastName", c.lastName],
     ["companyId", c.companyId ? (customers.get(c.companyId)?.companyName ?? "") : ""],
+    ["otherCompanies", c.otherCompanies.map((l) => {
+      const details = [l.position, l.email, l.phone].filter(Boolean).join(", ")
+      const name = customers.get(l.companyId)?.companyName ?? ""
+      return details ? `${name} (${details})` : name
+    }).join(", ")],
     ["position", c.position],
     ["email", c.email],
     ["phone", c.phone],
@@ -202,7 +208,7 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     const seen = new Set<string>()
     for (const c of contacts) {
       const p = customers.get(c.personId)
-      if (!p || p.kind !== "person" || deleted.has(p.id) || p.companyId !== customerId)
+      if (!p || p.kind !== "person" || deleted.has(p.id) || !companyIdsOf(p).includes(customerId))
         issues.push({ field: "contacts", message: "Ansprechperson gehört nicht zur Firma des Projekts" })
       if (seen.has(c.personId)) issues.push({ field: "contacts", message: "Ansprechperson ist doppelt" })
       seen.add(c.personId)
@@ -323,7 +329,7 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
   /** Kunden-IDs einer Verknüpfung: Datensatz und – bei Firmen – ihre Kontakte. */
   const membersOf = (customerId: string) => [
     customerId,
-    ...[...customers.values()].filter((c) => c.companyId === customerId && !deleted.has(c.id)).map((c) => c.id),
+    ...[...customers.values()].filter((c) => companyIdsOf(c).includes(customerId) && !deleted.has(c.id)).map((c) => c.id),
   ]
   const queryActivities = (filter: ActivityFilter) => {
     const q = filter.query?.trim() ? fold(filter.query.trim()) : null
@@ -380,7 +386,7 @@ export function createCrmStore({ id, today, customers, deleted, invoices, offers
     if (!subject) throw notFound()
     const members = [customerId]
     if (includeContacts && subject.kind === "company")
-      members.push(...[...customers.values()].filter((c) => c.companyId === customerId && !deleted.has(c.id)).map((c) => c.id).sort())
+      members.push(...[...customers.values()].filter((c) => companyIdsOf(c).includes(customerId) && !deleted.has(c.id)).map((c) => c.id).sort())
     const out: TimelineEntry[] = []
     for (const a of activities.values()) {
       if (a.deleted || a.doneAt === null) continue

@@ -167,7 +167,7 @@
             <AlertDialogTitle>Firma löschen?</AlertDialogTitle>
             <AlertDialogDescription>
               Bestehende Rechnungen bleiben unverändert.
-              {#if contactCount === 1}1 Kontakt wird von der Firma gelöst und bleibt als Kontakt ohne Firma erhalten.{:else if contactCount > 1}{contactCount} Kontakte werden von der Firma gelöst und bleiben als Kontakte ohne Firma erhalten.{/if}
+              {#if contactCount === 1}1 Kontakt wird von der Firma gelöst und bleibt erhalten.{:else if contactCount > 1}{contactCount} Kontakte werden von der Firma gelöst und bleiben erhalten.{/if}
             </AlertDialogDescription>
             <div class="dialog-actions">
               <AlertDialogClose>Abbrechen</AlertDialogClose>

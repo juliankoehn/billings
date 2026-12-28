@@ -11,7 +11,7 @@
   } from "@ui-sdk/svelte/combobox"
   import { toApiError, useApi } from "../lib/api/client"
   import type { Customer } from "../lib/api/generated/Customer"
-  import { nameOf } from "../lib/people"
+  import { companyIdsOf, nameOf } from "../lib/people"
   import { toast } from "../lib/toast"
 
   interface Props {
@@ -36,14 +36,14 @@
       api.customersListFiltered({ kind: "person", billableOnly: false }),
       api.customersListFiltered({ kind: "company", billableOnly: false }),
     ]).then(([p, c]) => {
-      people = p.filter((x) => x.companyId !== companyId)
+      people = p.filter((x) => !companyIdsOf(x).includes(companyId))
       companies = new Map(c.map((x) => [x.id, x.companyName]))
     })
   })
 
   const items = $derived(
     people.map((p) => {
-      const other = p.companyId ? companies.get(p.companyId) : undefined
+      const other = companyIdsOf(p).flatMap((id) => companies.get(id) ?? []).join(", ")
       return { value: p.id, label: other ? `${nameOf(p)} · ${other}` : nameOf(p) }
     }),
   )
@@ -51,7 +51,7 @@
   async function add(id: string | null) {
     if (!id) return
     try {
-      await api.customersUpdateField(id, "companyId", companyId)
+      await api.customersAddCompany(id, companyId)
     } catch (e) {
       toast(toApiError(e).message)
       return

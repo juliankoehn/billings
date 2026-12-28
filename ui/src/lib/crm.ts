@@ -11,6 +11,7 @@ const FIELD_LABELS: Record<string, string> = {
   firstName: "Vorname",
   lastName: "Nachname",
   companyId: "Firma",
+  otherCompanies: "Weitere Firmen",
   position: "Position",
   email: "E-Mail",
   phone: "Telefon",

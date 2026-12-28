@@ -14,7 +14,7 @@
   import { onMount, tick } from "svelte"
   import { useApi } from "../../lib/api/client"
   import type { Customer } from "../../lib/api/generated/Customer"
-  import { nameOf } from "../../lib/people"
+  import { companyIdsOf, nameOf } from "../../lib/people"
 
   interface Props {
     customerId: string | null
@@ -60,8 +60,10 @@
     const list = billable.map(own)
     if (customerId && !list.some((e) => e.value === customerId)) list.push(own(await api.customersGet(customerId)))
     for (const p of people) {
-      const company = p.companyId ? companies.get(p.companyId) : undefined
-      if (company) list.push({ value: p.id, label: `${nameOf(p)} – ${nameOf(company)}`, recipient: company.id, attention: p.id, name: nameOf(p) })
+      for (const companyId of companyIdsOf(p)) {
+        const company = companies.get(companyId)
+        if (company) list.push({ value: `${p.id}:${companyId}`, label: `${nameOf(p)} – ${nameOf(company)}`, recipient: company.id, attention: p.id, name: nameOf(p) })
+      }
     }
     entries = list.sort((a, b) => a.label.localeCompare(b.label, "de"))
     onloaded?.(billable)

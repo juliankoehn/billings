@@ -5,6 +5,7 @@ import type { ActivityLink } from "./api/generated/ActivityLink"
 import type { ActivityType } from "./api/generated/ActivityType"
 import { formatDate } from "./format"
 import { toast } from "./toast"
+import { companyIdsOf } from "./people"
 
 export const MINUTE = 60_000
 
@@ -223,7 +224,7 @@ export async function loadLinkTargets(api: BillingsApi): Promise<LinkTargetInfo[
     ...customers.map((c): LinkTargetInfo => {
       const link: ActivityLink = { entity: "customer", entityId: c.id }
       if (c.kind === "company") return { key: linkKey(link), link, label: c.companyName, href: `#/companies/${c.id}` }
-      const at = c.companyId ? companies.get(c.companyId) : undefined
+      const at = companyIdsOf(c).flatMap((id) => companies.get(id) ?? []).join(", ")
       return { key: linkKey(link), link, label: at ? `${c.contactName} (${at})` : c.contactName, href: `#/contacts/${c.id}` }
     }),
     ...projects.map((p): LinkTargetInfo => {

@@ -132,8 +132,8 @@ fn check_contacts(
     for c in contacts {
         let belongs: bool = conn
             .query_row(
-                "SELECT kind = 'person' AND deleted_at IS NULL AND company_id IS ?2
-                 FROM customers WHERE id = ?1",
+                "SELECT EXISTS(SELECT 1 FROM contact_memberships
+                 WHERE person_id = ?1 AND company_id = ?2)",
                 params![c.person_id.to_string(), customer_id.to_string()],
                 |r| r.get(0),
             )
@@ -190,10 +190,9 @@ pub(crate) fn first_contact(
     let id: Option<String> = conn
         .query_row(
             "SELECT pc.person_id FROM project_contacts pc
-             JOIN customers p ON p.id = pc.person_id
-             JOIN customers c ON c.id = ?2
-             WHERE pc.project_id = ?1 AND c.kind = 'company' AND p.kind = 'person'
-               AND p.deleted_at IS NULL AND p.company_id = ?2
+             JOIN contact_memberships m ON m.person_id = pc.person_id AND m.company_id = ?2
+             JOIN customers c ON c.id = m.company_id
+             WHERE pc.project_id = ?1 AND c.kind = 'company'
              ORDER BY pc.position LIMIT 1",
             params![project_id.to_string(), recipient.to_string()],
             |r| r.get(0),

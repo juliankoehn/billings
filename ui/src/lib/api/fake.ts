@@ -1,3 +1,4 @@
+import { companyIdsOf } from "../people"
 import { ApiError, type BillingsApi, type CustomValues } from "./client"
 import { createCrmStore } from "./fake.crm"
 import { createRecurringStore, type RecurringApi } from "./fake.recurring"
@@ -352,7 +353,7 @@ export function createFakeApi(
     const { custom, ...fields } = input
     if (isBillable(fields) && !fields.customerNumber) fields.customerNumber = nextCustomerNumber()
     const c: Customer = {
-      ...fields, companyId: fields.companyId ?? null, statusId: crm.settleStatus(fields.kind, fields.statusId, null), tagIds: [],
+      ...fields, companyId: fields.companyId ?? null, statusId: crm.settleStatus(fields.kind, fields.statusId, null), tagIds: [], otherCompanies: [],
       id: id(), createdAt: today, updatedAt: today,
     }
     customStore.write(c.kind, c.id, custom, true)
@@ -374,7 +375,7 @@ export function createFakeApi(
     const q = filter.query?.trim().toLowerCase()
     return [...customers.values()]
       .filter((c) => !deleted.has(c.id))
-      .filter((c) => (!filter.kind || c.kind === filter.kind) && (!filter.companyId || c.companyId === filter.companyId))
+      .filter((c) => (!filter.kind || c.kind === filter.kind) && (!filter.companyId || companyIdsOf(c).includes(filter.companyId)))
       .filter((c) => !filter.billableOnly || isBillable(c))
       .filter((c) => !filter.statusIds?.length || filter.statusIds.includes(c.statusId ?? ""))
       .filter((c) => !filter.tagIds?.length || c.tagIds.some((t) => filter.tagIds!.includes(t)))
@@ -382,7 +383,40 @@ export function createFakeApi(
       .sort((a, b) => displayName(a).toLowerCase().localeCompare(displayName(b).toLowerCase()))
       .map((c) => structuredClone(c))
   }
-  const contactsOf = (companyId: string) => listFiltered({ kind: "person", companyId, billableOnly: false })
+  // Wie `at_company` im Core: Angaben des Kontakts bei dieser Firma.
+  const atCompany = (p: Customer, companyId: string): Customer => {
+    const l = p.otherCompanies.find((x) => x.companyId === companyId)
+    return l ? { ...p, position: l.position, email: l.email || p.email, phone: l.phone || p.phone } : p
+  }
+  const contactsOf = (companyId: string) =>
+    listFiltered({ kind: "person", companyId, billableOnly: false }).map((p) => atCompany(p, companyId))
+  // Wie `settle_company` im Core: nachrücken und Angaben der neuen Hauptfirma übernehmen.
+  const settleCompany = <T extends CustomerInput>(current: Customer, input: T): T => {
+    if (input.kind !== "person" || (input.companyId ?? null) === current.companyId) return input
+    const companyId = input.companyId ?? current.otherCompanies[0]?.companyId ?? null
+    if (!companyId) return input
+    const there = atCompany(current, companyId)
+    const next = { ...input, companyId, customerNumber: "" }
+    if (input.position === current.position) next.position = there.position
+    if (!links.has(current.id)) {
+      if (input.email === current.email) next.email = there.email
+      if (input.phone === current.phone) next.phone = there.phone
+    }
+    return next
+  }
+  /** Wie `leave_company`: Entwürfe, offene Angebote und Projekte der Firma verlieren die Person. */
+  const leaveCompany = (personId: string, companyId: string) => {
+    for (const i of invoices.values()) if (i.customerId === companyId && i.attentionId === personId && i.status === "draft") i.attentionId = null
+    for (const o of offers.values())
+      if (o.customerId === companyId && o.attentionId === personId && (o.status === "draft" || o.status === "open")) o.attentionId = null
+    crm.dropProjectContact(personId, companyId)
+  }
+  const changeLinks = (person: Customer, otherCompanies: Customer["otherCompanies"], source: "manual" | "system" = "manual") => {
+    const next = { ...person, otherCompanies, updatedAt: today }
+    crm.recordChanges(person, next, source)
+    customers.set(person.id, next)
+    return structuredClone(next)
+  }
 
   const refresh = (inv: Invoice): Invoice => {
     if (inv.snapshot) return inv
@@ -425,7 +459,7 @@ export function createFakeApi(
   // Wie `settle_recipient` im Core.
   const belongsTo = (recipient: string, attention: string) => {
     const p = customers.get(attention)
-    return !!p && !deleted.has(attention) && p.kind === "person" && p.companyId === recipient && customers.get(recipient)?.kind === "company"
+    return !!p && !deleted.has(attention) && p.kind === "person" && companyIdsOf(p).includes(recipient) && customers.get(recipient)?.kind === "company"
   }
   const checkRecipient = (recipient: string, attention: string | null) => {
     const c = customers.get(recipient)
@@ -812,7 +846,34 @@ export function createFakeApi(
       return listFiltered(filter)
     },
     async customersContactsOf(companyId) {
-      return listFiltered({ kind: "person", companyId, billableOnly: false })
+      return contactsOf(companyId)
+    },
+    async customersAddCompany(customerId, companyId) {
+      track("customersAddCompany", [customerId, companyId])
+      const p = customers.get(customerId)
+      if (!p || deleted.has(customerId)) throw notFound()
+      if (companyIdsOf(p).includes(companyId)) return structuredClone(p)
+      if (p.kind !== "person") throw validation("companyId", "Eine Firma gehört zu keiner Firma")
+      if (!p.companyId) return api.customersUpdateField(customerId, "companyId", companyId)
+      validateCustomer({ ...p, companyId } as CustomerInput, customerId)
+      return changeLinks(p, [...p.otherCompanies, { companyId, position: "", email: "", phone: "" }])
+    },
+    async customersUpdateCompanyLink(customerId, companyId, input) {
+      track("customersUpdateCompanyLink", [customerId, companyId, input])
+      const p = customers.get(customerId)
+      if (!p) throw notFound()
+      if (!p.otherCompanies.some((l) => l.companyId === companyId)) throw validation("companyId", "Kontakt hat diese Firma nicht als weitere Firma")
+      const details = { position: input.position.trim(), email: input.email.trim(), phone: input.phone.trim() }
+      return changeLinks(p, p.otherCompanies.map((l) => (l.companyId === companyId ? { companyId, ...details } : l)))
+    },
+    async customersRemoveCompany(customerId, companyId) {
+      track("customersRemoveCompany", [customerId, companyId])
+      const p = customers.get(customerId)
+      if (!p) throw notFound()
+      if (p.companyId === companyId) return api.customersUpdateField(customerId, "companyId", null)
+      if (!companyIdsOf(p).includes(companyId)) return structuredClone(p)
+      leaveCompany(customerId, companyId)
+      return changeLinks(p, p.otherCompanies.filter((l) => l.companyId !== companyId))
     },
     async customersGet(customerId) {
       const c = customers.get(customerId)
@@ -825,10 +886,10 @@ export function createFakeApi(
     },
     async customersUpdate(customerId, raw) {
       track("customersUpdate", [customerId, raw])
-      const input = normalizeCustomer(raw)
-      validateCustomer(input, customerId)
       const current = customers.get(customerId)
       if (!current || deleted.has(customerId)) throw notFound()
+      const input = settleCompany(current, normalizeCustomer(raw))
+      validateCustomer(input, customerId)
       if (current.kind === "company" && input.kind === "person" && contactsOf(customerId).length)
         throw validation("kind", "Firma hat Kontakte – erst von der Firma lösen")
       if (links.has(customerId)) {
@@ -843,11 +904,14 @@ export function createFakeApi(
       const statusId = crm.settleStatus(fields.kind, fields.statusId, current.kind === fields.kind ? current.statusId : null)
       const valuesBefore = customStore.snapshot("customer", customerId)
       customStore.write(fields.kind, customerId, custom, true)
-      const c = { ...current, ...fields, statusId, updatedAt: today }
+      const dropped = current.otherCompanies.filter((l) => fields.kind === "company" || l.companyId === fields.companyId)
+      const otherCompanies = current.otherCompanies.filter((l) => !dropped.includes(l))
+      const c = { ...current, ...fields, companyId: fields.companyId ?? null, statusId, otherCompanies, updatedAt: today }
       customers.set(customerId, c)
       crm.recordChanges(current, c, "manual")
       crm.recordCustomChanges(customerId, valuesBefore, customStore.snapshot("customer", customerId), "manual")
-      if (current.kind === "person" && current.companyId && current.companyId !== c.companyId) crm.dropProjectContact(customerId, current.companyId)
+      if (current.kind === "person" && current.companyId && current.companyId !== c.companyId) leaveCompany(customerId, current.companyId)
+      if (c.kind === "company") for (const l of dropped) leaveCompany(customerId, l.companyId)
       return structuredClone(c)
     },
     // Wie `CustomerService::update_field`: genau ein Feld, Fehler am Schlüssel.
@@ -863,7 +927,7 @@ export function createFakeApi(
           throw new ApiError({ ...err, message: err.message, issues: err.issues.map((i) => ({ ...i, field: "status" })) })
         }
       }
-      const { id: _i, createdAt: _c, updatedAt: _u, tagIds: _t, ...rest } = current
+      const { id: _i, createdAt: _c, updatedAt: _u, tagIds: _t, otherCompanies: _o, ...rest } = current
       const input = { ...rest, contactName: "", custom: undefined } as unknown as CustomerInput
       const text = (v: unknown) => (typeof v === "string" ? v : v == null ? "" : String(v))
       let owned: string[] = [key]
@@ -899,7 +963,7 @@ export function createFakeApi(
       const c = customers.get(customerId)
       if (!c) throw notFound()
       const year = today.slice(0, 4)
-      const recipients = [customerId, ...(c.kind === "company" ? contactsOf(customerId).map((p) => p.id) : [])]
+      const recipients = [customerId, ...(c.kind === "company" ? contactsOf(customerId).filter((p) => p.companyId === customerId).map((p) => p.id) : [])]
       const issued = [...invoices.values()].filter(
         (i) => recipients.includes(i.customerId) && i.status !== "draft" && i.status !== "cancelled" && i.kind !== "cancellation" && !i.cancelledById,
       )
@@ -923,9 +987,17 @@ export function createFakeApi(
       if ([...projects.values()].some((p) => p.customerId === customerId && p.status === "active"))
         throw validation("id", "Hat laufende Projekte – erst abschließen")
       for (const p of contactsOf(customerId)) {
-        const number = p.customerNumber || nextCustomerNumber()
         const before = customers.get(p.id)!
-        const released = { ...before, companyId: null, customerNumber: number, updatedAt: today }
+        if (before.companyId !== customerId) {
+          changeLinks(before, before.otherCompanies.filter((l) => l.companyId !== customerId), "system")
+          crm.dropProjectContact(p.id, customerId)
+          continue
+        }
+        const next = settleCompany(before, { ...before, companyId: null })
+        const released = {
+          ...next, customerNumber: before.customerNumber || (next.companyId ? "" : nextCustomerNumber()),
+          otherCompanies: before.otherCompanies.filter((l) => l.companyId !== next.companyId), updatedAt: today,
+        }
         crm.recordChanges(before, released, "system")
         customers.set(p.id, released)
         crm.dropProjectContact(p.id, customerId)

@@ -21,11 +21,12 @@
     companies: Customer[]
     /** Öffnet das Anlegen einer Firma mit dem getippten Namen. */
     oncreate: (name: string) => void
+    label?: string
     disabled?: boolean
     error?: string
   }
 
-  let { companyId = $bindable(), companies, oncreate, disabled = false, error }: Props = $props()
+  let { companyId = $bindable(), companies, oncreate, label = "Firma", disabled = false, error }: Props = $props()
 
   const items = $derived(companies.map((c) => ({ value: c.id, label: c.companyName })))
   const labelOf = (id: string | null) => (id ? (companies.find((c) => c.id === id)?.companyName ?? "") : "")
@@ -47,7 +48,7 @@
       if (!open) void tick().then(() => (query = labelOf(companyId)))
     }}
   >
-    <ComboboxLabel>Firma</ComboboxLabel>
+    <ComboboxLabel>{label}</ComboboxLabel>
     <div class="picker-row">
       <ComboboxInput placeholder="Ohne Firma – suchen oder neu anlegen…" />
       <ComboboxClear aria-label="Firma entfernen">×</ComboboxClear>

@@ -16,6 +16,7 @@
   import ViewSwitcher from "../components/crm/ViewSwitcher.svelte"
   import PersonDialog from "../components/PersonDialog.svelte"
   import { useApi } from "../lib/api/client"
+  import { companyIdsOf } from "../lib/people"
   import type { ContactChange } from "../lib/api/generated/ContactChange"
   import type { ContactSourceInfo } from "../lib/api/generated/ContactSourceInfo"
   import type { Customer } from "../lib/api/generated/Customer"
@@ -149,7 +150,7 @@
       <tr>
         <td><a href={`#/contacts/${p.id}`}>{p.contactName}</a></td>
         <td>
-          {#if p.companyId}<a class="plain" href={`#/companies/${p.companyId}`}>{companyNames[p.companyId] ?? ""}</a>{:else}<span class="muted">—</span>{/if}
+          {#each companyIdsOf(p) as id, i (id)}{#if i}, {/if}<a class="plain" href={`#/companies/${id}`}>{companyNames[id] ?? ""}</a>{:else}<span class="muted">—</span>{/each}
         </td>
         <td>{p.position}</td>
         <td>{#if p.email}<a class="plain" href={`mailto:${p.email}`}>{p.email}</a>{/if}</td>

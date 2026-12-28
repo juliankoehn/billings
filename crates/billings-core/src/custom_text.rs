@@ -149,9 +149,10 @@ pub fn placeholder_values(
 /// Platzhalter des Ansprechpartners: die festen Schlüssel (`name`, `email`, `telefon`,
 /// `position`) und die aktiven Kundenfelder unter `ansprechpartner.`. Ohne Ansprechpartner
 /// sind alle bekannt, aber leer (die Zeile entfällt). Feste Schlüssel gehen vor gleichnamigen
-/// eigenen Feldern.
+/// eigenen Feldern. Position, E-Mail und Telefon gelten für die Empfänger-Firma `recipient`.
 pub fn attention_values(
     conn: &Connection,
+    recipient: Option<Uuid>,
     attention: Option<Uuid>,
     currency: &str,
 ) -> Result<PlaceholderValues> {
@@ -173,7 +174,13 @@ pub fn attention_values(
         put(&mut map, format!("{ATTENTION_PREFIX}.{}", f.key), text);
     }
     let person = match attention {
-        Some(id) => Some(crate::services::customer::load_customer(conn, id)?),
+        Some(id) => {
+            let person = crate::services::customer::load_customer(conn, id)?;
+            Some(match recipient {
+                Some(r) => crate::services::contact_company::at_company(person, r),
+                None => person,
+            })
+        }
         None => None,
     };
     for key in ATTENTION_KEYS {
@@ -200,8 +207,12 @@ pub fn document_values(
     currency: &str,
 ) -> Result<PlaceholderValues> {
     let mut values = placeholder_values(conn, models, currency)?;
+    let recipient = models
+        .iter()
+        .find(|(m, _)| *m == CustomModel::Customer)
+        .and_then(|(_, id)| *id);
     values
         .0
-        .extend(attention_values(conn, attention, currency)?.0);
+        .extend(attention_values(conn, recipient, attention, currency)?.0);
     Ok(values)
 }

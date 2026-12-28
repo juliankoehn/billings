@@ -84,7 +84,7 @@ Aktivitäten ersetzen die früheren Notizen (Menü **CRM › Aktivitäten**). Je
 
 `CustomerService::update_field(id, key, value)` ändert genau ein Feld: ein Systemfeld (`companyName`, `email`, `paymentDays`, `taxMode`, `status`, `companyId` …), die Adresse als Gruppe (`address` mit Straße, PLZ, Ort, Land) oder ein eigenes Feld (`custom.<Feld-ID>`). Geprüft wird wie beim Speichern des ganzen Datensatzes, geschrieben wird nur dieses Feld; gleichzeitige Änderungen anderer Felder bleiben erhalten. Vom Adressbuch geführte Felder lehnt der Core ab. Fehler stehen am Schlüssel des Felds.
 
-`CustomerService::summary(id, today)` liefert die Kennzahlen der Detailseite: Umsatz (netto) im laufenden Jahr, offener Betrag, letzte Rechnung und offene Angebote. Eine Firma umfasst Dokumente, deren Empfänger ihre Kontakte sind.
+`CustomerService::summary(id, today)` liefert die Kennzahlen der Detailseite: Umsatz (netto) im laufenden Jahr, offener Betrag, letzte Rechnung und offene Angebote. Eine Firma umfasst Dokumente, deren Empfänger Kontakte mit dieser Hauptfirma sind.
 
 ## Listen: Status, Tags und gespeicherte Ansichten
 

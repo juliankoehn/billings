@@ -140,6 +140,7 @@ impl DesignService<'_> {
             mobile: String::new(),
             status_id: None,
             tag_ids: Vec::new(),
+            other_companies: Vec::new(),
         };
         let line = |position: u32, title: &str, description: &str, qty, unit: &str, price| Line {
             id: Uuid::nil(),

@@ -6,6 +6,7 @@
   import { Input } from "@ui-sdk/svelte/input"
   import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu"
   import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@ui-sdk/svelte/select"
+  import { Textarea } from "@ui-sdk/svelte/textarea"
   import type { Article } from "../lib/api/generated/Article"
   import type { Settings } from "../lib/api/generated/Settings"
   import type { createErrors } from "../lib/errors.svelte"
@@ -83,8 +84,8 @@
       <tr data-kind={line.kind}>
         {#if line.kind === "item"}
           <td>
-            <Input aria-label={`Bezeichnung Position ${n}`} bind:value={line.title} disabled={readOnly} />
-            <Input aria-label={`Beschreibung Position ${n}`} placeholder="Beschreibung (optional)" bind:value={line.description} disabled={readOnly} class="desc" />
+            <Textarea rows={1} autoResize aria-label={`Bezeichnung Position ${n}`} bind:value={line.title} disabled={readOnly} />
+            <Textarea rows={1} autoResize aria-label={`Beschreibung Position ${n}`} placeholder="Beschreibung (optional)" bind:value={line.description} disabled={readOnly} class="desc" />
             {#if allowKinds}
               <label class="optional">
                 <Checkbox bind:checked={line.optional} disabled={readOnly} aria-label={`Position ${n} optional`}>
@@ -130,9 +131,11 @@
           </td>
         {:else}
           <td colspan="6">
-            <Input aria-label={`${label(i)} Text`} bind:value={line.title} disabled={readOnly} class={line.kind === "heading" ? "heading" : ""} placeholder={line.kind === "heading" ? "Überschrift" : "Text"} />
-            {#if line.kind === "text"}
-              <Input aria-label={`${label(i)} Zusatz`} placeholder="weiterer Text (optional)" bind:value={line.description} disabled={readOnly} class="desc" />
+            {#if line.kind === "heading"}
+              <Input aria-label={`${label(i)} Text`} bind:value={line.title} disabled={readOnly} class="heading" placeholder="Überschrift" />
+            {:else}
+              <Textarea rows={1} autoResize aria-label={`${label(i)} Text`} bind:value={line.title} disabled={readOnly} placeholder="Text" />
+              <Textarea rows={1} autoResize aria-label={`${label(i)} Zusatz`} placeholder="weiterer Text (optional)" bind:value={line.description} disabled={readOnly} class="desc" />
             {/if}
           </td>
         {/if}
@@ -181,6 +184,7 @@
     font-size: 0.7rem;
   }
   .lines :global(input),
+  .lines :global(textarea),
   .lines :global([data-slot="select-trigger"]) {
     width: 100%;
     box-sizing: border-box;
@@ -201,6 +205,12 @@
   .lines .num {
     text-align: end;
     font-variant-numeric: tabular-nums;
+  }
+  .lines :global(textarea) {
+    display: block;
+    min-height: 2rem;
+    resize: none;
+    padding-block: 0.25rem;
   }
   .lines :global(.narrow) {
     text-align: end;

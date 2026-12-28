@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Copy, Trash2 } from "@lucide/svelte"
   import {
     AlertDialog,
     AlertDialogBackdrop,
@@ -25,6 +26,7 @@
   import RLabel from "../components/RLabel.svelte"
   import StatusBadge from "../components/StatusBadge.svelte"
   import TextField from "../components/TextField.svelte"
+  import IconButton from "../components/IconButton.svelte"
   import LineItems from "../components/LineItems.svelte"
   import type { LineDraft } from "../lib/lineDraft"
   import { invoiceKindLabel, isClaim } from "../lib/invoices"
@@ -387,12 +389,18 @@
     }
   }
 
+  let deleteOpen = $state(false)
   async function removeDraft(open: boolean, returnValue: unknown) {
     if (open || returnValue !== "confirm") return
     clearTimeout(timer)
-    await api.invoicesDeleteDraft(id)
-    toast("Entwurf gelöscht")
-    router.navigate("#/invoices")
+    dirty = false
+    try {
+      await api.invoicesDeleteDraft(id)
+      toast("Entwurf gelöscht")
+      router.navigate("#/invoices")
+    } catch (e) {
+      toast(toApiError(e).message)
+    }
   }
 
   const title = $derived(
@@ -425,7 +433,7 @@
         {#if mailReady && invoice.pdfFile}<Button onclick={() => composeMail(id)}>Per Mail senden</Button>{/if}
         {#if invoice.xmlFile}<Button onclick={() => api.invoicesRevealXml(id).catch((e) => toast("XML nicht gefunden", { description: toApiError(e).message }))}>E-Rechnung (XML) zeigen</Button>{/if}
         {#if invoice.kind === "invoice"}
-          <Button onclick={duplicate}>Duplizieren</Button>
+          <IconButton icon={Copy} label="Duplizieren" onclick={duplicate} />
           <Button onclick={useAsTemplate}>Als Vorlage übernehmen</Button>
         {/if}
         {#if isClaim(invoice.kind) && invoice.status === "issued"}<Button onclick={() => (paidOpen = true)}>Als bezahlt markieren</Button>{/if}
@@ -445,12 +453,25 @@
           </AlertDialog>
         {/if}
       {:else}
-        <Button onclick={duplicate}>Duplizieren</Button>
+        <IconButton icon={Trash2} label="Entwurf löschen" onclick={() => (deleteOpen = true)} />
+        <IconButton icon={Copy} label="Duplizieren" onclick={duplicate} />
         {#if invoice.kind === "invoice"}<Button onclick={useAsTemplate}>Als Vorlage übernehmen</Button>{/if}
         <Button data-variant="solid" onclick={startIssue} disabled={busy}>Rechnung stellen</Button>
       {/if}
     </div>
   </header>
+
+  <AlertDialog bind:open={deleteOpen} onOpenChange={(open, d) => removeDraft(open, d.returnValue)}>
+    <AlertDialogBackdrop />
+    <AlertDialogContent>
+      <AlertDialogTitle>Entwurf löschen?</AlertDialogTitle>
+      <AlertDialogDescription>Der Entwurf hat noch keine Nummer und wird endgültig entfernt.</AlertDialogDescription>
+      <div class="dialog-actions">
+        <AlertDialogClose>Abbrechen</AlertDialogClose>
+        <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Entwurf">Löschen</AlertDialogClose>
+      </div>
+    </AlertDialogContent>
+  </AlertDialog>
 
   {#if invoice.paidOn}<p class="muted">Bezahlt am {formatDate(invoice.paidOn)}</p>{/if}
 
@@ -597,23 +618,6 @@
           </div>
         {/if}
         {#if hasTimeLines && !readOnly}<p class="hint">Empfänger und Projekt sind gesperrt, solange Positionen aus erfasster Zeit enthalten sind.</p>{/if}
-
-        {#if !readOnly}
-          <div class="danger">
-            <AlertDialog onOpenChange={(open, d) => removeDraft(open, d.returnValue)}>
-              <AlertDialogTrigger>Entwurf löschen</AlertDialogTrigger>
-              <AlertDialogBackdrop />
-              <AlertDialogContent>
-                <AlertDialogTitle>Entwurf löschen?</AlertDialogTitle>
-                <AlertDialogDescription>Der Entwurf hat noch keine Nummer und wird endgültig entfernt.</AlertDialogDescription>
-                <div class="dialog-actions">
-                  <AlertDialogClose>Abbrechen</AlertDialogClose>
-                  <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Entwurf">Löschen</AlertDialogClose>
-                </div>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
-        {/if}
       </fieldset>
     </form>
 
@@ -687,6 +691,13 @@
   .title h1 {
     margin: 0 0 0.15rem;
   }
+  .page-header {
+    flex-wrap: wrap;
+  }
+  .actions {
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
   .editor fieldset {
     background: var(--paper);
     border: var(--frame);
@@ -754,9 +765,6 @@
   }
   .error {
     color: var(--ui-destructive);
-  }
-  .danger {
-    padding-top: 1rem;
   }
   .assign {
     display: flex;

@@ -101,7 +101,7 @@
           </SelectContent>
         </Select>
       </Field>
-      <TextField label="Beschreibung (optional)" bind:value={description} description="Erscheint unter der Bezeichnung auf der Rechnung." class="wide" />
+      <TextField label="Beschreibung (optional)" multiline bind:value={description} description="Erscheint unter der Bezeichnung auf der Rechnung." class="wide" />
       {#if customFields}
         <CustomFieldsSection model="article" fields={customFields} bind:values={customValues} readonly={false} errors={customErrors(errors.all)} existing={product !== null} class="wide" />
       {/if}

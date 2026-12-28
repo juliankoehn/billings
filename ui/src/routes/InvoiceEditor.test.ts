@@ -45,6 +45,39 @@ test("final invoice shows deductions and amount due", async () => {
   expect(screen.getByRole("status", { name: "Zahlbetrag" })).toHaveTextContent("833,00")
 })
 
+test("a draft is deleted from the header without saving it again", async () => {
+  const { api, acme } = await seedOffers()
+  const inv = await api.invoicesCreateDraft(acme.id)
+  window.location.hash = `#/invoices/${inv.id}`
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  const header = (await screen.findByRole("button", { name: "Rechnung stellen" })).closest("header")!
+  await user.type(screen.getByRole("textbox", { name: "Schlusstext" }), "x")
+  const saves = api.calls.invoicesUpdateDraft?.length ?? 0
+  await user.click(within(header).getByRole("button", { name: "Entwurf löschen" }))
+  const dialog = await screen.findByRole("alertdialog", { name: "Entwurf löschen?" })
+  await user.click(within(dialog).getByRole("button", { name: "Löschen" }))
+  await vi.waitFor(() => expect(window.location.hash).toBe("#/invoices"))
+  await expect(api.invoicesGet(inv.id)).rejects.toBeTruthy()
+  expect(api.calls.invoicesUpdateDraft?.length ?? 0).toBe(saves)
+})
+
+test("title and description of a line take several lines", async () => {
+  const { api, acme } = await seedOffers()
+  const inv = await api.invoicesCreateDraft(acme.id)
+  window.location.hash = `#/invoices/${inv.id}`
+  render(App, { props: { api } })
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole("button", { name: "Position hinzufügen" }))
+  await user.type(screen.getByRole("textbox", { name: "Bezeichnung Position 1" }), "Entwicklung{Shift>}{Enter}{/Shift}Backend")
+  await user.type(screen.getByRole("textbox", { name: "Beschreibung Position 1" }), "eins{Enter}zwei")
+  await user.type(screen.getByRole("textbox", { name: "Einzelpreis Position 1" }), "100")
+  await vi.waitFor(
+    () => expect(lastDraft(api)).toMatchObject({ lines: [{ title: "Entwicklung\nBackend", description: "eins\nzwei" }] }),
+    { timeout: 3000 },
+  )
+})
+
 type Api = Awaited<ReturnType<typeof seedOffers>>["api"]
 const lastDraft = (api: Api) => api.calls.invoicesUpdateDraft?.at(-1)?.[1] as DraftInput | undefined
 

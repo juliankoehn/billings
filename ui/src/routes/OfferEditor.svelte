@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Copy, Trash2 } from "@lucide/svelte"
   import {
     AlertDialog,
     AlertDialogBackdrop,
@@ -6,7 +7,6 @@
     AlertDialogContent,
     AlertDialogDescription,
     AlertDialogTitle,
-    AlertDialogTrigger,
   } from "@ui-sdk/svelte/alert-dialog"
   import { Button } from "@ui-sdk/svelte/button"
   import { DateInput } from "@ui-sdk/svelte/date-input"
@@ -15,6 +15,7 @@
   import { onDestroy, onMount, untrack } from "svelte"
   import AttentionField from "../components/recipient/AttentionField.svelte"
   import RecipientPicker from "../components/recipient/RecipientPicker.svelte"
+  import IconButton from "../components/IconButton.svelte"
   import LineItems from "../components/LineItems.svelte"
   import ProjectDialog from "../components/project/ProjectDialog.svelte"
   import PdfPreview from "../components/PdfPreview.svelte"
@@ -347,6 +348,7 @@
     }
   }
 
+  let deleteOpen = $state(false)
   async function removeDraft(open: boolean, returnValue: unknown) {
     if (open || returnValue !== "confirm") return
     clearTimeout(timer)
@@ -405,24 +407,13 @@
     </div>
     <div class="actions">
       {#if offer.status === "draft"}
-        <AlertDialog onOpenChange={(open, d) => removeDraft(open, d.returnValue)}>
-          <AlertDialogTrigger>Entwurf löschen</AlertDialogTrigger>
-          <AlertDialogBackdrop />
-          <AlertDialogContent>
-            <AlertDialogTitle>Entwurf löschen?</AlertDialogTitle>
-            <AlertDialogDescription>Der Entwurf hat noch keine Nummer und wird endgültig entfernt.</AlertDialogDescription>
-            <div class="dialog-actions">
-              <AlertDialogClose>Abbrechen</AlertDialogClose>
-              <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Angebotsentwurf">Löschen</AlertDialogClose>
-            </div>
-          </AlertDialogContent>
-        </AlertDialog>
-        <Button disabled={busy} onclick={duplicate}>Duplizieren</Button>
+        <IconButton icon={Trash2} label="Entwurf löschen" onclick={() => (deleteOpen = true)} />
+        <IconButton icon={Copy} label="Duplizieren" disabled={busy} onclick={duplicate} />
         <Button data-variant="solid" disabled={busy} onclick={() => run(() => api.offersFinalize(id), "Angebot abgeschlossen")}>Angebot abschließen</Button>
       {:else}
         <Button onclick={savePdf}>PDF speichern unter…</Button>
         {#if mailReady}<Button disabled={busy} onclick={composeMail}>Per Mail senden</Button>{/if}
-        <Button disabled={busy} onclick={duplicate}>Duplizieren</Button>
+        <IconButton icon={Copy} label="Duplizieren" disabled={busy} onclick={duplicate} />
         {#if offer.status === "open"}
           <Button onclick={() => run(() => api.offersReject(id), "Als abgelehnt markiert")}>Abgelehnt</Button>
           <Button data-variant="solid" disabled={busy} onclick={openAccept}>Angenommen…</Button>
@@ -439,6 +430,18 @@
       {/if}
     </div>
   </header>
+
+  <AlertDialog bind:open={deleteOpen} onOpenChange={(open, d) => removeDraft(open, d.returnValue)}>
+    <AlertDialogBackdrop />
+    <AlertDialogContent>
+      <AlertDialogTitle>Entwurf löschen?</AlertDialogTitle>
+      <AlertDialogDescription>Der Entwurf hat noch keine Nummer und wird endgültig entfernt.</AlertDialogDescription>
+      <div class="dialog-actions">
+        <AlertDialogClose>Abbrechen</AlertDialogClose>
+        <AlertDialogClose value="confirm" data-agent-confirm="Löscht den Angebotsentwurf">Löschen</AlertDialogClose>
+      </div>
+    </AlertDialogContent>
+  </AlertDialog>
 
   {#if offer.confirmations.length}
     <section class="linked" aria-labelledby="confirmations-title">

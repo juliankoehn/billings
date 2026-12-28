@@ -171,7 +171,9 @@ pub fn cii_xml(s: &InvoiceSnapshot, profile: Profile) -> String {
             l.position
         );
         x.push_str("<ram:SpecifiedTradeProduct>");
-        let _ = write!(x, "<ram:Name>{}</ram:Name>", esc(&l.title));
+        // BT-153 ist ein Name: Umbrüche aus der Bezeichnung werden zu Leerzeichen.
+        let name = l.title.lines().collect::<Vec<_>>().join(" ");
+        let _ = write!(x, "<ram:Name>{}</ram:Name>", esc(&name));
         if !l.description.trim().is_empty() {
             let _ = write!(
                 x,

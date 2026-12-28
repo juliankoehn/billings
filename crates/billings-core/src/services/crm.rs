@@ -648,6 +648,25 @@ fn tax_mode_text(m: TaxMode) -> &'static str {
     }
 }
 
+/// Weitere Firmen als Text, je mit den dort abweichenden Angaben in Klammern.
+fn other_companies(conn: &Connection, c: &Customer) -> Result<String> {
+    let mut out = Vec::new();
+    for l in &c.other_companies {
+        let name = company_name(conn, Some(l.company_id))?;
+        let details: Vec<&str> = [&l.position, &l.email, &l.phone]
+            .into_iter()
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .collect();
+        out.push(if details.is_empty() {
+            name
+        } else {
+            format!("{name} ({})", details.join(", "))
+        });
+    }
+    Ok(out.join(", "))
+}
+
 /// Anzeigetexte der protokollierten Felder (Systemnamen wie im TS-Modell).
 fn display_fields(
     conn: &Connection,
@@ -683,6 +702,7 @@ fn display_fields(
         ("firstName", c.first_name.clone()),
         ("lastName", c.last_name.clone()),
         ("companyId", company_name(conn, c.company_id)?),
+        ("otherCompanies", other_companies(conn, c)?),
         ("position", c.position.clone()),
         ("email", c.email.clone()),
         ("phone", c.phone.clone()),

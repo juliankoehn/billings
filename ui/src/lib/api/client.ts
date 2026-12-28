@@ -20,6 +20,7 @@ import type { Customer } from "./generated/Customer"
 import type { CustomerInput } from "./generated/CustomerInput"
 import type { Recurring } from "./generated/Recurring"
 import type { RecurringInput } from "./generated/RecurringInput"
+import type { CompanyLinkInput } from "./generated/CompanyLinkInput"
 import type { CustomerFilter } from "./generated/CustomerFilter"
 import type { DraftInput } from "./generated/DraftInput"
 import type { ErrorPayload } from "./generated/ErrorPayload"
@@ -108,8 +109,14 @@ export interface BillingsApi {
   sequenceSetNext(next: number): Promise<NumberSequence>
   customersList(query?: string): Promise<Customer[]>
   customersListFiltered(filter: CustomerFilter): Promise<Customer[]>
-  /** Nicht gelöschte Personen einer Firma. */
+  /** Nicht gelöschte Personen einer Firma, mit Position, E-Mail und Telefon bei dieser Firma. */
   customersContactsOf(companyId: string): Promise<Customer[]>
+  /** Ordnet einen Kontakt zusätzlich einer Firma zu; seine erste wird die Hauptfirma. */
+  customersAddCompany(id: string, companyId: string): Promise<Customer>
+  /** Angaben eines Kontakts bei einer weiteren Firma. */
+  customersUpdateCompanyLink(id: string, companyId: string, input: CompanyLinkInput): Promise<Customer>
+  /** Löst einen Kontakt von einer Firma; bei der Hauptfirma rückt die nächste weitere nach. */
+  customersRemoveCompany(id: string, companyId: string): Promise<Customer>
   customersGet(id: string): Promise<Customer>
   customersCreate(input: CustomerInput): Promise<Customer>
   customersUpdate(id: string, input: CustomerInput): Promise<Customer>

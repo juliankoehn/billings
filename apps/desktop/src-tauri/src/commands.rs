@@ -1,7 +1,7 @@
 use billings_core::Core;
 use billings_core::error::CoreError;
 use billings_core::model::article::{Article, ArticleInput};
-use billings_core::model::customer::{Customer, CustomerFilter, CustomerInput};
+use billings_core::model::customer::{CompanyLinkInput, Customer, CustomerFilter, CustomerInput};
 use billings_core::model::design::{InvoiceDesign, LetterheadSlot};
 use billings_core::model::invoice::{DraftInput, Invoice, InvoiceStatus, InvoiceSummary};
 use billings_core::model::offer::{
@@ -116,6 +116,34 @@ pub async fn customers_list_filtered(
 #[tauri::command]
 pub async fn customers_contacts_of(core: State<'_, Core>, company_id: Uuid) -> R<Vec<Customer>> {
     core.customers().contacts_of(company_id)
+}
+
+#[tauri::command]
+pub async fn customers_add_company(
+    core: State<'_, Core>,
+    id: Uuid,
+    company_id: Uuid,
+) -> R<Customer> {
+    core.customers().add_company(id, company_id)
+}
+
+#[tauri::command]
+pub async fn customers_update_company_link(
+    core: State<'_, Core>,
+    id: Uuid,
+    company_id: Uuid,
+    input: CompanyLinkInput,
+) -> R<Customer> {
+    core.customers().update_company_link(id, company_id, input)
+}
+
+#[tauri::command]
+pub async fn customers_remove_company(
+    core: State<'_, Core>,
+    id: Uuid,
+    company_id: Uuid,
+) -> R<Customer> {
+    core.customers().remove_company(id, company_id)
 }
 
 #[tauri::command]

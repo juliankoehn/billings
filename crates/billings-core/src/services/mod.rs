@@ -3,6 +3,7 @@ pub mod article;
 pub mod confirmation;
 pub mod contact;
 pub mod contact_account;
+pub(crate) mod contact_company;
 pub mod crm;
 pub mod custom_fields;
 pub mod custom_lifecycle;

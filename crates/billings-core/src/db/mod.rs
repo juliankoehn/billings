@@ -44,6 +44,7 @@ const MIGRATIONS: &[Migration] = &[
     sql(include_str!("sql/016_mail_settings.sql")),
     sql(include_str!("sql/017_mail_offer_account.sql")),
     sql(include_str!("sql/018_recurring_invoices.sql")),
+    sql(include_str!("sql/019_contact_companies.sql")),
 ];
 
 /// Kleinschreibung nach Unicode, `ß` als `ss`: Grundlage für unabhängige Groß-/Kleinsuche

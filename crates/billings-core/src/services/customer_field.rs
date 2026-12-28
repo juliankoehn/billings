@@ -333,7 +333,14 @@ impl CustomerService<'_> {
         let conn = self.core.conn();
         let customer = load_customer(&conn, id)?;
         let members = match customer.kind {
-            CustomerKind::Company => customer_members(&conn, id)?,
+            // Nur Kontakte mit dieser Hauptfirma, sonst zählten ihre eigenen Rechnungen bei
+            // jeder ihrer Firmen.
+            CustomerKind::Company => {
+                let mut members = customer_members(&conn, id)?;
+                let secondary = super::contact_company::secondary_contacts(&conn, id)?;
+                members.retain(|m| !secondary.contains(m));
+                members
+            }
             CustomerKind::Person => vec![id],
         };
         let marks = vec!["?"; members.len()].join(", ");

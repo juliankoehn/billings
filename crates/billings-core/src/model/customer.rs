@@ -105,7 +105,7 @@ pub struct Customer {
     // Neue Felder mit serde-Default: eingefrorene Stände (Snapshots) älterer Versionen bleiben lesbar.
     #[serde(default)]
     pub kind: CustomerKind,
-    /// Nur bei Personen: zugehörige Firma.
+    /// Nur bei Personen: Hauptfirma. Weitere stehen in `other_companies`.
     #[serde(default)]
     pub company_id: Option<Uuid>,
     #[serde(default)]
@@ -125,6 +125,32 @@ pub struct Customer {
     /// Tags, nach Beschriftung sortiert.
     #[serde(default)]
     pub tag_ids: Vec<Uuid>,
+    /// Nur bei Personen: weitere Firmen neben der Hauptfirma `company_id`.
+    #[serde(default)]
+    pub other_companies: Vec<CompanyLink>,
+}
+
+/// Weitere Firma eines Kontakts mit seinen Angaben dort.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompanyLink {
+    pub company_id: Uuid,
+    pub position: String,
+    /// Leer: Es gilt die E-Mail des Kontakts.
+    pub email: String,
+    /// Leer: Es gilt das Telefon des Kontakts.
+    pub phone: String,
+}
+
+/// Angaben eines Kontakts bei einer weiteren Firma.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", default)]
+#[ts(export)]
+pub struct CompanyLinkInput {
+    pub position: String,
+    pub email: String,
+    pub phone: String,
 }
 
 impl Customer {

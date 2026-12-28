@@ -8,6 +8,12 @@ export const emptyCustomer = (kind: CustomerKind, companyId: string | null = nul
   kind, companyId, firstName: "", lastName: "", position: "", phone: "", mobile: "",
 })
 
+/** Alle Firmen eines Kontakts, die Hauptfirma zuerst. */
+export const companyIdsOf = (c: Pick<Customer, "companyId" | "otherCompanies">): string[] => [
+  ...(c.companyId ? [c.companyId] : []),
+  ...c.otherCompanies.map((l) => l.companyId),
+]
+
 /** Firmen und Personen ohne Firma bekommen Rechnungen. */
 export const isBillable = (c: Pick<Customer, "kind" | "companyId">) => c.kind === "company" || !c.companyId
 

@@ -63,6 +63,7 @@
   const dirty = $derived(inputDirty.dirty || customDirty.dirty)
   const baseline = (d: { reset(): void }) => void tick().then(() => d.reset())
 
+  let hasOthers = $state(false)
   let companyOpen = $state(false)
   let companyName = $state("")
   function createCompany(name: string) {
@@ -81,6 +82,7 @@
     const current = id
     loaded = false
     linked = false
+    hasOthers = false
     customFields = null
     customValues = {}
     inputDirty.clear()
@@ -106,7 +108,8 @@
       baseline(customDirty)
     })
     api.contactsLinkOf(current).then((l) => (linked = l !== null))
-    api.customersGet(current).then(({ id: _, createdAt, updatedAt, ...rest }) => {
+    api.customersGet(current).then(({ id: _, createdAt, updatedAt, otherCompanies, ...rest }) => {
+      hasOthers = otherCompanies.length > 0
       input = rest
       loaded = true
       baseline(inputDirty)
@@ -154,7 +157,7 @@
     {#if linked}<p class="wide muted">Name, E-Mail und Telefon kommen aus dem Adressbuch. Änderungen bitte dort vornehmen („Im Adressbuch bearbeiten“).</p>{/if}
     <TextField label="Vorname" disabled={linked} bind:value={input.firstName} error={errors.for("firstName")} />
     <TextField label="Nachname" disabled={linked} bind:value={input.lastName} error={errors.for("lastName")} />
-    <CompanyPicker bind:companyId={() => input.companyId ?? null, (v) => (input.companyId = v)} {companies} oncreate={createCompany} error={errors.for("companyId")} />
+    <CompanyPicker bind:companyId={() => input.companyId ?? null, (v) => (input.companyId = v)} {companies} label={hasOthers ? "Hauptfirma" : "Firma"} oncreate={createCompany} error={errors.for("companyId")} />
     <TextField label="Position" bind:value={input.position} placeholder="z. B. Buchhaltung" />
     <TextField label="E-Mail" disabled={linked} bind:value={input.email} inputmode="email" />
     <TextField label="Telefon" disabled={linked} bind:value={input.phone} inputmode="tel" />

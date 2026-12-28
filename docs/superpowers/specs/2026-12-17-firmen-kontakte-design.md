@@ -11,7 +11,7 @@ Heute ist ein Kunde Firma und Ansprechpartner in einem Datensatz (`company_name`
 ## Ziele
 
 - Navbar: „Firmen“ und „Kontakte“ ersetzen „Kunden“.
-- Eine Firma hat 0..n Kontakte; ein Kontakt gehört zu höchstens einer Firma.
+- Eine Firma hat 0..n Kontakte; ein Kontakt gehört zu höchstens einer Firma. (Seit 2026-12-28 auch zu mehreren, siehe [2026-12-28-contact-companies-design.md](2026-12-28-contact-companies-design.md).)
 - Rechnungsempfänger ist **eine Firma oder ein Kontakt ohne Firma** (Privatkunde).
 - Bei Firmen als Empfänger wählbarer **Ansprechpartner** pro Rechnung und Angebot („z. Hd.“).
 - „Aus Adressbuch übernehmen“ legt Kontakt und Firma an oder ordnet einer bestehenden Firma zu.

@@ -273,7 +273,7 @@ test("contact page shows its company card and plans activities linked to the con
   const max = await api.customersCreate({ ...emptyCustomer("person", acme.id), firstName: "Max", lastName: "Muster" })
   start(`#/contacts/${max.id}`, api)
   const user = userEvent.setup()
-  const card = await screen.findByRole("region", { name: "Firma" })
+  const card = await screen.findByRole("region", { name: "Firmen" })
   expect(await within(card).findByRole("link", { name: "ACME GmbH" })).toHaveAttribute("href", `#/companies/${acme.id}`)
   const form = await screen.findByRole("form", { name: "Aktivität planen" })
   await user.type(within(form).getByRole("textbox", { name: "Betreff" }), "Rückruf")
